@@ -1,13 +1,13 @@
 package com.chatsystem.server.auth;
 
-import com.chatsystem.common.ws.SessionRevocationReason;
+import com.chatsystem.common.socket.SessionRevocationReason;
 import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** Coordinates database revocation and immediate WebSocket termination for revoked sessions. */
+/** Coordinates database revocation and immediate TCP Socket termination for revoked sessions. */
 @Service
 public class SessionRevocationService {
     private final SessionRepository sessionRepository;

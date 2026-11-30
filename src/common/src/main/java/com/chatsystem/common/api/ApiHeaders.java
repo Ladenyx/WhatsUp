@@ -2,10 +2,12 @@ package com.chatsystem.common.api;
 
 import java.time.ZoneId;
 
-/** Shared protocol constants, headers, limits, and display timezone for REST and WSS contracts. */
+/** Shared protocol constants, headers, limits, and display timezone for REST and TCP Socket contracts. */
 public final class ApiHeaders {
     public static final String API_V1_PREFIX = "/api/v1";
-    public static final String WS_PATH = "/ws";
+    public static final String SOCKET_DEFAULT_HOST = "127.0.0.1";
+    public static final int SOCKET_DEFAULT_PORT = 9090;
+    public static final int SOCKET_DEFAULT_AUTH_TIMEOUT_SEC = 10;
 
     public static final String AUTHORIZATION = "Authorization";
     public static final String BEARER_PREFIX = "Bearer ";
@@ -27,7 +29,7 @@ public final class ApiHeaders {
 
     public static final int AI_MAX_CONTEXT_MESSAGES = 50;
     public static final int AI_SUGGESTION_COUNT = 3;
-    public static final int WS_DEFAULT_HEARTBEAT_INTERVAL_SEC = 25;
+    public static final int SOCKET_DEFAULT_HEARTBEAT_INTERVAL_SEC = 25;
 
     private ApiHeaders() {
     }

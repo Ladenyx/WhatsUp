@@ -6,7 +6,7 @@
 - **Dẫn chiếu:**
   - Use Cases: [UC-ADM-USER-MGMT-01..11](../../requirements/use-cases/admin/user-management/UC-ADM-USER-MGMT-01-browse-users.md)
   - Decisions: [DEC-03 Bạn bè & chặn](../../decisions/blocking-and-friendship.md) · [DEC-05 Quyền nhóm](../../decisions/group-permissions-and-e2ee.md) · [DEC-06 Email & mật khẩu](../../decisions/password-reset-and-email.md) · [DEC-07 Vòng đời tài khoản](../../decisions/account-lifecycle.md)
-  - Contracts: [rest-conventions.md](../../architecture/contracts/rest-conventions.md) · [websocket-protocol.md](../../architecture/contracts/websocket-protocol.md) · [openapi.yaml](../../architecture/contracts/openapi.yaml) · [admin-users.schema.json](../../architecture/contracts/schemas/admin-users.schema.json)
+  - Contracts: [rest-conventions.md](../../architecture/contracts/rest-conventions.md) · [socket-protocol.md](../../architecture/contracts/socket-protocol.md) · [openapi.yaml](../../architecture/contracts/openapi.yaml) · [admin-users.schema.json](../../architecture/contracts/schemas/admin-users.schema.json)
   - Màn hình & Kiểm kê: [screen.md](../../requirements/screen.md) · [screen-inventory.md](../admin/screen-inventory.md)
 
 ---

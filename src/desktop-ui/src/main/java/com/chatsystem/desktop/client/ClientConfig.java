@@ -10,15 +10,19 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.Properties;
 
-/** Externalized HTTP/WSS client configuration loaded from properties or defaults (no server secrets). */
+/** Externalized HTTP REST and TCP Socket client configuration loaded from properties or defaults. */
 public record ClientConfig(
         URI baseUri,
+        String socketHost,
+        int socketPort,
         Duration connectTimeout,
         Duration requestTimeout,
         Path tlsTrustStore,
         String tlsTrustStorePassword
 ) {
     public static final String BASE_URL_PROPERTY = "chatsystem.server.base-url";
+    public static final String SOCKET_HOST_PROPERTY = "chatsystem.server.socket-host";
+    public static final String SOCKET_PORT_PROPERTY = "chatsystem.server.socket-port";
     public static final String CONNECT_TIMEOUT_SEC_PROPERTY = "chatsystem.server.connect-timeout-sec";
     public static final String REQUEST_TIMEOUT_SEC_PROPERTY = "chatsystem.server.request-timeout-sec";
     public static final String TLS_TRUST_STORE_PROPERTY = "chatsystem.server.tls-trust-store";
@@ -26,6 +30,7 @@ public record ClientConfig(
     public static final String CONFIG_PATH_SYSTEM_PROPERTY = "chatsystem.client.config";
 
     public static final URI DEFAULT_BASE_URI = URI.create("http://127.0.0.1:8080");
+    public static final int DEFAULT_SOCKET_PORT = ApiHeaders.SOCKET_DEFAULT_PORT;
     public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5);
     public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(20);
 
@@ -40,6 +45,10 @@ public record ClientConfig(
         if (baseUri.getHost() == null || baseUri.getHost().isBlank()) {
             throw new IllegalArgumentException("baseUri must contain a host: " + baseUri);
         }
+        socketHost = (socketHost == null || socketHost.isBlank()) ? baseUri.getHost() : socketHost.trim();
+        if (socketPort < 1 || socketPort > 65535) {
+            throw new IllegalArgumentException("socketPort must be between 1 and 65535, got: " + socketPort);
+        }
         if (connectTimeout.isNegative() || connectTimeout.isZero()) {
             throw new IllegalArgumentException("connectTimeout must be > 0");
         }
@@ -48,9 +57,29 @@ public record ClientConfig(
         }
     }
 
+    public ClientConfig(
+            URI baseUri,
+            Duration connectTimeout,
+            Duration requestTimeout,
+            Path tlsTrustStore,
+            String tlsTrustStorePassword
+    ) {
+        this(
+                baseUri,
+                baseUri != null ? baseUri.getHost() : null,
+                DEFAULT_SOCKET_PORT,
+                connectTimeout,
+                requestTimeout,
+                tlsTrustStore,
+                tlsTrustStorePassword
+        );
+    }
+
     public static ClientConfig defaults() {
         return new ClientConfig(
                 DEFAULT_BASE_URI,
+                DEFAULT_BASE_URI.getHost(),
+                DEFAULT_SOCKET_PORT,
                 DEFAULT_CONNECT_TIMEOUT,
                 DEFAULT_REQUEST_TIMEOUT,
                 null,
@@ -71,6 +100,8 @@ public record ClientConfig(
         Objects.requireNonNull(properties, "properties");
         String rawUrl = trimToNull(properties.getProperty(BASE_URL_PROPERTY));
         URI baseUri = rawUrl == null ? DEFAULT_BASE_URI : URI.create(rawUrl);
+        String socketHost = trimToNull(properties.getProperty(SOCKET_HOST_PROPERTY));
+        int socketPort = parsePort(properties.getProperty(SOCKET_PORT_PROPERTY), DEFAULT_SOCKET_PORT);
         Duration connectTimeout = parsePositiveSeconds(
                 properties.getProperty(CONNECT_TIMEOUT_SEC_PROPERTY),
                 DEFAULT_CONNECT_TIMEOUT
@@ -82,7 +113,15 @@ public record ClientConfig(
         String trustStoreRaw = trimToNull(properties.getProperty(TLS_TRUST_STORE_PROPERTY));
         Path trustStore = trustStoreRaw == null ? null : Path.of(trustStoreRaw);
         String trustStorePassword = trimToNull(properties.getProperty(TLS_TRUST_STORE_PASSWORD_PROPERTY));
-        return new ClientConfig(baseUri, connectTimeout, requestTimeout, trustStore, trustStorePassword);
+        return new ClientConfig(
+                baseUri,
+                socketHost,
+                socketPort,
+                connectTimeout,
+                requestTimeout,
+                trustStore,
+                trustStorePassword
+        );
     }
 
     public static ClientConfig fromSystemPropertiesOrDefaults() {
@@ -108,9 +147,19 @@ public record ClientConfig(
             }
         }
         String sysUrl = trimToNull(System.getProperty(BASE_URL_PROPERTY));
-        if (sysUrl != null) {
+        String sysSocketHost = trimToNull(System.getProperty(SOCKET_HOST_PROPERTY));
+        String sysSocketPort = trimToNull(System.getProperty(SOCKET_PORT_PROPERTY));
+        if (sysUrl != null || sysSocketHost != null || sysSocketPort != null) {
             Properties props = new Properties();
-            props.setProperty(BASE_URL_PROPERTY, sysUrl);
+            if (sysUrl != null) {
+                props.setProperty(BASE_URL_PROPERTY, sysUrl);
+            }
+            if (sysSocketHost != null) {
+                props.setProperty(SOCKET_HOST_PROPERTY, sysSocketHost);
+            }
+            if (sysSocketPort != null) {
+                props.setProperty(SOCKET_PORT_PROPERTY, sysSocketPort);
+            }
             return fromProperties(props);
         }
         return defaults();
@@ -123,11 +172,16 @@ public record ClientConfig(
         return URI.create(normalizedBase + normalizedPath);
     }
 
-    public URI wsUri() {
-        String wsScheme = "https".equalsIgnoreCase(baseUri.getScheme()) ? "wss" : "ws";
-        String basePath = baseUri.getPath() == null ? "" : stripTrailingSlash(baseUri.getPath());
-        String authority = baseUri.getRawAuthority();
-        return URI.create(wsScheme + "://" + authority + basePath + ApiHeaders.WS_PATH);
+    private static int parsePort(String raw, int fallback) {
+        String trimmed = trimToNull(raw);
+        if (trimmed == null) {
+            return fallback;
+        }
+        int port = Integer.parseInt(trimmed);
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("Socket port must be between 1 and 65535, got: " + port);
+        }
+        return port;
     }
 
     private static Duration parsePositiveSeconds(String raw, Duration fallback) {
