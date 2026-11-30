@@ -12,10 +12,8 @@ import javafx.scene.layout.HBox;
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 
-/** Shared presentation helpers; authentication is not implemented in version 1. */
+/** Shared presentation helpers for the authentication screens. */
 abstract class AuthFormController implements ViewController {
-    static final String SIGN_UP_STEP = AuthFormController.class.getName() + ".signUpStep";
-    static final String SIGN_UP_EMAIL = AuthFormController.class.getName() + ".signUpEmail";
     ViewNavigator navigator;
 
     @Override
@@ -33,6 +31,11 @@ abstract class AuthFormController implements ViewController {
     static void show(Node node, boolean visible) {
         node.setVisible(visible);
         node.setManaged(visible);
+    }
+
+    static void showMessage(Label label, String message) {
+        label.setText(message);
+        show(label, !message.isBlank());
     }
 
     static void updateProgress(Label counter, HBox progressBar, int currentStep, int totalSteps) {

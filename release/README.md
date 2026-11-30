@@ -52,4 +52,4 @@ java --enable-native-access=ALL-UNNAMED -jar admin.jar
 java --enable-native-access=ALL-UNNAMED -jar user.jar
 ```
 
-Truyền `-Dchatsystem.mock=true` cho `admin.jar` nếu chỉ muốn xem preview giao diện ngoại tuyến không cần kết nối Server. Khi phát triển cục bộ bằng Maven, vẫn dùng `./mvnw -pl src/admin javafx:run` hoặc `./mvnw -pl src/user javafx:run`.
+Thêm `-Dchatsystem.mock=true` trước `-jar` khi chạy `admin.jar` hoặc `user.jar` để xem giao diện ngoại tuyến, không cần kết nối Server. Khi phát triển cục bộ bằng Maven, vẫn dùng `./mvnw -pl src/admin javafx:run` hoặc `./mvnw -pl src/user javafx:run`.
