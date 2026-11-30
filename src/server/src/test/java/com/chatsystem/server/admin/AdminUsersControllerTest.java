@@ -20,7 +20,7 @@ import com.chatsystem.server.auth.AuthenticatedSession;
 import com.chatsystem.server.auth.PasswordHasher;
 import com.chatsystem.server.auth.SessionRepository;
 import com.chatsystem.server.auth.SessionTokenHasher;
-import com.chatsystem.server.ws.PresenceRepository;
+import com.chatsystem.server.socket.PresenceRepository;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -40,7 +40,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"chatsystem.socket.port=0"}
+)
 class AdminUsersControllerTest {
     @LocalServerPort
     private int port;

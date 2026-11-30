@@ -9,13 +9,13 @@ Hoàn thiện phần xử lý cho User Client và Admin Console, kết nối v�
 ## Giai đoạn 1: Rà UI, viết feature spec và chốt API contract đợt đầu (đến 25/11)
 
 - [ ] **1.1. Kiểm kê các màn hình Version 1**
-  - Rà soát FXML, controller và dữ liệu mẫu của 14 màn hình/hộp thoại User Client và 11 màn hình/hộp thoại Admin Console. Với từng ô nhập, nút, bảng, bộ lọc hay biểu đồ, ghi rõ mã màn hình, Feature ID và use case tương ứng, dữ liệu cần đọc/ghi, cách xử lý (cục bộ, REST hay WebSocket), trạng thái tải, trạng thái lỗi và ca nghiệm thu. [Danh mục màn hình](../../requirements/screen.md) · [Kiến trúc desktop](../../architecture/desktop-ui.md)
+  - Rà soát FXML, controller và dữ liệu mẫu của 14 màn hình/hộp thoại User Client và 11 màn hình/hộp thoại Admin Console. Với từng ô nhập, nút, bảng, bộ lọc hay biểu đồ, ghi rõ mã màn hình, Feature ID và use case tương ứng, dữ liệu cần đọc/ghi, cách xử lý (cục bộ, REST hay TCP Socket), trạng thái tải, trạng thái lỗi và ca nghiệm thu. [Danh mục màn hình](../../requirements/screen.md) · [Kiến trúc desktop](../../architecture/desktop-ui.md)
   - Đối chiếu nhu cầu dữ liệu với schema hiện tại để xác định phần cần bổ sung cho cơ chế gửi lại tin, trạng thái đã nhận/đã đọc và mốc xóa lịch sử. Khi đổi DDL, cập nhật script, ERD và test SQL trong cùng một PR. [Schema CSDL](../../../script/schema.sql) · [Quy trình SQL](../../databases/workflow.md)
 - [ ] **1.2. Viết feature spec theo cụm chức năng**
   - Ưu tiên viết trước spec cho đăng nhập, tải màn hình đầu tiên và chat 1-1, đặt tại vị trí đề xuất `docs/specs/<nhom>/spec.md`. Mỗi spec nêu rõ người thao tác, điều kiện, luồng chính, ngoại lệ, phân quyền, trạng thái UI, tiêu chí chấp nhận và dẫn chiếu tới use case, DEC hiện có.
   - Chốt các mục còn mở trước khi duyệt spec liên quan, gồm quyền chat và mời nhóm khi một bên đã chặn, điều kiện gửi lại email và thao tác đồng thời trên tài khoản. Giao một người phụ trách và một người review cho từng cụm. [Bạn bè và chặn](../../decisions/blocking-and-friendship.md) · [Email và mật khẩu](../../decisions/password-reset-and-email.md) · [Vòng đời tài khoản](../../decisions/account-lifecycle.md)
 - [ ] **1.3. Chốt API contract giữa client và Server**
-  - Soạn OpenAPI cho HTTPS REST và tài liệu WebSocket kèm JSON schema cùng ví dụ payload tại vị trí đề xuất `docs/architecture/contracts/`. Với REST, chốt rõ request/response, quyền theo phiên, mã lỗi, quy tắc lọc/sắp xếp/phân trang, ID và cách xử lý khi gọi lặp. Với WebSocket, chốt loại sự kiện, phạm vi người nhận, thứ tự, ACK và cơ chế đồng bộ bù sau khi kết nối lại. Cả client lẫn Server dùng chung một bộ dữ liệu mẫu để kiểm thử. [Tech stack](../../decisions/tech-stack.md)
+  - Soạn OpenAPI cho HTTPS REST và tài liệu TCP Socket kèm JSON schema cùng ví dụ payload tại vị trí đề xuất `docs/architecture/contracts/`. Với REST, chốt rõ request/response, quyền theo phiên, mã lỗi, quy tắc lọc/sắp xếp/phân trang, ID và cách xử lý khi gọi lặp. Với TCP Socket, chốt loại sự kiện, phạm vi người nhận, thứ tự, ACK và cơ chế đồng bộ bù sau khi kết nối lại. Cả client lẫn Server dùng chung một bộ dữ liệu mẫu để kiểm thử. [Tech stack](../../decisions/tech-stack.md)
   - Lấy `U-SCR-07` làm mẫu truy vết: lịch sử cần phân trang 50 tin bằng cursor và hỗ trợ tải đoạn tin quanh `messageId` để nhảy tới kết quả tìm kiếm. Endpoint đề xuất là `GET /api/v1/conversations/{id}/messages?before=...&limit=50`, trả về `items` và `nextCursor` sau khi kiểm tra quyền đọc. Riêng `A-SCR-03`, tách dữ liệu bảng lọc/sắp xếp khỏi phần hồ sơ và các tab chi tiết theo `userId`. [Use case xem lịch sử](../../requirements/use-cases/user/messaging/UC-USR-MSG-01-view-conversation-history.md)
 - [ ] **1.4. Bắt đầu thử E2EE, kết nối SMTP/LLM và build JAR trên Windows**
 
@@ -24,7 +24,7 @@ Hoàn thiện phần xử lý cho User Client và Admin Console, kết nối v�
 ## Giai đoạn 2: Dựng Server, skeleton loading và luồng tích hợp đầu tiên (đến 29/11)
 
 - [ ] **2.1. Khởi chạy Server với PostgreSQL (`X-02`, `X-03`)**
-  - Dựng dự án Spring Boot, kết nối PostgreSQL qua file cấu hình ngoài, tách phạm vi phiên User/Admin và mở HTTPS REST cùng WSS. Server kiểm tra quyền cả khi nhận yêu cầu lẫn khi phát sự kiện.
+  - Dựng dự án Spring Boot, kết nối PostgreSQL qua file cấu hình ngoài, tách phạm vi phiên User/Admin và mở HTTPS REST cùng TCP Socket. Server kiểm tra quyền cả khi nhận yêu cầu lẫn khi phát sự kiện.
   - Đặt DTO và mô hình giao thức trong `src/common/`. Nối controller JavaFX qua lớp service phía client để chuyển sang dữ liệu thật theo từng màn hình, nhưng vẫn giữ dữ liệu mẫu cho preview và kiểm thử.
 - [ ] **2.2. Tạo skeleton loading dùng chung trong `src/desktop-ui/`**
   - **User Client:** Hiện skeleton khi tải lần đầu danh sách hội thoại, lịch sử tin nhắn, danh sách bạn và kết quả tìm kiếm. Khi tải thêm trang tin cũ, hiển thị chỉ báo ở đầu khung tin và giữ nguyên vị trí cuộn. Tin đang gửi hiện trạng thái chờ, kèm thao tác thử lại khi cần.
@@ -49,7 +49,7 @@ Hoàn thiện phần xử lý cho User Client và Admin Console, kết nối v�
   - Lưu tin nhắn vào CSDL trước khi trả ACK. Khi mất ACK, client gửi lại cùng ID đó và kiểm tra trong CSDL chỉ có một bản ghi tin nhắn và một sự kiện gửi. Đồng bộ tin cho người nhận offline và hiển thị trạng thái đã lưu, đã nhận hay đã đọc theo contract.
   - Xây dựng phân trang lịch sử, xóa một hay vài tin hoặc toàn bộ lịch sử phía mình, thu hồi trong 48 giờ, tìm kiếm trong một hội thoại lẫn trên các hội thoại rồi nhảy đúng tới tin tương ứng. [Xóa và gửi lại tin](../../decisions/message-deletion.md)
 - [ ] **3.4. Nối quản lý người dùng và nhật ký trong Admin Console (`A-01` đến `A-07`)**
-  - Hoàn thiện lọc/sắp xếp danh sách, tạo/sửa, khóa/mở khóa, xóa mềm/khôi phục, đặt lại mật khẩu, xem lịch sử đăng nhập và danh sách bạn. Kiểm tra rằng khi khóa tài khoản, Server thu hồi phiên API/WSS của tài khoản đó. Ghi riêng sự kiện tạo tài khoản và mở ứng dụng để dùng cho thống kê.
+  - Hoàn thiện lọc/sắp xếp danh sách, tạo/sửa, khóa/mở khóa, xóa mềm/khôi phục, đặt lại mật khẩu, xem lịch sử đăng nhập và danh sách bạn. Kiểm tra rằng khi khóa tài khoản, Server thu hồi phiên API/Socket của tài khoản đó. Ghi riêng sự kiện tạo tài khoản và mở ứng dụng để dùng cho thống kê.
 
 ---
 
@@ -75,7 +75,7 @@ Triển khai song song với Giai đoạn 3 sau khi có phiên đăng nhập và
 ## Giai đoạn 5: Nghiệm thu, đóng gói và nộp Version 2 (10-12/12)
 
 - [ ] **5.1. Kiểm thử trước phát hành (10/12)**
-  - Chạy test SQL trên PostgreSQL trống, test tích hợp Server, test REST/WSS theo contract và test JavaFX trong các tình huống phản hồi chậm, rỗng, lỗi mạng, timeout và lệch thứ tự. Demo nhiều máy qua Server với các kịch bản kết nối lại, mất quyền giữa chừng, nhảy tới kết quả tìm kiếm, đổi khóa nhóm và giữ nguyên nháp khi AI gặp lỗi. [Kiểm thử SQL](../../../script/README.md) · [Kiểm thử JavaFX](../../architecture/desktop-ui.md#kiểm-thử)
+  - Chạy test SQL trên PostgreSQL trống, test tích hợp Server, test REST/Socket theo contract và test JavaFX trong các tình huống phản hồi chậm, rỗng, lỗi mạng, timeout và lệch thứ tự. Demo nhiều máy qua Server với các kịch bản kết nối lại, mất quyền giữa chừng, nhảy tới kết quả tìm kiếm, đổi khóa nhóm và giữ nguyên nháp khi AI gặp lỗi. [Kiểm thử SQL](../../../script/README.md) · [Kiểm thử JavaFX](../../architecture/desktop-ui.md#kiểm-thử)
   - Đo hiệu năng theo ngưỡng đề xuất trong DEC-09: p95 từ lúc gửi đến hiển thị tối đa 1 giây, tải 50 tin tối đa 2 giây, cùng thời gian tìm kiếm và đồng bộ E2EE. Ghi lại kết quả đo, môi trường chạy và số tin mất/trùng sau khi kết nối lại.
 - [ ] **5.2. Đóng gói và chạy thử trên Windows sạch (`X-04`, `X-05`)**
   - Đóng gói `user.jar`, `admin.jar` và `server.jar` trong `release/` cùng file cấu hình kết nối CSDL chỉnh sửa được, kèm bản JavaFX native cho Windows x64. Sau khi có JDK 25 và tạo CSDL từ `script/`, chỉnh cấu hình ngoài rồi chạy trực tiếp cả ba JAR từ gói nộp.

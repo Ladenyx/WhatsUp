@@ -5,9 +5,9 @@
 | Java | Eclipse Temurin JDK 25 |
 | Desktop UI | JavaFX 25, FXML/CSS cho cả **User Client** và **Admin App** (đều là ứng dụng Desktop GUI trực quan, không dùng CLI/Console cho phân hệ quản trị); AtlantaFX 2.0.1 (theme Primer Light / Primer Dark) + Ikonli (bộ icon đồng bộ) |
 | Backend | Spring Boot 4.1.x |
-| Database | PostgreSQL 18; JDBC/JdbcTemplate (kết hợp In-Memory state `ConcurrentHashMap` / `Caffeine` trên Server cho trạng thái Online/Offline và phiên WebSocket; `pg_trgm` + `unaccent` cho tìm kiếm văn bản) |
+| Database | PostgreSQL 18; JDBC/JdbcTemplate (kết hợp In-Memory state `ConcurrentHashMap` / `Caffeine` trên Server cho trạng thái Online/Offline và phiên Socket; `pg_trgm` + `unaccent` cho tìm kiếm văn bản) |
 | Build & Đóng gói | Maven 3.9 qua Maven Wrapper (`mvnw`); bốn module nghiệp vụ (`common`, `server`, `user`, `admin`) và thư viện JavaFX dùng chung `desktop-ui`; mục tiêu đóng gói 3 fat-JAR độc lập (`user.jar`, `admin.jar`, `server.jar`) đọc file cấu hình ngoài trong `release/` |
-| Giao tiếp | HTTPS REST + WSS, dữ liệu JSON |
+| Giao tiếp | HTTP/HTTPS REST + TCP Socket thuần (`java.net.ServerSocket` / `java.net.Socket`, khung JSON length-prefix) |
 | Bảo mật & Mật khẩu | Băm mật khẩu bằng **Argon2id** qua `Spring Security Crypto` + `Bouncy Castle` theo chuẩn OWASP (`m=19456 KiB` / 19 MiB, `t=2`, `p=1`) |
 | Mã hóa nhóm (E2EE) | **Hybrid E2EE** trên JDK JCA + Bouncy Castle (`AES-256-GCM` cho tin nhắn/lịch sử + `X25519`/`Ed25519` bọc khóa thành viên và xoay khóa; `PBKDF2`/`Argon2` cho bản sao lưu khóa khôi phục) |
 | Email | **Gmail SMTP** (App Password, cổng `587` STARTTLS / `465` SMTPS) qua `Spring Mail` (`JavaMailSender`) cho xác minh email và khôi phục mật khẩu, cấu hình qua file ngoài |

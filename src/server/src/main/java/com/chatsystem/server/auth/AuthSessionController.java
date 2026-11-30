@@ -3,7 +3,7 @@ package com.chatsystem.server.auth;
 import com.chatsystem.common.api.ApiHeaders;
 import com.chatsystem.common.api.ErrorCode;
 import com.chatsystem.common.dto.auth.SessionInfo;
-import com.chatsystem.common.ws.SessionRevocationReason;
+import com.chatsystem.common.socket.SessionRevocationReason;
 import com.chatsystem.server.api.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Objects;

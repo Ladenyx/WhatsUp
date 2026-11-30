@@ -4,7 +4,7 @@ info:
   version: 1.0.0-v2-wave1
   description: |
     Hợp đồng HTTPS REST API (`/api/v1`) giữa User Client, Admin App và Chat Server.
-    Xem thêm quy ước tổng quát tại `rest-conventions.md` và giao thức thời gian thực tại `websocket-protocol.md`.
+    Xem thêm quy ước tổng quát tại `rest-conventions.md` và giao thức thời gian thực tại `socket-protocol.md`.
 servers:
   - url: https://{host}/api/v1
     description: Production / VPS (HTTPS)
