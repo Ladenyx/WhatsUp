@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.chatsystem.common.api.CursorPage;
 import com.chatsystem.common.api.OffsetPage;
+import com.chatsystem.common.api.SortDirection;
 import com.chatsystem.common.domain.AccountStatus;
 import com.chatsystem.common.domain.Gender;
 import com.chatsystem.common.domain.SessionScope;
@@ -14,10 +15,14 @@ import com.chatsystem.common.domain.UserRole;
 import com.chatsystem.common.dto.admin.AdminCreateUserRequest;
 import com.chatsystem.common.dto.admin.AdminCreateUserResponse;
 import com.chatsystem.common.dto.admin.AdminLoginHistoryItemDto;
+import com.chatsystem.common.dto.admin.AdminMonthlySeriesDto;
+import com.chatsystem.common.dto.admin.AdminOverviewDto;
+import com.chatsystem.common.dto.admin.AdminRegistrationRowDto;
 import com.chatsystem.common.dto.admin.AdminResetPasswordRequest;
 import com.chatsystem.common.dto.admin.AdminUpdateUserRequest;
 import com.chatsystem.common.dto.admin.AdminUserDetailDto;
 import com.chatsystem.common.dto.admin.AdminUserFriendDto;
+import com.chatsystem.common.dto.admin.MonthlyCountPointDto;
 import com.chatsystem.desktop.client.ClientConfig;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -164,5 +169,50 @@ class HttpAdminServicesTest {
         exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
         exchange.close();
+    }
+
+    @Test
+    void httpAnalyticsServiceRoundTripsOverviewAndRegistrations() throws IOException {
+        LocalDate asOf = LocalDate.of(2026, 12, 3);
+        List<MonthlyCountPointDto> twelve = java.util.stream.IntStream.rangeClosed(1, 12)
+                .mapToObj(m -> new MonthlyCountPointDto(2026, m, m == 12 ? 3 : 0))
+                .toList();
+        AdminOverviewDto expectedOverview = new AdminOverviewDto(
+                6, 1, 2, 0, 2026, asOf, twelve, twelve, List.of(), List.of()
+        );
+        OffsetPage<AdminRegistrationRowDto> expectedRegs = OffsetPage.of(
+                List.of(new AdminRegistrationRowDto(
+                        UUID.randomUUID(), UUID.randomUUID(), "user01", "Nguyễn Minh An",
+                        "minhan@whatsup.local", AccountStatus.ACTIVE, Instant.parse("2026-12-01T00:00:00Z")
+                )),
+                0, 25, 1
+        );
+        AdminMonthlySeriesDto expectedMonthly = new AdminMonthlySeriesDto(2026, asOf, List.of(2026), twelve);
+
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/admin/overview", exchange -> writeJson(exchange, 200, expectedOverview));
+        server.createContext("/api/v1/admin/analytics/registrations/monthly",
+                exchange -> writeJson(exchange, 200, expectedMonthly));
+        server.createContext("/api/v1/admin/analytics/registrations", exchange -> {
+            assertTrue(exchange.getRequestURI().getRawQuery().contains("from=2026-11-01"));
+            assertTrue(exchange.getRequestURI().getRawQuery().contains("name=An"));
+            writeJson(exchange, 200, expectedRegs);
+        });
+        server.start();
+        try {
+            ClientConfig config = new ClientConfig(
+                    URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
+                    Duration.ofSeconds(3), Duration.ofSeconds(5), null, null
+            );
+            AdminAnalyticsService analytics = AdminServiceRegistry.live(config).adminAnalyticsService();
+            assertTrue(analytics.isLiveBackend());
+            assertEquals(expectedOverview, analytics.getOverview(2026).join());
+            assertEquals(expectedRegs, analytics.listRegistrations(
+                    LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 3), "An", "createdAt", SortDirection.DESC, 0, 25
+            ).join());
+            assertEquals(expectedMonthly, analytics.getMonthlyRegistrations(2026).join());
+        } finally {
+            server.stop(0);
+        }
     }
 }

@@ -19,7 +19,8 @@
             fx:controller="com.chatsystem.admin.controller.overview.OverviewController"
             fitToWidth="true" fitToHeight="true" hbarPolicy="NEVER" minWidth="0" focusTraversable="false"
             styleClass="admin-overview" stylesheets="@../../css/overview.css">
-    <VBox spacing="16" minWidth="0" styleClass="admin-overview-content">
+    <StackPane fx:id="overviewHost" minWidth="0">
+    <VBox fx:id="overviewContent" spacing="16" minWidth="0" styleClass="admin-overview-content">
         <GridPane hgap="4" minWidth="0" styleClass="admin-kpi-strip">
             <columnConstraints>
                 <ColumnConstraints percentWidth="25"/>
@@ -169,4 +170,5 @@
             </VBox>
         </GridPane>
     </VBox>
+    </StackPane>
 </ScrollPane>

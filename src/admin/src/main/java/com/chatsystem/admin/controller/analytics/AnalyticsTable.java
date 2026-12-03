@@ -2,6 +2,7 @@ package com.chatsystem.admin.controller.analytics;
 
 import com.chatsystem.desktop.mock.MockData;
 import com.chatsystem.desktop.mock.model.MockUser;
+import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.function.Function;
 import javafx.beans.property.ReadOnlyObjectWrapper;
@@ -19,6 +20,10 @@ final class AnalyticsTable {
     }
 
     static String createdAt(MockUser user) {
-        return CREATED_AT.format(user.createdAt());
+        return formatInstant(user.createdAt());
+    }
+
+    static String formatInstant(Instant instant) {
+        return instant == null ? "—" : CREATED_AT.format(instant);
     }
 }
