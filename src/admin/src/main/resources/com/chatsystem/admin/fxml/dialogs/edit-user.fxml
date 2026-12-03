@@ -41,5 +41,6 @@
                GridPane.columnIndex="1" GridPane.rowIndex="6"/>
     </GridPane>
 
+    <Label fx:id="dialogError" styleClass="admin-dialog-error" wrapText="true" managed="false" visible="false"/>
     <Label text="* Thông tin bắt buộc" styleClass="caption" wrapText="true"/>
 </VBox>

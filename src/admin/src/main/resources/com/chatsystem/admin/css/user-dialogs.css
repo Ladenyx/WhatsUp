@@ -123,3 +123,8 @@
     -fx-font-size: 14px;
     -fx-text-fill: -cs-brand-text;
 }
+
+.admin-dialog-error {
+    -fx-font-size: 12px;
+    -fx-text-fill: -cs-danger;
+}

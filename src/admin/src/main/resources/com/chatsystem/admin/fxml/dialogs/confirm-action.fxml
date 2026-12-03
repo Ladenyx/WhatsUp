@@ -13,4 +13,5 @@
     <Label fx:id="consequences" wrapText="true"/>
     <Label fx:id="preservationNotice" text="Báo cáo và bằng chứng vẫn được giữ nguyên"
            styleClass="secondary-text" wrapText="true" managed="false" visible="false"/>
+    <Label fx:id="dialogError" styleClass="admin-dialog-error" wrapText="true" managed="false" visible="false"/>
 </VBox>

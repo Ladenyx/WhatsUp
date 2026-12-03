@@ -1,5 +1,6 @@
 package com.chatsystem.admin.navigation;
 
+import com.chatsystem.common.dto.admin.AdminUserDetailDto;
 import com.chatsystem.desktop.navigation.ViewInput;
 import java.util.Objects;
 
@@ -7,16 +8,32 @@ public final class AdminViewInputs {
     private AdminViewInputs() {
     }
 
-    public record EditUser(String userId) implements ViewInput {
+    public record CreateUser(Runnable onSaved) implements ViewInput {
+    }
+
+    public record EditUser(String userId, AdminUserDetailDto detail, Runnable onSaved) implements ViewInput {
         public EditUser {
             Objects.requireNonNull(userId, "userId");
         }
+
+        public EditUser(String userId) {
+            this(userId, null, null);
+        }
     }
 
-    public record ConfirmAction(Action action, String userId) implements ViewInput {
+    public record ConfirmAction(
+            Action action,
+            String userId,
+            AdminUserDetailDto detail,
+            Runnable onConfirmed
+    ) implements ViewInput {
         public ConfirmAction {
             Objects.requireNonNull(action, "action");
             Objects.requireNonNull(userId, "userId");
+        }
+
+        public ConfirmAction(Action action, String userId) {
+            this(action, userId, null, null);
         }
     }
 
