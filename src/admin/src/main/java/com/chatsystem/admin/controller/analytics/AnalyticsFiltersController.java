@@ -1,5 +1,6 @@
 package com.chatsystem.admin.controller.analytics;
 
+import com.chatsystem.common.api.SortDirection;
 import com.chatsystem.desktop.mock.MockData;
 import com.chatsystem.desktop.mock.model.MockActivity;
 import com.chatsystem.desktop.mock.model.MockUser;
@@ -169,6 +170,21 @@ public final class AnalyticsFiltersController {
     boolean matchesName(MockUser user) {
         return user.fullName().toLowerCase(Locale.ROOT)
                 .contains(nameFilter.getText().strip().toLowerCase(Locale.ROOT));
+    }
+
+    String nameQuery() {
+        String trimmed = nameFilter.getText() == null ? "" : nameFilter.getText().strip();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    String sortBy() {
+        Sort sort = accountSort.getValue();
+        return (sort == Sort.NAME_ASC || sort == Sort.NAME_DESC) ? "fullName" : "createdAt";
+    }
+
+    SortDirection sortDir() {
+        Sort sort = accountSort.getValue();
+        return (sort == Sort.OLDEST || sort == Sort.NAME_ASC) ? SortDirection.ASC : SortDirection.DESC;
     }
 
     Comparator<MockUser> accountOrder() {

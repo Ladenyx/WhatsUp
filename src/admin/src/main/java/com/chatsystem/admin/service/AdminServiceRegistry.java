@@ -14,6 +14,7 @@ public final class AdminServiceRegistry {
     private final AdminUserDirectoryService adminUserDirectoryService;
     private final AdminUserManagementService adminUserManagementService;
     private final AdminLoginLogService adminLoginLogService;
+    private final AdminAnalyticsService adminAnalyticsService;
 
     private AdminServiceRegistry(
             ClientConfig config,
@@ -22,7 +23,8 @@ public final class AdminServiceRegistry {
             AdminSessionService adminSessionService,
             AdminUserDirectoryService adminUserDirectoryService,
             AdminUserManagementService adminUserManagementService,
-            AdminLoginLogService adminLoginLogService
+            AdminLoginLogService adminLoginLogService,
+            AdminAnalyticsService adminAnalyticsService
     ) {
         this.config = Objects.requireNonNull(config, "config");
         this.sessionStore = Objects.requireNonNull(sessionStore, "sessionStore");
@@ -32,6 +34,7 @@ public final class AdminServiceRegistry {
         this.adminUserManagementService = Objects.requireNonNull(
                 adminUserManagementService, "adminUserManagementService");
         this.adminLoginLogService = Objects.requireNonNull(adminLoginLogService, "adminLoginLogService");
+        this.adminAnalyticsService = Objects.requireNonNull(adminAnalyticsService, "adminAnalyticsService");
     }
 
     public static AdminServiceRegistry mockDefault() {
@@ -45,7 +48,8 @@ public final class AdminServiceRegistry {
                 new MockAdminSessionService(),
                 new MockAdminUserDirectoryService(),
                 new MockAdminUserManagementService(),
-                new MockAdminLoginLogService()
+                new MockAdminLoginLogService(),
+                new MockAdminAnalyticsService()
         );
     }
 
@@ -60,7 +64,8 @@ public final class AdminServiceRegistry {
                 new HttpAdminSessionService(restApiClient, sessionStore),
                 new HttpAdminUserDirectoryService(restApiClient),
                 new HttpAdminUserManagementService(restApiClient),
-                new HttpAdminLoginLogService(restApiClient)
+                new HttpAdminLoginLogService(restApiClient),
+                new HttpAdminAnalyticsService(restApiClient)
         );
     }
 
@@ -90,5 +95,9 @@ public final class AdminServiceRegistry {
 
     public AdminLoginLogService adminLoginLogService() {
         return adminLoginLogService;
+    }
+
+    public AdminAnalyticsService adminAnalyticsService() {
+        return adminAnalyticsService;
     }
 }

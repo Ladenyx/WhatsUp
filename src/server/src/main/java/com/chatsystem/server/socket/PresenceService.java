@@ -144,6 +144,10 @@ public class PresenceService implements DisposableBean {
         return state != null && state.online;
     }
 
+    public long onlineUserCount() {
+        return states.values().stream().filter(state -> state.online).count();
+    }
+
     @Override
     public void destroy() {
         states.values().forEach(UserPresenceState::cancelPendingOffline);

@@ -6,6 +6,7 @@ import atlantafx.base.controls.Popover;
 import com.chatsystem.admin.navigation.AdminViewInputs;
 import com.chatsystem.admin.service.MockAdminUserDirectoryService;
 import com.chatsystem.common.dto.admin.AdminLoginHistoryItemDto;
+import com.chatsystem.common.dto.admin.AdminRecentSpamReportDto;
 import com.chatsystem.common.dto.admin.AdminUserFriendDto;
 import com.chatsystem.common.dto.admin.AdminUserListItemDto;
 import com.chatsystem.desktop.DesktopWindow;
@@ -234,8 +235,24 @@ class AdminApplicationTest {
                         .sorted(Comparator.comparing(MockSpamReport::createdAt).reversed()).limit(3).toList();
                 var expectedLogins = data.loginLogs().stream()
                         .sorted(Comparator.comparing(MockLoginLog::loggedInAt).reversed()).limit(3).toList();
-                assertEquals(expectedReports, ((TableView<?>) root.lookup("#recentReports")).getItems());
-                assertEquals(expectedLogins, ((TableView<?>) root.lookup("#recentLogins")).getItems());
+                @SuppressWarnings("unchecked")
+                var actualReports = (List<AdminRecentSpamReportDto>)
+                        ((TableView<?>) root.lookup("#recentReports")).getItems();
+                assertEquals(expectedReports.size(), actualReports.size());
+                for (int i = 0; i < expectedReports.size(); i++) {
+                    assertEquals(data.user(expectedReports.get(i).reportedUserId()).username(),
+                            actualReports.get(i).reportedUsername());
+                    assertEquals(expectedReports.get(i).createdAt(), actualReports.get(i).receivedAt());
+                }
+                @SuppressWarnings("unchecked")
+                var actualLogins = (List<AdminLoginHistoryItemDto>)
+                        ((TableView<?>) root.lookup("#recentLogins")).getItems();
+                assertEquals(expectedLogins.size(), actualLogins.size());
+                for (int i = 0; i < expectedLogins.size(); i++) {
+                    assertEquals(data.user(expectedLogins.get(i).userId()).username(),
+                            actualLogins.get(i).username());
+                    assertEquals(expectedLogins.get(i).loggedInAt(), actualLogins.get(i).loggedInAt());
+                }
 
                 navigator.themes().toggle();
                 capture(stage, "admin-wide-dark");
