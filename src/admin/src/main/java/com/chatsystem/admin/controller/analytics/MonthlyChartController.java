@@ -2,7 +2,6 @@ package com.chatsystem.admin.controller.analytics;
 
 import com.chatsystem.common.dto.admin.AdminMonthlySeriesDto;
 import com.chatsystem.common.dto.admin.MonthlyCountPointDto;
-import com.chatsystem.desktop.mock.MockData;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -10,7 +9,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
-import java.util.function.IntFunction;
 import javafx.css.PseudoClass;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
@@ -69,7 +67,6 @@ public final class MonthlyChartController {
     @FXML private StackPane chartHost;
 
     private Measure measure;
-    private IntFunction<XYChart.Series<String, Number>> seriesForYear;
     private IntConsumer onYearSelected;
     private Consumer<YearMonth> chooseMonth;
     private XYChart<String, Number> monthlyChart;
@@ -77,23 +74,7 @@ public final class MonthlyChartController {
     private YearMonth selectedMonth;
     private boolean suppressYearEvents;
 
-    void configure(MockData data, Measure measure, IntFunction<XYChart.Series<String, Number>> seriesForYear,
-                   Consumer<YearMonth> chooseMonth) {
-        this.seriesForYear = seriesForYear;
-        this.onYearSelected = null;
-        snapshotDate = data.snapshotDate();
-        setupChartChrome(measure, chooseMonth);
-        chartYear.getItems().setAll(data.availableYears().reversed());
-        chartYear.valueProperty().addListener((observable, previous, year) -> {
-            if (!suppressYearEvents && year != null) {
-                renderSeries(year, this.seriesForYear.apply(year));
-            }
-        });
-        chartYear.setValue(data.snapshotDate().getYear());
-    }
-
     void configureLive(Measure measure, IntConsumer onYearSelected, Consumer<YearMonth> chooseMonth) {
-        this.seriesForYear = null;
         this.onYearSelected = onYearSelected;
         setupChartChrome(measure, chooseMonth);
         chartYear.valueProperty().addListener((observable, previous, year) -> {

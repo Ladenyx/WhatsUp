@@ -1,7 +1,6 @@
 package com.chatsystem.admin.controller.analytics;
 
 import com.chatsystem.desktop.mock.MockData;
-import com.chatsystem.desktop.mock.model.MockUser;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.function.Function;
@@ -17,10 +16,6 @@ final class AnalyticsTable {
 
     static <T, V> void bind(TableColumn<T, V> column, Function<T, V> value) {
         column.setCellValueFactory(row -> new ReadOnlyObjectWrapper<>(value.apply(row.getValue())));
-    }
-
-    static String createdAt(MockUser user) {
-        return formatInstant(user.createdAt());
     }
 
     static String formatInstant(Instant instant) {
