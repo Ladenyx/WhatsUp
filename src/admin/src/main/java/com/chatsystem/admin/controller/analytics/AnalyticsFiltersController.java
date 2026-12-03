@@ -1,18 +1,12 @@
 package com.chatsystem.admin.controller.analytics;
 
+import com.chatsystem.common.api.ComparisonOperator;
 import com.chatsystem.common.api.SortDirection;
-import com.chatsystem.desktop.mock.MockData;
-import com.chatsystem.desktop.mock.model.MockActivity;
-import com.chatsystem.desktop.mock.model.MockUser;
-import java.text.Collator;
-import java.time.Instant;
+import com.chatsystem.common.dto.admin.ActivityMetric;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
-import java.util.function.ToIntFunction;
 import javafx.beans.Observable;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
@@ -34,48 +28,37 @@ public final class AnalyticsFiltersController {
         boolean valid() {
             return from != null && to != null && !from.isAfter(to);
         }
-
-        boolean includes(Instant instant) {
-            LocalDate date = instant.atZone(MockData.DISPLAY_ZONE).toLocalDate();
-            return !date.isBefore(from) && !date.isAfter(to);
-        }
     }
 
     private enum Sort {
-        NEWEST("Ngày tạo ↓", Comparator.comparing(MockUser::createdAt).reversed()),
-        OLDEST("Ngày tạo ↑", Comparator.comparing(MockUser::createdAt)),
-        NAME_ASC("Họ tên · A → Z", byName()),
-        NAME_DESC("Họ tên · Z → A", byName().reversed());
+        NEWEST("Ngày tạo ↓"),
+        OLDEST("Ngày tạo ↑"),
+        NAME_ASC("Họ tên · A → Z"),
+        NAME_DESC("Họ tên · Z → A");
 
         private final String label;
-        private final Comparator<MockUser> comparison;
 
-        Sort(String label, Comparator<MockUser> comparison) {
+        Sort(String label) {
             this.label = label;
-            this.comparison = comparison.thenComparing(MockUser::id);
         }
 
         @Override
         public String toString() {
             return label;
         }
-
-        private static Comparator<MockUser> byName() {
-            return Comparator.comparing(MockUser::fullName, Collator.getInstance(Locale.of("vi", "VN")));
-        }
     }
 
     private enum Metric {
-        OPENS("Lượt mở ứng dụng", MockActivity::appOpens),
-        PEOPLE("Số người đã chat", MockActivity::peopleChattedWith),
-        GROUPS("Số nhóm đã chat", MockActivity::groupsChattedIn);
+        OPENS("Lượt mở ứng dụng", ActivityMetric.APP_OPENS),
+        PEOPLE("Số người đã chat", ActivityMetric.PEOPLE_CHATTED),
+        GROUPS("Số nhóm đã chat", ActivityMetric.GROUPS_CHATTED);
 
         private final String label;
-        private final ToIntFunction<MockActivity> read;
+        private final ActivityMetric apiMetric;
 
-        Metric(String label, ToIntFunction<MockActivity> read) {
+        Metric(String label, ActivityMetric apiMetric) {
             this.label = label;
-            this.read = read;
+            this.apiMetric = apiMetric;
         }
 
         @Override
@@ -167,11 +150,6 @@ public final class AnalyticsFiltersController {
         refresh();
     }
 
-    boolean matchesName(MockUser user) {
-        return user.fullName().toLowerCase(Locale.ROOT)
-                .contains(nameFilter.getText().strip().toLowerCase(Locale.ROOT));
-    }
-
     String nameQuery() {
         String trimmed = nameFilter.getText() == null ? "" : nameFilter.getText().strip();
         return trimmed.isEmpty() ? null : trimmed;
@@ -187,24 +165,30 @@ public final class AnalyticsFiltersController {
         return (sort == Sort.OLDEST || sort == Sort.NAME_ASC) ? SortDirection.ASC : SortDirection.DESC;
     }
 
-    Comparator<MockUser> accountOrder() {
-        return accountSort.getValue().comparison;
+    ActivityMetric selectedActivityMetric() {
+        Metric selected = activityMetric.getValue();
+        return selected == null ? ActivityMetric.APP_OPENS : selected.apiMetric;
     }
 
-    boolean matchesActivity(MockActivity row) {
-        return matchesCount(activityMetric.getValue().read.applyAsInt(row));
-    }
-
-    boolean matchesCount(int count) {
-        if (threshold.getText().isEmpty()) {
-            return true;
+    ComparisonOperator comparisonOperator() {
+        ToggleButton toggle = (ToggleButton) comparison.getSelectedToggle();
+        if (toggle == null) {
+            return ComparisonOperator.EQ;
         }
-        long value = Long.parseLong(threshold.getText());
-        return switch (((ToggleButton) comparison.getSelectedToggle()).getText()) {
-            case "<" -> count < value;
-            case ">" -> count > value;
-            default -> count == value;
+        return switch (toggle.getText()) {
+            case "<" -> ComparisonOperator.LT;
+            case ">" -> ComparisonOperator.GT;
+            default -> ComparisonOperator.EQ;
         };
+    }
+
+    Integer thresholdValue() {
+        String raw = threshold.getText();
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        long parsed = Long.parseLong(raw.strip());
+        return (int) Math.min(parsed, Integer.MAX_VALUE);
     }
 
     @FXML

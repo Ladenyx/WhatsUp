@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.chatsystem.common.api.ComparisonOperator;
 import com.chatsystem.common.api.CursorPage;
 import com.chatsystem.common.api.OffsetPage;
 import com.chatsystem.common.api.SortDirection;
@@ -12,8 +13,12 @@ import com.chatsystem.common.domain.AccountStatus;
 import com.chatsystem.common.domain.Gender;
 import com.chatsystem.common.domain.SessionScope;
 import com.chatsystem.common.domain.UserRole;
+import com.chatsystem.common.dto.admin.ActivityMetric;
+import com.chatsystem.common.dto.admin.AdminActivityRowDto;
 import com.chatsystem.common.dto.admin.AdminCreateUserRequest;
 import com.chatsystem.common.dto.admin.AdminCreateUserResponse;
+import com.chatsystem.common.dto.admin.AdminFriendNetworkResponse;
+import com.chatsystem.common.dto.admin.AdminFriendNetworkRowDto;
 import com.chatsystem.common.dto.admin.AdminLoginHistoryItemDto;
 import com.chatsystem.common.dto.admin.AdminMonthlySeriesDto;
 import com.chatsystem.common.dto.admin.AdminOverviewDto;
@@ -188,6 +193,18 @@ class HttpAdminServicesTest {
                 0, 25, 1
         );
         AdminMonthlySeriesDto expectedMonthly = new AdminMonthlySeriesDto(2026, asOf, List.of(2026), twelve);
+        AdminFriendNetworkResponse expectedNetwork = new AdminFriendNetworkResponse(
+                5, 4, OffsetPage.of(List.of(new AdminFriendNetworkRowDto(
+                        UUID.randomUUID(), "user01", "Nguyễn Minh An", Instant.parse("2026-11-01T00:00:00Z"), 2, 3
+                )), 0, 25, 1)
+        );
+        OffsetPage<AdminActivityRowDto> expectedActivity = OffsetPage.of(
+                List.of(new AdminActivityRowDto(
+                        UUID.randomUUID(), UUID.randomUUID(), "user01", "Nguyễn Minh An",
+                        Instant.parse("2026-11-01T00:00:00Z"), 3, 2, 1
+                )),
+                0, 25, 1
+        );
 
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/api/v1/admin/overview", exchange -> writeJson(exchange, 200, expectedOverview));
@@ -197,6 +214,21 @@ class HttpAdminServicesTest {
             assertTrue(exchange.getRequestURI().getRawQuery().contains("from=2026-11-01"));
             assertTrue(exchange.getRequestURI().getRawQuery().contains("name=An"));
             writeJson(exchange, 200, expectedRegs);
+        });
+        server.createContext("/api/v1/admin/analytics/friend-network/monthly",
+                exchange -> writeJson(exchange, 200, expectedMonthly));
+        server.createContext("/api/v1/admin/analytics/friend-network", exchange -> {
+            assertTrue(exchange.getRequestURI().getRawQuery().contains("directFriendsOp=GT"));
+            assertTrue(exchange.getRequestURI().getRawQuery().contains("directFriendsValue=0"));
+            writeJson(exchange, 200, expectedNetwork);
+        });
+        server.createContext("/api/v1/admin/analytics/activity/monthly",
+                exchange -> writeJson(exchange, 200, expectedMonthly));
+        server.createContext("/api/v1/admin/analytics/activity", exchange -> {
+            assertTrue(exchange.getRequestURI().getRawQuery().contains("metric=GROUPS_CHATTED"));
+            assertTrue(exchange.getRequestURI().getRawQuery().contains("metricOp=GT"));
+            assertTrue(exchange.getRequestURI().getRawQuery().contains("metricValue=0"));
+            writeJson(exchange, 200, expectedActivity);
         });
         server.start();
         try {
@@ -211,6 +243,15 @@ class HttpAdminServicesTest {
                     LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 3), "An", "createdAt", SortDirection.DESC, 0, 25
             ).join());
             assertEquals(expectedMonthly, analytics.getMonthlyRegistrations(2026).join());
+            assertEquals(expectedNetwork, analytics.listFriendNetwork(
+                    "An", ComparisonOperator.GT, 0, "fullName", SortDirection.ASC, 0, 25
+            ).join());
+            assertEquals(expectedMonthly, analytics.getMonthlyFriendAcceptances(2026).join());
+            assertEquals(expectedActivity, analytics.listActivity(
+                    LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 3), "An",
+                    ActivityMetric.GROUPS_CHATTED, ComparisonOperator.GT, 0, "createdAt", SortDirection.DESC, 0, 25
+            ).join());
+            assertEquals(expectedMonthly, analytics.getMonthlyActiveUsers(2026).join());
         } finally {
             server.stop(0);
         }

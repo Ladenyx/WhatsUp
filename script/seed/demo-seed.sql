@@ -111,7 +111,8 @@ FROM (
     VALUES
         ('user01', 'user02', INTERVAL '12 days'),
         ('user01', 'user03', INTERVAL '9 days'),
-        ('user02', 'user03', INTERVAL '5 days')
+        ('user02', 'user03', INTERVAL '5 days'),
+        ('user03', 'locked01', INTERVAL '4 days')
 ) AS v(left_username, right_username, age)
 JOIN public.users u1 ON lower(u1.username) = v.left_username
 JOIN public.users u2 ON lower(u2.username) = v.right_username
@@ -135,5 +136,46 @@ FROM (
 ) AS v(event_id, username, age, scope)
 JOIN public.users u ON lower(u.username) = v.username
 ON CONFLICT (id) DO NOTHING;
+
+-- Sample app opens (A-15, A-16) and accepted message sends (A-15) for analytics demo.
+INSERT INTO public.app_open_events (id, account_key, launch_id, opened_at)
+SELECT
+    v.event_id,
+    a.account_key,
+    v.launch_id,
+    CURRENT_TIMESTAMP - v.age
+FROM (
+    VALUES
+        ('22222222-2222-4222-8222-000000000001'::uuid, 'user01', '22222222-2222-4222-9222-000000000001'::uuid, INTERVAL '10 days'),
+        ('22222222-2222-4222-8222-000000000002'::uuid, 'user01', '22222222-2222-4222-9222-000000000002'::uuid, INTERVAL '3 days'),
+        ('22222222-2222-4222-8222-000000000003'::uuid, 'user01', '22222222-2222-4222-9222-000000000003'::uuid, INTERVAL '12 hours'),
+        ('22222222-2222-4222-8222-000000000004'::uuid, 'user02', '22222222-2222-4222-9222-000000000004'::uuid, INTERVAL '6 days'),
+        ('22222222-2222-4222-8222-000000000005'::uuid, 'user02', '22222222-2222-4222-9222-000000000005'::uuid, INTERVAL '1 day'),
+        ('22222222-2222-4222-8222-000000000006'::uuid, 'user03', '22222222-2222-4222-9222-000000000006'::uuid, INTERVAL '8 hours')
+) AS v(event_id, username, launch_id, age)
+JOIN public.users u ON lower(u.username) = v.username
+JOIN public.app_open_accounts a ON a.user_id = u.id
+ON CONFLICT (account_key, launch_id) DO NOTHING;
+
+INSERT INTO public.message_send_events (message_id, sender_key, recipient_key, group_id, accepted_at)
+SELECT
+    v.msg_id,
+    sa.account_key,
+    ra.account_key,
+    v.group_id,
+    CURRENT_TIMESTAMP - v.age
+FROM (
+    VALUES
+        ('33333333-3333-4333-8333-000000000001'::uuid, 'user01', 'user02', NULL::uuid, INTERVAL '3 days'),
+        ('33333333-3333-4333-8333-000000000002'::uuid, 'user01', 'user03', NULL::uuid, INTERVAL '2 days'),
+        ('33333333-3333-4333-8333-000000000003'::uuid, 'user01', NULL::text, '44444444-4444-4444-8444-000000000001'::uuid, INTERVAL '1 day'),
+        ('33333333-3333-4333-8333-000000000004'::uuid, 'user02', 'user01', NULL::uuid, INTERVAL '1 day'),
+        ('33333333-3333-4333-8333-000000000005'::uuid, 'user03', NULL::text, '44444444-4444-4444-8444-000000000001'::uuid, INTERVAL '6 hours')
+) AS v(msg_id, sender_username, recipient_username, group_id, age)
+JOIN public.users su ON lower(su.username) = v.sender_username
+JOIN public.app_open_accounts sa ON sa.user_id = su.id
+LEFT JOIN public.users ru ON v.recipient_username IS NOT NULL AND lower(ru.username) = v.recipient_username
+LEFT JOIN public.app_open_accounts ra ON ra.user_id = ru.id
+ON CONFLICT (message_id) DO NOTHING;
 
 COMMIT;

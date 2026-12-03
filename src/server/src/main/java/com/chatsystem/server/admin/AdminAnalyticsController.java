@@ -1,8 +1,12 @@
 package com.chatsystem.server.admin;
 
 import com.chatsystem.common.api.ApiHeaders;
+import com.chatsystem.common.api.ComparisonOperator;
 import com.chatsystem.common.api.OffsetPage;
 import com.chatsystem.common.api.SortDirection;
+import com.chatsystem.common.dto.admin.ActivityMetric;
+import com.chatsystem.common.dto.admin.AdminActivityRowDto;
+import com.chatsystem.common.dto.admin.AdminFriendNetworkResponse;
 import com.chatsystem.common.dto.admin.AdminLoginHistoryItemDto;
 import com.chatsystem.common.dto.admin.AdminMonthlySeriesDto;
 import com.chatsystem.common.dto.admin.AdminOverviewDto;
@@ -20,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Exposes Admin Overview Dashboard ({@code A-SCR-02}) and registration analytics ({@code A-12}, {@code A-13}). */
+/** Exposes Admin Overview Dashboard ({@code A-SCR-02}) and analytics endpoints ({@code A-12}–{@code A-16}). */
 @RestController
 @RequestMapping(ApiHeaders.API_V1_PREFIX + "/admin")
 public class AdminAnalyticsController {
@@ -75,16 +79,11 @@ public class AdminAnalyticsController {
             @RequestParam(required = false, defaultValue = "0") int page,
             @RequestParam(required = false, defaultValue = "25") int size
     ) {
-        LocalDate today = todayVietnam();
-        LocalDate fromDate = from == null || from.isBlank() ? today.minusDays(29) : parseDate("from", from);
-        LocalDate toDate = to == null || to.isBlank() ? today : parseDate("to", to);
-        if (fromDate.isAfter(toDate)) {
-            throw ApiException.validation("from", "INVALID_DATE_RANGE", "Ngày bắt đầu không được lớn hơn ngày kết thúc.");
-        }
+        DateWindow window = resolveDateWindow(from, to);
         validatePage(page, size);
         return analyticsRepository.findRegistrations(
-                fromDate,
-                toDate,
+                window.from(),
+                window.to(),
                 name,
                 AdminUserSortField.parse(sortBy),
                 parseSortDirection(sortDir),
@@ -103,6 +102,112 @@ public class AdminAnalyticsController {
                 analyticsRepository.findAvailableRegistrationYears(asOfDate.getYear()),
                 analyticsRepository.findMonthlyRegistrations(targetYear)
         );
+    }
+
+    @GetMapping("/analytics/friend-network")
+    public AdminFriendNetworkResponse listFriendNetwork(
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String directFriendsOp,
+            @RequestParam(required = false) Integer directFriendsValue,
+            @RequestParam(required = false, defaultValue = "createdAt") String sortBy,
+            @RequestParam(required = false, defaultValue = "DESC") String sortDir,
+            @RequestParam(required = false, defaultValue = "0") int page,
+            @RequestParam(required = false, defaultValue = "25") int size
+    ) {
+        validatePage(page, size);
+        ComparisonOperator op = null;
+        if (directFriendsValue != null) {
+            validateNonNegative("directFriendsValue", directFriendsValue);
+            op = parseOperator("directFriendsOp", directFriendsOp == null ? "EQ" : directFriendsOp);
+        } else if (directFriendsOp != null && !directFriendsOp.isBlank()) {
+            parseOperator("directFriendsOp", directFriendsOp);
+        }
+        return analyticsRepository.findFriendNetwork(
+                name,
+                op,
+                directFriendsValue,
+                AdminUserSortField.parse(sortBy),
+                parseSortDirection(sortDir),
+                page,
+                size
+        );
+    }
+
+    @GetMapping("/analytics/friend-network/monthly")
+    public AdminMonthlySeriesDto getMonthlyFriendAcceptances(@RequestParam(required = false) Integer year) {
+        LocalDate asOfDate = todayVietnam();
+        int targetYear = validateYear(year, asOfDate.getYear());
+        return new AdminMonthlySeriesDto(
+                targetYear,
+                asOfDate,
+                analyticsRepository.findAvailableFriendshipYears(asOfDate.getYear()),
+                analyticsRepository.findMonthlyFriendAcceptances(targetYear)
+        );
+    }
+
+    @GetMapping("/analytics/activity")
+    public OffsetPage<AdminActivityRowDto> listActivity(
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String metric,
+            @RequestParam(required = false) String metricOp,
+            @RequestParam(required = false) Integer metricValue,
+            @RequestParam(required = false, defaultValue = "createdAt") String sortBy,
+            @RequestParam(required = false, defaultValue = "DESC") String sortDir,
+            @RequestParam(required = false, defaultValue = "0") int page,
+            @RequestParam(required = false, defaultValue = "25") int size
+    ) {
+        DateWindow window = resolveDateWindow(from, to);
+        validatePage(page, size);
+        ActivityMetric parsedMetric = null;
+        ComparisonOperator parsedOp = null;
+        if (metricValue != null) {
+            validateNonNegative("metricValue", metricValue);
+            parsedMetric = parseMetric(metric == null ? "APP_OPENS" : metric);
+            parsedOp = parseOperator("metricOp", metricOp == null ? "EQ" : metricOp);
+        } else {
+            if (metric != null && !metric.isBlank()) {
+                parseMetric(metric);
+            }
+            if (metricOp != null && !metricOp.isBlank()) {
+                parseOperator("metricOp", metricOp);
+            }
+        }
+        return analyticsRepository.findActivity(
+                window.from(),
+                window.to(),
+                name,
+                parsedMetric,
+                parsedOp,
+                metricValue,
+                AdminUserSortField.parse(sortBy),
+                parseSortDirection(sortDir),
+                page,
+                size
+        );
+    }
+
+    @GetMapping("/analytics/activity/monthly")
+    public AdminMonthlySeriesDto getMonthlyActiveUsers(@RequestParam(required = false) Integer year) {
+        LocalDate asOfDate = todayVietnam();
+        int targetYear = validateYear(year, asOfDate.getYear());
+        return new AdminMonthlySeriesDto(
+                targetYear,
+                asOfDate,
+                analyticsRepository.findAvailableActivityYears(asOfDate.getYear()),
+                analyticsRepository.findMonthlyActiveUsers(targetYear)
+        );
+    }
+
+    private DateWindow resolveDateWindow(String from, String to) {
+        LocalDate today = todayVietnam();
+        LocalDate fromDate = from == null || from.isBlank() ? today.minusDays(29) : parseDate("from", from);
+        LocalDate toDate = to == null || to.isBlank() ? today : parseDate("to", to);
+        if (fromDate.isAfter(toDate)) {
+            throw ApiException.validation("from", "INVALID_DATE_RANGE", "Ngày bắt đầu không được lớn hơn ngày kết thúc.");
+        }
+        return new DateWindow(fromDate, toDate);
     }
 
     private LocalDate todayVietnam() {
@@ -142,6 +247,28 @@ public class AdminAnalyticsController {
         }
     }
 
+    private static void validateNonNegative(String field, int value) {
+        if (value < 0) {
+            throw ApiException.validation(field, "INVALID_THRESHOLD", "Ngưỡng lọc phải >= 0.");
+        }
+    }
+
+    private static ComparisonOperator parseOperator(String field, String raw) {
+        try {
+            return ComparisonOperator.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.validation(field, "INVALID_OPERATOR", "Toán tử lọc không hợp lệ: " + raw);
+        }
+    }
+
+    private static ActivityMetric parseMetric(String raw) {
+        try {
+            return ActivityMetric.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.validation("metric", "INVALID_METRIC", "Chỉ số hoạt động không hợp lệ: " + raw);
+        }
+    }
+
     private static SortDirection parseSortDirection(String raw) {
         if (raw == null || raw.isBlank()) {
             return SortDirection.DESC;
@@ -151,5 +278,8 @@ public class AdminAnalyticsController {
         } catch (IllegalArgumentException ex) {
             throw ApiException.validation("sortDir", "INVALID_SORT_DIR", "Hướng sắp xếp không hợp lệ: " + raw);
         }
+    }
+
+    private record DateWindow(LocalDate from, LocalDate to) {
     }
 }
