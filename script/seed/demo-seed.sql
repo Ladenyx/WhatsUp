@@ -101,4 +101,39 @@ WHERE NOT EXISTS (
     SELECT 1 FROM public.users u WHERE lower(u.username) = lower(v.username)
 );
 
+-- Sample friendships for Admin App user friend inspection (A-06).
+INSERT INTO public.friendships (user_low_id, user_high_id, created_at)
+SELECT
+    LEAST(u1.id, u2.id),
+    GREATEST(u1.id, u2.id),
+    CURRENT_TIMESTAMP - v.age
+FROM (
+    VALUES
+        ('user01', 'user02', INTERVAL '12 days'),
+        ('user01', 'user03', INTERVAL '9 days'),
+        ('user02', 'user03', INTERVAL '5 days')
+) AS v(left_username, right_username, age)
+JOIN public.users u1 ON lower(u1.username) = v.left_username
+JOIN public.users u2 ON lower(u2.username) = v.right_username
+ON CONFLICT (user_low_id, user_high_id) DO NOTHING;
+
+-- Sample login history for per-user (A-05) and global (A-07) login logs.
+INSERT INTO public.login_logs (id, user_id, login_at, session_scope)
+SELECT
+    v.event_id,
+    u.id,
+    CURRENT_TIMESTAMP - v.age,
+    v.scope
+FROM (
+    VALUES
+        ('11111111-1111-4111-8111-000000000001'::uuid, 'sysadmin', INTERVAL '3 days', 'ADMIN_APP'),
+        ('11111111-1111-4111-8111-000000000002'::uuid, 'user01',   INTERVAL '2 days 4 hours', 'USER_CLIENT'),
+        ('11111111-1111-4111-8111-000000000003'::uuid, 'user02',   INTERVAL '1 day 6 hours', 'USER_CLIENT'),
+        ('11111111-1111-4111-8111-000000000004'::uuid, 'user01',   INTERVAL '18 hours', 'USER_CLIENT'),
+        ('11111111-1111-4111-8111-000000000005'::uuid, 'user03',   INTERVAL '7 hours', 'USER_CLIENT'),
+        ('11111111-1111-4111-8111-000000000006'::uuid, 'sysadmin', INTERVAL '2 hours', 'ADMIN_APP')
+) AS v(event_id, username, age, scope)
+JOIN public.users u ON lower(u.username) = v.username
+ON CONFLICT (id) DO NOTHING;
+
 COMMIT;

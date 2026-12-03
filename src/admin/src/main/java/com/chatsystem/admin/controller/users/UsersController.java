@@ -2,35 +2,39 @@ package com.chatsystem.admin.controller.users;
 
 import com.chatsystem.admin.AdminApplication;
 import com.chatsystem.admin.AdminViews;
-import com.chatsystem.admin.mock.UserManagementFixtures;
 import com.chatsystem.admin.navigation.AdminViewInputs;
 import com.chatsystem.admin.navigation.AdminViewInputs.Action;
 import com.chatsystem.admin.service.AdminUserDirectoryService;
 import com.chatsystem.admin.service.AdminUserFilter;
+import com.chatsystem.admin.service.AdminUserManagementService;
 import com.chatsystem.admin.service.MockAdminUserDirectoryService;
+import com.chatsystem.common.api.CursorPage;
 import com.chatsystem.common.api.OffsetPage;
 import com.chatsystem.common.api.SortDirection;
 import com.chatsystem.common.domain.AccountStatus;
+import com.chatsystem.common.domain.Gender;
+import com.chatsystem.common.domain.SessionScope;
 import com.chatsystem.common.domain.UserRole;
+import com.chatsystem.common.dto.admin.AdminLoginHistoryItemDto;
+import com.chatsystem.common.dto.admin.AdminUserDetailDto;
+import com.chatsystem.common.dto.admin.AdminUserFriendDto;
 import com.chatsystem.common.dto.admin.AdminUserListItemDto;
 import com.chatsystem.desktop.async.AsyncViewLoader;
 import com.chatsystem.desktop.async.ViewLoadState;
 import com.chatsystem.desktop.async.ViewLoadStatus;
 import com.chatsystem.desktop.mock.MockData;
-import com.chatsystem.desktop.mock.model.MockLoginLog;
 import com.chatsystem.desktop.mock.model.MockUser;
 import com.chatsystem.desktop.navigation.View;
 import com.chatsystem.desktop.navigation.ViewController;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.desktop.skeleton.StateContentPane;
 import com.chatsystem.desktop.skeleton.TableSkeleton;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import javafx.animation.PauseTransition;
 import javafx.beans.property.ReadOnlyObjectWrapper;
@@ -53,11 +57,14 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 
 public final class UsersController implements ViewController {
     private static final int PAGE_SIZE = 25;
+    private static final int LOGIN_HISTORY_LIMIT = 50;
+    private static final int FRIENDS_PAGE_SIZE = 100;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/uuuu")
             .withZone(MockData.DISPLAY_ZONE);
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm")
@@ -101,20 +108,24 @@ public final class UsersController implements ViewController {
     @FXML private Button resetPassword;
     @FXML private Button deleteOrRestore;
     @FXML private FontIcon lifecycleIcon;
-    @FXML private TableView<MockLoginLog> loginHistory;
-    @FXML private TableColumn<MockLoginLog, String> loginAt;
-    @FXML private TableColumn<MockLoginLog, String> loginApp;
-    @FXML private TableView<MockUser> friends;
-    @FXML private TableColumn<MockUser, String> friendName;
-    @FXML private TableColumn<MockUser, String> friendUsername;
+    @FXML private TableView<AdminLoginHistoryItemDto> loginHistory;
+    @FXML private TableColumn<AdminLoginHistoryItemDto, String> loginAt;
+    @FXML private TableColumn<AdminLoginHistoryItemDto, String> loginApp;
+    @FXML private TableView<AdminUserFriendDto> friends;
+    @FXML private TableColumn<AdminUserFriendDto, String> friendName;
+    @FXML private TableColumn<AdminUserFriendDto, String> friendUsername;
     @FXML private Label friendCount;
 
     private final SimpleBooleanProperty reducedMotion = new SimpleBooleanProperty(false);
-    private final PauseTransition filterDebounce = new PauseTransition(javafx.util.Duration.millis(250));
+    private final PauseTransition filterDebounce = new PauseTransition(Duration.millis(250));
     private StateContentPane tableStatePane;
     private AsyncViewLoader<AdminUserFilter, OffsetPage<AdminUserListItemDto>> directoryLoader;
+    private AsyncViewLoader<UUID, UserInspectorSnapshot> inspectorLoader;
     private ViewNavigator navigator;
+    private AdminUserDetailDto selectedDetail;
     private boolean suppressReload;
+    private boolean suppressSelectionChange;
+    private boolean pendingInspectorRefresh;
     private int currentPage;
     private int totalPages;
 
@@ -143,13 +154,21 @@ public final class UsersController implements ViewController {
         });
         clearFilters.visibleProperty().bind(clearFilters.disableProperty().not());
         clearFilters.managedProperty().bind(clearFilters.visibleProperty());
-        userTable.getSelectionModel().selectedItemProperty().addListener(
-                (observable, previous, selected) -> showProfile(selected));
+        userTable.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) -> {
+            if (!suppressSelectionChange) {
+                showProfile(selected);
+            }
+        });
 
         directoryLoader = new AsyncViewLoader<>(
                 () -> AdminApplication.getServices().sessionStore().sessionToken().orElse(""),
                 page -> page == null || page.items().isEmpty(),
                 this::onDirectoryState
+        );
+        inspectorLoader = new AsyncViewLoader<>(
+                () -> AdminApplication.getServices().sessionStore().sessionToken().orElse(""),
+                snapshot -> snapshot == null,
+                this::onInspectorState
         );
         if (!directoryService().isLiveBackend()) {
             reloadDirectory();
@@ -173,6 +192,9 @@ public final class UsersController implements ViewController {
         filterDebounce.stop();
         if (directoryLoader != null) {
             directoryLoader.cancelCurrent();
+        }
+        if (inspectorLoader != null) {
+            inspectorLoader.cancelCurrent();
         }
     }
 
@@ -215,9 +237,9 @@ public final class UsersController implements ViewController {
         userTable.getFocusModel().focus(-1);
 
         bindText(loginAt, login -> DATE_TIME.format(login.loggedInAt()));
-        bindText(loginApp, login -> login.scope() == MockLoginLog.Scope.USER_CLIENT ? "User Client" : "Admin App");
-        bindText(friendName, MockUser::fullName);
-        bindText(friendUsername, user -> "@" + user.username());
+        bindText(loginApp, login -> login.scope() == SessionScope.USER_CLIENT ? "User Client" : "Admin App");
+        bindText(friendName, AdminUserFriendDto::fullName);
+        bindText(friendUsername, friend -> "@" + friend.username());
     }
 
     private void scheduleFilterReload() {
@@ -246,11 +268,17 @@ public final class UsersController implements ViewController {
         directoryLoader.load(filter, () -> service.listUsers(filter));
     }
 
+    private void refreshAfterMutation() {
+        pendingInspectorRefresh = true;
+        reloadDirectory();
+    }
+
     private void onDirectoryState(ViewLoadState<OffsetPage<AdminUserListItemDto>> state) {
         tableStatePane.apply(state);
         OffsetPage<AdminUserListItemDto> page = state.data();
         if (page == null) {
             if (state.status() != ViewLoadStatus.LOADING) {
+                pendingInspectorRefresh = false;
                 userTable.getItems().clear();
                 userTable.getSelectionModel().clearSelection();
                 userCount.setText("0 tài khoản");
@@ -259,9 +287,27 @@ public final class UsersController implements ViewController {
             }
             return;
         }
-        AdminUserListItemDto selected = userTable.getSelectionModel().getSelectedItem();
-        UUID selectedId = selected == null ? null : selected.id();
-        userTable.getItems().setAll(page.items());
+        AdminUserListItemDto previousSelection = userTable.getSelectionModel().getSelectedItem();
+        UUID selectedId = previousSelection == null ? null : previousSelection.id();
+        boolean forceInspectorRefresh = pendingInspectorRefresh;
+        pendingInspectorRefresh = false;
+
+        AdminUserListItemDto matchedItem = selectedId == null
+                ? null
+                : page.items().stream().filter(item -> item.id().equals(selectedId)).findFirst().orElse(null);
+
+        suppressSelectionChange = true;
+        try {
+            userTable.getItems().setAll(page.items());
+            if (matchedItem != null) {
+                userTable.getSelectionModel().select(matchedItem);
+            } else {
+                userTable.getSelectionModel().clearSelection();
+            }
+        } finally {
+            suppressSelectionChange = false;
+        }
+
         userCount.setText(page.totalItems() + " tài khoản");
         totalPages = page.totalPages();
         boolean showPagination = totalPages > 1;
@@ -272,13 +318,11 @@ public final class UsersController implements ViewController {
             nextPage.setDisable(page.page() + 1 >= totalPages);
         }
         if (selectedId != null) {
-            page.items().stream()
-                    .filter(item -> item.id().equals(selectedId))
-                    .findFirst()
-                    .ifPresentOrElse(
-                            item -> userTable.getSelectionModel().select(item),
-                            () -> userTable.getSelectionModel().clearSelection()
-                    );
+            if (matchedItem == null) {
+                showProfile(null);
+            } else if (forceInspectorRefresh || !matchedItem.equals(previousSelection)) {
+                showProfile(matchedItem);
+            }
         }
     }
 
@@ -339,47 +383,69 @@ public final class UsersController implements ViewController {
     }
 
     private void showProfile(AdminUserListItemDto item) {
-        setShown(unselectedProfile, item == null);
-        setShown(userInspector, item != null);
         if (item == null) {
+            selectedDetail = null;
+            inspectorLoader.cancelCurrent();
+            setShown(unselectedProfile, true);
+            setShown(userInspector, false);
+            return;
+        }
+        setShown(unselectedProfile, false);
+        setShown(userInspector, true);
+
+        AdminUserManagementService service = managementService();
+        if (!service.isLiveBackend()) {
+            UserInspectorSnapshot snapshot = loadSnapshot(item.id()).join();
+            renderFullInspector(snapshot, displayIdentityText(item.id()));
             return;
         }
 
-        Optional<MockUser> mockUser = (directoryService() instanceof MockAdminUserDirectoryService mockService)
-                ? mockService.findMockUser(item.id())
-                : Optional.empty();
-        if (mockUser.isPresent()) {
-            renderMockProfile(mockUser.get());
+        renderLoadingSummaryProfile(item);
+        loadLiveInspector(item.id());
+    }
+
+    private void loadLiveInspector(UUID userId) {
+        inspectorLoader.load(userId, () -> loadSnapshot(userId));
+    }
+
+    private CompletableFuture<UserInspectorSnapshot> loadSnapshot(UUID userId) {
+        AdminUserManagementService service = managementService();
+        CompletableFuture<AdminUserDetailDto> detailFuture = service.getUserDetail(userId);
+        CompletableFuture<CursorPage<AdminLoginHistoryItemDto>> historyFuture =
+                service.getUserLoginHistory(userId, LOGIN_HISTORY_LIMIT, null);
+        CompletableFuture<OffsetPage<AdminUserFriendDto>> friendsFuture =
+                service.getUserFriends(userId, 0, FRIENDS_PAGE_SIZE);
+        return CompletableFuture.allOf(detailFuture, historyFuture, friendsFuture)
+                .thenApply(ignored -> new UserInspectorSnapshot(
+                        detailFuture.join(),
+                        historyFuture.join().items(),
+                        friendsFuture.join()
+                ));
+    }
+
+    private void onInspectorState(ViewLoadState<UserInspectorSnapshot> state) {
+        AdminUserListItemDto selected = userTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
             return;
         }
-        renderListSummaryProfile(item);
+        if (state.status() == ViewLoadStatus.CONTENT && state.data() != null) {
+            UserInspectorSnapshot snapshot = state.data();
+            if (!snapshot.detail().id().equals(selected.id())) {
+                return;
+            }
+            renderFullInspector(snapshot, "ID " + snapshot.detail().id());
+        } else if (state.status() == ViewLoadStatus.RETRYABLE_ERROR
+                || state.status() == ViewLoadStatus.DISCONNECTED) {
+            String message = state.failure() == null
+                    ? "Không tải được chi tiết hồ sơ."
+                    : state.failure().message();
+            showProfileValue(profileEmail, message);
+            configureActionButtons(selected.status(), selected.role() == UserRole.ADMIN, true);
+        }
     }
 
-    private void renderMockProfile(MockUser user) {
-        AccountStatus status = AccountStatus.valueOf(user.status().name());
-        renderHeader(user.fullName(), user.username(), "ID " + user.id(), status);
-        showProfileValue(profileEmail, user.email());
-        showProfileValue(profileAddress, user.address());
-        showProfileValue(profileBirthDate, user.birthDate().map(DATE::format).orElse(""));
-        showProfileValue(profileGender, switch (user.gender()) {
-            case MALE -> "Nam";
-            case FEMALE -> "Nữ";
-            case UNSPECIFIED -> "";
-        });
-
-        boolean deleted = status == AccountStatus.DELETED;
-        setShown(deletionNotice, deleted);
-        deletionNotice.setText(user.deletedAt().map(at -> "Đã xóa " + DATE_TIME.format(at)
-                + "\nKhôi phục trước " + DATE_TIME.format(at.plus(Duration.ofDays(30)))).orElse(""));
-        configureActionButtons(status, user.role() == MockUser.Role.ADMIN, false);
-
-        setDetailRows(loginHistory, UserManagementFixtures.loginHistory(user.id()));
-        setDetailRows(friends, UserManagementFixtures.friends(user.id()));
-        friendCount.setText(friends.getItems().size() + " bạn bè trực tiếp");
-        userInspector.setVvalue(0);
-    }
-
-    private void renderListSummaryProfile(AdminUserListItemDto item) {
+    private void renderLoadingSummaryProfile(AdminUserListItemDto item) {
+        selectedDetail = null;
         renderHeader(item.fullName(), item.username(), "ID " + item.id(), item.status());
         showProfileValue(profileEmail, "");
         showProfileValue(profileAddress, "");
@@ -388,13 +454,43 @@ public final class UsersController implements ViewController {
 
         boolean deleted = item.status() == AccountStatus.DELETED;
         setShown(deletionNotice, deleted);
-        deletionNotice.setText(deleted ? "Tài khoản đang ở trạng thái xóa mềm (chờ khôi phục)." : "");
+        deletionNotice.setText(deleted ? "Đang tải thông tin xóa mềm..." : "");
         configureActionButtons(item.status(), item.role() == UserRole.ADMIN, true);
 
         setDetailRows(loginHistory, List.of());
         setDetailRows(friends, List.of());
-        friendCount.setText("0 bạn bè trực tiếp");
+        friendCount.setText("Đang tải bạn bè...");
         userInspector.setVvalue(0);
+    }
+
+    private void renderFullInspector(UserInspectorSnapshot snapshot, String identityText) {
+        AdminUserDetailDto detail = snapshot.detail();
+        selectedDetail = detail;
+        renderHeader(detail.fullName(), detail.username(), identityText, detail.status());
+        showProfileValue(profileEmail, detail.email());
+        showProfileValue(profileAddress, detail.address());
+        showProfileValue(profileBirthDate, detail.dateOfBirth() == null ? "" : DATE.format(detail.dateOfBirth()));
+        showProfileValue(profileGender, genderLabel(detail.gender()));
+
+        boolean deleted = detail.status() == AccountStatus.DELETED;
+        setShown(deletionNotice, deleted);
+        deletionNotice.setText(deleted
+                ? "Đã xóa " + DATE_TIME.format(detail.deletedAt())
+                        + "\nKhôi phục trước " + DATE_TIME.format(detail.restoreDeadlineAt())
+                : "");
+        configureActionButtons(detail.status(), detail.role() == UserRole.ADMIN, false);
+
+        setDetailRows(loginHistory, snapshot.loginHistory());
+        setDetailRows(friends, snapshot.friends().items());
+        friendCount.setText(snapshot.friends().totalItems() + " bạn bè trực tiếp");
+        userInspector.setVvalue(0);
+    }
+
+    private String displayIdentityText(UUID userId) {
+        if (directoryService() instanceof MockAdminUserDirectoryService mockService) {
+            return "ID " + mockService.findMockUser(userId).map(MockUser::id).orElse(userId.toString());
+        }
+        return "ID " + userId;
     }
 
     private void renderHeader(String fullName, String username, String identityText, AccountStatus status) {
@@ -421,7 +517,7 @@ public final class UsersController implements ViewController {
 
     @FXML
     private void openCreateUser() {
-        navigator.showModal(AdminViews.EDIT_USER);
+        navigator.showModal(AdminViews.EDIT_USER, new AdminViewInputs.CreateUser(this::refreshAfterMutation));
     }
 
     @FXML
@@ -430,7 +526,10 @@ public final class UsersController implements ViewController {
         if (item == null) {
             return;
         }
-        navigator.showModal(AdminViews.EDIT_USER, new AdminViewInputs.EditUser(selectedTargetId(item)));
+        navigator.showModal(
+                AdminViews.EDIT_USER,
+                new AdminViewInputs.EditUser(selectedTargetId(item), currentDetailFor(item), this::refreshAfterMutation)
+        );
     }
 
     @FXML
@@ -461,7 +560,25 @@ public final class UsersController implements ViewController {
     }
 
     private void openConfirmation(AdminUserListItemDto item, Action action) {
-        navigator.showModal(AdminViews.CONFIRM_ACTION, new AdminViewInputs.ConfirmAction(action, selectedTargetId(item)));
+        navigator.showModal(
+                AdminViews.CONFIRM_ACTION,
+                new AdminViewInputs.ConfirmAction(
+                        action,
+                        selectedTargetId(item),
+                        currentDetailFor(item),
+                        this::refreshAfterMutation
+                )
+        );
+    }
+
+    private AdminUserDetailDto currentDetailFor(AdminUserListItemDto item) {
+        if (!managementService().isLiveBackend()) {
+            return null;
+        }
+        if (selectedDetail != null && selectedDetail.id().equals(item.id())) {
+            return selectedDetail;
+        }
+        return null;
     }
 
     private String selectedTargetId(AdminUserListItemDto item) {
@@ -478,6 +595,21 @@ public final class UsersController implements ViewController {
 
     private static AdminUserDirectoryService directoryService() {
         return AdminApplication.getServices().adminUserDirectoryService();
+    }
+
+    private static AdminUserManagementService managementService() {
+        return AdminApplication.getServices().adminUserManagementService();
+    }
+
+    private static String genderLabel(Gender gender) {
+        if (gender == null) {
+            return "";
+        }
+        return switch (gender) {
+            case MALE -> "Nam";
+            case FEMALE -> "Nữ";
+            case OTHER -> "Khác";
+        };
     }
 
     private static String initialsOf(String fullName) {
@@ -528,6 +660,13 @@ public final class UsersController implements ViewController {
     private static void setShown(Node node, boolean shown) {
         node.setManaged(shown);
         node.setVisible(shown);
+    }
+
+    private record UserInspectorSnapshot(
+            AdminUserDetailDto detail,
+            List<AdminLoginHistoryItemDto> loginHistory,
+            OffsetPage<AdminUserFriendDto> friends
+    ) {
     }
 
     private static final class IdentityCell extends TableCell<AdminUserListItemDto, AdminUserListItemDto> {
