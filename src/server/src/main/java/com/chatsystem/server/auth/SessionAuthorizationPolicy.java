@@ -20,6 +20,11 @@ public class SessionAuthorizationPolicy {
     private static final String FORCE_PASSWORD_CHANGE_PATH = ApiHeaders.API_V1_PREFIX + "/auth/force-password-change";
     private static final String ADMIN_PREFIX = ApiHeaders.API_V1_PREFIX + "/admin";
 
+    static boolean acceptsEmailStatus(boolean verified, UserRole role, SessionScope scope) {
+        // Direct sign-up permits a regular User Client session, but does not prove email ownership.
+        return verified || (role == UserRole.USER && scope == SessionScope.USER_CLIENT);
+    }
+
     public boolean isPublic(String method, String path) {
         if (path == null) {
             return false;

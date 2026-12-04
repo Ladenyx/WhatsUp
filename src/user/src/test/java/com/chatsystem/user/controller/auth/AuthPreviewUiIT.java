@@ -2,21 +2,43 @@ package com.chatsystem.user.controller.auth;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.chatsystem.common.api.ApiError;
+import com.chatsystem.common.api.ErrorCode;
+import com.chatsystem.common.domain.AccountStatus;
+import com.chatsystem.common.domain.SessionScope;
+import com.chatsystem.common.domain.UserRole;
+import com.chatsystem.common.dto.auth.AuthenticatedUserSummary;
+import com.chatsystem.common.dto.auth.LoginRequest;
+import com.chatsystem.common.dto.auth.LoginResponse;
+import com.chatsystem.common.dto.auth.SessionInfo;
+import com.chatsystem.desktop.client.ClientConfig;
 import com.chatsystem.desktop.navigation.View;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.desktop.theme.ThemeManager.Mode;
 import com.chatsystem.user.UserApplication;
 import com.chatsystem.user.UserViews;
 import com.chatsystem.user.navigation.UserViewInputs;
+import com.chatsystem.user.service.UserAuthService;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
 import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import javax.imageio.ImageIO;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -28,11 +50,13 @@ import javafx.scene.control.TextInputControl;
 import javafx.scene.image.WritableImage;
 import javafx.scene.paint.Color;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import tools.jackson.databind.json.JsonMapper;
 
 // Run explicitly in a separate JVM from UserApplicationTest; JavaFX cannot be restarted.
 @EnabledIfSystemProperty(named = "chatsystem.uiTests", matches = "true")
@@ -111,40 +135,105 @@ class AuthPreviewUiIT {
                 assertTrue(navigator.goBack());
                 assertEquals(UserViews.CONVERSATIONS, navigator.currentViewProperty().get());
                 assertRail(root, true);
+
+                click(root, "signOut");
+                assertAuthRoute(navigator, UserViews.SIGN_IN);
             });
         }
     }
 
     @Test
-    void signUpPreviewShowsEachScreenWithoutVerifyingAnAccount() throws Exception {
+    void signUpPreviewGoesDirectlyToProfileAndKeepsFormValuesOnBack() throws Exception {
         for (var preview : PREVIEWS) {
             withAuthWindow(preview, (stage, navigator) -> {
                 var root = navigator.getRoot();
                 click(root, "authOpenSignUp");
                 assertAuthRoute(navigator, UserViews.SIGN_UP);
                 captureAuth(stage, "U-SCR-02-sign-up-username" + preview.suffix());
+                authField(root, "authSignUpUsername").setText("demo_user");
                 click(root, "authSignUpContinue");
                 assertPasswordRulesShown(root);
                 captureAuth(stage, "U-SCR-02-sign-up-password" + preview.suffix());
+                authField(root, "authSignUpPassword").setText("Preview@123");
+                authField(root, "authSignUpPasswordConfirm").setText("Preview@123");
                 click(root, "authSignUpContinue");
                 authField(root, "authSignUpEmail").setText("preview@example.test");
                 captureAuth(stage, "U-SCR-02-sign-up-email" + preview.suffix());
                 click(root, "authSignUpContinue");
-                assertAuthRoute(navigator, UserViews.VERIFY_EMAIL);
-                assertEquals("p***@example.test", labelText(root, "maskedEmail"));
-                assertPreviewResendDisabled(root, "authVerifyResend");
-                captureAuth(stage, "U-SCR-03-verify-email" + preview.suffix());
-                click(root, "authVerifyChangeEmail");
                 assertAuthRoute(navigator, UserViews.SIGN_UP);
+                authField(root, "authSignUpFullName").setText("Nguyễn Văn An");
+                click(root, "backButton");
                 assertEquals("preview@example.test", authField(root, "authSignUpEmail").getText());
+                click(root, "backButton");
+                assertEquals("Preview@123", authField(root, "authSignUpPassword").getText());
                 click(root, "authSignUpContinue");
-                click(root, "authVerifySubmit");
+                click(root, "authSignUpContinue");
                 assertAuthRoute(navigator, UserViews.SIGN_UP);
-                shownNode(root, "authSignUpFullName");
+                assertEquals("Nguyễn Văn An", authField(root, "authSignUpFullName").getText());
                 captureAuth(stage, "U-SCR-02-sign-up-profile" + preview.suffix());
                 click(root, "authSignUpContinue");
                 assertAuthRoute(navigator, UserViews.SIGN_IN);
             });
+        }
+    }
+
+    @Test
+    void liveSignInHandlesRejectedCredentialsAndRailLogoutSendsTheBearer() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var jackson = JsonMapper.builder().build();
+        var requests = new ConcurrentLinkedQueue<LoginRequest>();
+        var logoutBearer = new CompletableFuture<String>();
+        var now = Instant.parse("2026-11-30T00:00:00Z");
+        var session = new SessionInfo(UUID.randomUUID(), SessionScope.USER_CLIENT, now,
+                new AuthenticatedUserSummary(UUID.randomUUID(), "demo_user", "Demo User",
+                        "demo@example.test", UserRole.USER, AccountStatus.ACTIVE, false));
+        server.createContext("/api/v1/auth/login", exchange -> {
+            LoginRequest login = jackson.readValue(exchange.getRequestBody(), LoginRequest.class);
+            requests.add(login);
+            if ("right-test-password".equals(login.password())) {
+                respond(exchange, 200, jackson.writeValueAsBytes(LoginResponse.sessionGranted("test-only", session)));
+            } else {
+                respond(exchange, 401, jackson.writeValueAsBytes(ApiError.of(ErrorCode.UNAUTHORIZED,
+                        "Thông tin đăng nhập không đúng.", now, "/api/v1/auth/login", "test-only")));
+            }
+        });
+        server.createContext("/api/v1/auth/logout", exchange -> {
+            logoutBearer.complete(exchange.getRequestHeaders().getFirst("Authorization"));
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+        });
+        server.start();
+        var config = new ClientConfig(URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
+                java.time.Duration.ofSeconds(3), java.time.Duration.ofSeconds(5), null, null);
+        var auth = new UserAuthService(config);
+        try {
+            withAuthWindow(PREVIEWS.getFirst(), auth, (stage, navigator) -> {
+                var root = navigator.getRoot();
+                authField(root, "authSignInUsername").setText("demo_user");
+                authField(root, "authSignInPassword").setText("wrong-test-password");
+                click(root, "authSignInSubmit");
+                awaitFx(() -> requireNode(root, "authSignInFeedback").isVisible());
+                assertAuthRoute(navigator, UserViews.SIGN_IN);
+                assertFalse(auth.sessionStore().isAuthenticated());
+                assertEquals("Thông tin đăng nhập không đúng.", labelText(root, "authSignInFeedback"));
+                assertEquals("", authField(root, "authSignInPassword").getText());
+
+                authField(root, "authSignInPassword").setText("right-test-password");
+                click(root, "authSignInSubmit");
+                awaitFx(() -> UserViews.CONVERSATIONS.equals(navigator.currentViewProperty().get()));
+                assertEquals(session, auth.sessionStore().sessionInfo().orElseThrow());
+                click(root, "signOut");
+                assertAuthRoute(navigator, UserViews.SIGN_IN);
+                assertFalse(auth.sessionStore().isAuthenticated());
+            });
+            assertEquals("Bearer test-only", logoutBearer.get(5, TimeUnit.SECONDS));
+            assertEquals(2, requests.size());
+            for (LoginRequest request : requests) {
+                assertEquals(SessionScope.USER_CLIENT, request.scope());
+                assertEquals(auth.sessionStore().launchId(), request.launchId());
+            }
+        } finally {
+            server.stop(0);
         }
     }
 
@@ -254,8 +343,12 @@ class AuthPreviewUiIT {
     }
 
     private static void withAuthWindow(Preview preview, AuthWindowAction action) throws Exception {
+        withAuthWindow(preview, null, action);
+    }
+
+    private static void withAuthWindow(Preview preview, UserAuthService auth, AuthWindowAction action) throws Exception {
         FutureTask<Void> task = new FutureTask<>(() -> {
-            var navigator = UserApplication.createNavigator();
+            var navigator = auth == null ? UserApplication.createNavigator() : UserApplication.createNavigator(auth);
             Stage stage = new Stage();
             try {
                 navigator.themes().setMode(preview.mode());
@@ -270,6 +363,31 @@ class AuthPreviewUiIT {
         });
         Platform.runLater(task);
         task.get(30, TimeUnit.SECONDS);
+    }
+
+    private static void respond(HttpExchange exchange, int status, byte[] body) throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, body.length);
+        try (var output = exchange.getResponseBody()) {
+            output.write(body);
+        }
+    }
+
+    private static void awaitFx(BooleanSupplier condition) {
+        Object key = new Object();
+        Timeline timeline = new Timeline(new KeyFrame(Duration.millis(25), event -> {
+            if (condition.getAsBoolean()) {
+                Platform.exitNestedEventLoop(key, true);
+            }
+        }));
+        timeline.setCycleCount(200);
+        timeline.setOnFinished(event -> Platform.exitNestedEventLoop(key, false));
+        timeline.play();
+        try {
+            assertEquals(true, Platform.enterNestedEventLoop(key), "Timed out waiting for auth response");
+        } finally {
+            timeline.stop();
+        }
     }
 
     private record Preview(int width, int height, Mode mode, String suffix) {

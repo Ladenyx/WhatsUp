@@ -55,6 +55,8 @@
                                            styleClass="auth-error,auth-inline-error"/>
                                 </VBox>
                             </VBox>
+                            <Label fx:id="authSignInSuccess" visible="false" managed="false" wrapText="true"
+                                   focusTraversable="false" styleClass="auth-success"/>
                             <Label fx:id="authSignInFeedback" visible="false" managed="false" wrapText="true"
                                    focusTraversable="false" styleClass="auth-error"/>
                             <Button fx:id="authSignInSubmit" text="Đăng nhập" onAction="#submit" defaultButton="true"

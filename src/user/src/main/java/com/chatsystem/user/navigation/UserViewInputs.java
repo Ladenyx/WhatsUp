@@ -70,6 +70,12 @@ public final class UserViewInputs {
         REFINE, RECOMMEND
     }
 
+    public record RegisteredUser(String username) implements ViewInput {
+        public RegisteredUser {
+            Objects.requireNonNull(username, "username");
+        }
+    }
+
     public enum VerifyEmail implements ViewInput {
         SIGN_UP, ADMIN_CREATED_ACCOUNT, CHANGE_EMAIL
     }

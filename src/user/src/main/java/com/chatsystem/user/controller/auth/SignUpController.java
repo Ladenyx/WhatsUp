@@ -1,58 +1,88 @@
 package com.chatsystem.user.controller.auth;
 
+import com.chatsystem.common.domain.Gender;
+import com.chatsystem.common.dto.auth.RegistrationRequest;
+import com.chatsystem.desktop.async.SubmitActionGuard;
+import com.chatsystem.user.UserApplication;
 import com.chatsystem.user.UserViews;
+import com.chatsystem.user.navigation.UserViewInputs;
+import com.chatsystem.user.service.UserAuthService;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
+import java.util.Locale;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
+import javafx.scene.control.RadioButton;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.util.converter.LocalDateStringConverter;
 
 public final class SignUpController extends AuthFormController {
+    private static final DateTimeFormatter BIRTH_DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/uuuu", Locale.ROOT)
+            .withResolverStyle(ResolverStyle.STRICT);
+
     private enum Step { USERNAME, PASSWORD, EMAIL, PROFILE }
 
-    @FXML private Label stepTitle, stepHelp, stepCounter;
+    @FXML private Label stepTitle, stepHelp, stepCounter, formError;
     @FXML private HBox stepProgress;
     @FXML private VBox usernameStep, passwordStep, emailStep, profileStep;
     @FXML private PasswordField authSignUpPassword, authSignUpPasswordConfirm;
-    @FXML private TextField visiblePassword, visibleConfirmation, authSignUpEmail;
+    @FXML private TextField visiblePassword, visibleConfirmation, authSignUpUsername, authSignUpEmail;
+    @FXML private TextField authSignUpFullName, address;
+    @FXML private DatePicker dateOfBirth;
     @FXML private Button showPassword, showConfirmation, clearGenderButton, authSignUpContinue, backButton;
     @FXML private ToggleGroup gender;
     private Step step;
+    private SubmitActionGuard submitGuard;
 
     @FXML
     private void initialize() {
         bridge(authSignUpPassword, visiblePassword, showPassword);
         bridge(authSignUpPasswordConfirm, visibleConfirmation, showConfirmation);
+        dateOfBirth.setConverter(new LocalDateStringConverter(BIRTH_DATE_FORMAT, BIRTH_DATE_FORMAT));
         clearGenderButton.visibleProperty().bind(gender.selectedToggleProperty().isNotNull());
         clearGenderButton.managedProperty().bind(clearGenderButton.visibleProperty());
+        submitGuard = new SubmitActionGuard(() -> navigator, busy -> {
+            authSignUpContinue.setDisable(busy);
+            backButton.setDisable(busy);
+            profileStep.setDisable(busy);
+            authSignUpContinue.setText(busy ? "Đang đăng ký..." : "Hoàn tất đăng ký");
+        });
     }
 
     @Override
     void enter() {
-        Object saved = navigator.getRoot().getProperties().remove(SIGN_UP_STEP);
-        step = saved instanceof Step value ? value : Step.USERNAME;
-        Object email = navigator.getRoot().getProperties().get(SIGN_UP_EMAIL);
-        if (email instanceof String value) {
-            authSignUpEmail.setText(value);
-        }
+        step = Step.USERNAME;
+        showMessage(formError, "");
         render();
     }
 
     @FXML
     private void submit() {
+        if (submitGuard.isSubmitting()) {
+            return;
+        }
+        showMessage(formError, "");
+        var service = UserApplication.getAuthService(navigator);
+        if (service.isPresent()) {
+            String error = requiredInputError();
+            if (!error.isEmpty()) {
+                showMessage(formError, error);
+                return;
+            }
+        }
         switch (step) {
             case USERNAME -> step = Step.PASSWORD;
             case PASSWORD -> step = Step.EMAIL;
-            case EMAIL -> {
-                navigator.getRoot().getProperties().put(SIGN_UP_EMAIL, authSignUpEmail.getText().trim());
-                go(UserViews.VERIFY_EMAIL);
-                return;
-            }
+            case EMAIL -> step = Step.PROFILE;
             case PROFILE -> {
-                go(UserViews.SIGN_IN);
+                service.ifPresentOrElse(this::register, () -> go(UserViews.SIGN_IN));
                 return;
             }
         }
@@ -61,14 +91,19 @@ public final class SignUpController extends AuthFormController {
 
     @FXML
     private void back() {
+        if (submitGuard.isSubmitting()) {
+            return;
+        }
         switch (step) {
-            case USERNAME, PROFILE -> {
+            case USERNAME -> {
                 cancel();
                 return;
             }
             case PASSWORD -> step = Step.USERNAME;
             case EMAIL -> step = Step.PASSWORD;
+            case PROFILE -> step = Step.EMAIL;
         }
+        showMessage(formError, "");
         render();
     }
 
@@ -82,12 +117,38 @@ public final class SignUpController extends AuthFormController {
         gender.selectToggle(null);
     }
 
-    static void continueAfterVerification(com.chatsystem.desktop.navigation.ViewNavigator navigator) {
-        navigator.getRoot().getProperties().put(SIGN_UP_STEP, Step.PROFILE);
+    private String requiredInputError() {
+        return switch (step) {
+            case USERNAME -> authSignUpUsername.getText().isBlank() ? "Nhập tên đăng nhập." : "";
+            case PASSWORD -> passwordError();
+            case EMAIL -> authSignUpEmail.getText().isBlank() ? "Nhập địa chỉ email." : "";
+            case PROFILE -> authSignUpFullName.getText().isBlank() ? "Nhập họ tên." : "";
+        };
     }
 
-    static void changeEmail(com.chatsystem.desktop.navigation.ViewNavigator navigator) {
-        navigator.getRoot().getProperties().put(SIGN_UP_STEP, Step.EMAIL);
+    private String passwordError() {
+        String password = authSignUpPassword.getText();
+        if (password.isEmpty()) {
+            return "Nhập mật khẩu.";
+        }
+        return password.equals(authSignUpPasswordConfirm.getText()) ? "" : "Mật khẩu xác nhận không khớp.";
+    }
+
+    private void register(UserAuthService service) {
+        try {
+            dateOfBirth.commitValue();
+        } catch (DateTimeParseException invalidDate) {
+            showMessage(formError, "Ngày sinh không hợp lệ.");
+            return;
+        }
+        String username = authSignUpUsername.getText().trim();
+        Gender selectedGender = gender.getSelectedToggle() instanceof RadioButton option
+                ? Gender.fromDatabaseValue(option.getText()) : null;
+        var request = new RegistrationRequest(username, authSignUpPassword.getText(), authSignUpEmail.getText().trim(),
+                authSignUpFullName.getText().strip(), address.getText().strip(), dateOfBirth.getValue(), selectedGender);
+        submitGuard.submit(() -> service.register(request),
+                ignored -> navigator.reset(UserViews.SIGN_IN, new UserViewInputs.RegisteredUser(username)),
+                failure -> showMessage(formError, failure.message()));
     }
 
     private void render() {
@@ -111,8 +172,8 @@ public final class SignUpController extends AuthFormController {
             }
             case EMAIL -> {
                 stepTitle.setText("Nhập email");
-                stepHelp.setText("Mã xác minh 6 chữ số sẽ được gửi tới email này.");
-                authSignUpContinue.setText("Tiếp tục xác minh");
+                stepHelp.setText("Dùng địa chỉ email của bạn để có thể khôi phục tài khoản.");
+                authSignUpContinue.setText("Tiếp tục");
             }
             case PROFILE -> {
                 stepTitle.setText("Thông tin cá nhân");
@@ -124,6 +185,7 @@ public final class SignUpController extends AuthFormController {
 
     @Override
     public void onLeave() {
+        submitGuard.cancel();
         authSignUpPassword.clear();
         authSignUpPasswordConfirm.clear();
     }

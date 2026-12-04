@@ -25,6 +25,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class AuthLoginServiceTest {
     private static final Instant FIXED_NOW = Instant.parse("2026-11-28T16:00:00Z");
@@ -72,13 +74,13 @@ class AuthLoginServiceTest {
     }
 
     @Test
-    void userLoginRecordsAppOpenWithoutRevokingAdminSessions() {
+    void userLoginWithoutVerifiedEmailRecordsAppOpenWithoutRevokingAdminSessions() {
         UUID userId = UUID.randomUUID();
         UUID launchId = UUID.randomUUID();
         UUID sessionId = UUID.randomUUID();
         AuthAccountRecord user = new AuthAccountRecord(
                 userId, "user01", "Nguyễn Minh An", "minhan@whatsup.local",
-                UserRole.USER, AccountStatus.ACTIVE, passwordHasher.hash("User@123"), true
+                UserRole.USER, AccountStatus.ACTIVE, passwordHasher.hash("User@123"), false
         );
         when(accountRepository.findByUsernameIgnoreCase("user01")).thenReturn(Optional.of(user));
         when(accountRepository.insertSession(eq(userId), eq(SessionScope.USER_CLIENT), any(), eq(FIXED_NOW)))
@@ -87,9 +89,27 @@ class AuthLoginServiceTest {
         LoginResponse response = service.login(new LoginRequest("user01", "User@123", SessionScope.USER_CLIENT, launchId));
 
         assertThat(response.nextAction()).isEqualTo(AuthNextAction.SESSION_GRANTED);
+        assertThat(response.session().user().emailVerified()).isFalse();
         verify(sessionRepository, never()).revokeActiveAdminSessions(any(), any(), any());
         verify(accountRepository).insertLoginLog(userId, SessionScope.USER_CLIENT, FIXED_NOW);
         verify(accountRepository).recordAppOpen(userId, launchId, SessionScope.USER_CLIENT);
+    }
+
+    @ParameterizedTest
+    @EnumSource(SessionScope.class)
+    void adminWithoutVerifiedEmailCannotLoginInEitherScope(SessionScope scope) {
+        AuthAccountRecord admin = new AuthAccountRecord(
+                UUID.randomUUID(), "sysadmin", "Quản Trị Hệ Thống", "sysadmin@whatsup.local",
+                UserRole.ADMIN, AccountStatus.ACTIVE, passwordHasher.hash("Admin@123"), false
+        );
+        when(accountRepository.findByUsernameIgnoreCase("sysadmin")).thenReturn(Optional.of(admin));
+        UUID launchId = scope == SessionScope.USER_CLIENT ? UUID.randomUUID() : null;
+
+        assertThatThrownBy(() -> service.login(new LoginRequest("sysadmin", "Admin@123", scope, launchId)))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.EMAIL_NOT_VERIFIED);
+        verify(accountRepository, never()).insertSession(any(), any(), any(), any());
     }
 
     @Test

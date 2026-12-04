@@ -97,7 +97,7 @@ public class AuthLoginService {
         if (account.status() == AccountStatus.DELETED) {
             throw new ApiException(ErrorCode.ACCOUNT_DELETED, "Tài khoản này đã bị xóa hoặc đang chờ hủy.");
         }
-        if (!account.emailVerified()) {
+        if (!SessionAuthorizationPolicy.acceptsEmailStatus(account.emailVerified(), account.role(), scope)) {
             throw new ApiException(ErrorCode.EMAIL_NOT_VERIFIED, "Tài khoản chưa xác minh địa chỉ email.");
         }
         if (scope == SessionScope.ADMIN_APP && account.role() != UserRole.ADMIN) {
