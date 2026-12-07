@@ -1,6 +1,7 @@
 package com.chatsystem.server.group;
 
 import com.chatsystem.common.dto.group.GroupDetailDto;
+import com.chatsystem.common.dto.e2ee.E2eeModels.Rotation;
 import com.chatsystem.common.dto.group.GroupRequests;
 import com.chatsystem.server.auth.AuthenticatedSession;
 import jakarta.servlet.http.HttpServletRequest;
@@ -37,7 +38,7 @@ public class GroupsController {
 
     @PostMapping("/{id}/members")
     public GroupDetailDto add(HttpServletRequest http, @PathVariable UUID id, @RequestBody GroupRequests.Members request) {
-        return service.addMembers(user(http), id, request.userIds());
+        return service.addMembers(user(http), session(http).deviceId(), id, request.userIds(), request.rotation());
     }
 
     @PatchMapping("/{id}/members/{userId}/role")
@@ -47,11 +48,16 @@ public class GroupsController {
     }
 
     @DeleteMapping("/{id}/members/{userId}")
-    public GroupDetailDto remove(HttpServletRequest http, @PathVariable UUID id, @PathVariable UUID userId) {
-        return service.removeMember(user(http), id, userId);
+    public GroupDetailDto remove(HttpServletRequest http, @PathVariable UUID id, @PathVariable UUID userId,
+            @RequestBody(required = false) Rotation rotation) {
+        return service.removeMember(user(http), session(http).deviceId(), id, userId, rotation);
+    }
+
+    private static AuthenticatedSession session(HttpServletRequest http) {
+        return (AuthenticatedSession) http.getAttribute(AuthenticatedSession.REQUEST_ATTRIBUTE);
     }
 
     private static UUID user(HttpServletRequest http) {
-        return ((AuthenticatedSession) http.getAttribute(AuthenticatedSession.REQUEST_ATTRIBUTE)).userId();
+        return session(http).userId();
     }
 }

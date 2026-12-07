@@ -39,7 +39,7 @@ class GroupServiceTest {
         when(repository.members(group)).thenReturn(List.of(
                 new GroupDetailDto.Member(admin, "admin01", "Admin", GroupMemberRole.ADMIN),
                 new GroupDetailDto.Member(member, "member01", "Member", GroupMemberRole.MEMBER)));
-        service = new GroupService(repository, transactions, dispatcher);
+        service = new GroupService(repository, transactions, dispatcher, mock(com.chatsystem.server.e2ee.E2eeService.class));
     }
 
     @Test
@@ -81,7 +81,8 @@ class GroupServiceTest {
                 System.getProperty("chatsystem.test.db-password", ""));
         var jdbc = new JdbcTemplate(source);
         var repo = new GroupRepository(jdbc);
-        var live = new GroupService(repo, new DataSourceTransactionManager(source), dispatcher);
+        var live = new GroupService(repo, new DataSourceTransactionManager(source), dispatcher,
+                new com.chatsystem.server.e2ee.E2eeService(new com.chatsystem.server.e2ee.E2eeRepository(jdbc), repo, new DataSourceTransactionManager(source), dispatcher));
         UUID a = createUser(jdbc), b = createUser(jdbc), c = createUser(jdbc), stranger = createUser(jdbc);
         jdbc.update("INSERT INTO friendships(user_low_id,user_high_id) VALUES (LEAST(?::uuid,?::uuid),GREATEST(?::uuid,?::uuid))", a,b,a,b);
         jdbc.update("INSERT INTO friendships(user_low_id,user_high_id) VALUES (LEAST(?::uuid,?::uuid),GREATEST(?::uuid,?::uuid))", a,c,a,c);
@@ -113,7 +114,8 @@ class GroupServiceTest {
         assertThat(live.rename(b,id,"By second admin").name()).isEqualTo("By second admin");
         assertThat(live.removeMember(b,id,c).members()).hasSize(2);
         assertThatThrownBy(() -> live.detail(c,id)).isInstanceOf(ApiException.class);
-        var reopened = new GroupService(repo,new DataSourceTransactionManager(source),dispatcher);
+        var reopened = new GroupService(repo,new DataSourceTransactionManager(source),dispatcher,
+                new com.chatsystem.server.e2ee.E2eeService(new com.chatsystem.server.e2ee.E2eeRepository(jdbc), repo, new DataSourceTransactionManager(source), dispatcher));
         assertThat(reopened.detail(a,id).members()).hasSize(2);
         assertThat(reopened.addMembers(a,id,List.of(c)).members()).hasSize(3);
     }

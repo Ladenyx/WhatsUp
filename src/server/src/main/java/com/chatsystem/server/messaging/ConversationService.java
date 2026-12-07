@@ -1,6 +1,7 @@
 package com.chatsystem.server.messaging;
 
 import com.chatsystem.common.api.*;
+import com.chatsystem.common.crypto.GroupCrypto;
 import com.chatsystem.common.domain.PresenceStatus;
 import com.chatsystem.common.dto.messaging.*;
 import com.chatsystem.common.socket.SocketEventType;
@@ -52,8 +53,10 @@ public class ConversationService {
 
     public MessageWindowResponse history(UUID user,UUID conversation,int limit,String cursor) {
         requireLimit(limit);
-        repository.requireDirectPeer(conversation,user);
-        return repository.history(user,conversation,limit,MessageCursor.decode(cursor));
+        return transactions.execute(status -> {
+            requireConversation(conversation,user);
+            return repository.history(user,conversation,limit,MessageCursor.decode(cursor));
+        });
     }
 
     public MessageWindowResponse history(UUID user, UUID conversation, int limit,
@@ -63,14 +66,16 @@ public class ConversationService {
         if (modes > 1) {
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "Chỉ chọn một cách tải lịch sử.");
         }
-        repository.requireDirectPeer(conversation, user);
-        if (aroundMessageId != null) {
-            return repository.aroundMessage(user, conversation, limit, aroundMessageId);
-        }
-        if (after != null) {
-            return repository.newerHistory(user, conversation, limit, MessageCursor.decode(after));
-        }
-        return repository.history(user, conversation, limit, MessageCursor.decode(before));
+        return transactions.execute(status -> {
+            requireConversation(conversation, user);
+            if (aroundMessageId != null) {
+                return repository.aroundMessage(user, conversation, limit, aroundMessageId);
+            }
+            if (after != null) {
+                return repository.newerHistory(user, conversation, limit, MessageCursor.decode(after));
+            }
+            return repository.history(user, conversation, limit, MessageCursor.decode(before));
+        });
     }
 
     public Map<String, Object> deleteForSelf(UUID user, UUID conversation, List<UUID> messageIds) {
@@ -80,7 +85,7 @@ public class ConversationService {
         }
         Set<UUID> ids = Set.copyOf(messageIds);
         transactions.executeWithoutResult(status -> {
-            repository.requireDirectPeer(conversation, user);
+            requireConversation(conversation, user);
             if (!repository.messageIdsBelongTo(conversation, ids)) {
                 throw new ApiException(ErrorCode.NOT_FOUND, "Một số tin không thuộc hội thoại này.");
             }
@@ -96,7 +101,7 @@ public class ConversationService {
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "Thiếu tin nhắn đánh dấu phạm vi xóa.");
         }
         var through = transactions.execute(status -> {
-            repository.requireDirectPeer(conversation, user);
+            requireConversation(conversation, user);
             var message = repository.findMessage(throughMessageId);
             if (message == null || !conversation.equals(message.conversationId())) {
                 throw new ApiException(ErrorCode.NOT_FOUND, "Phạm vi xóa lịch sử không hợp lệ.");
@@ -123,6 +128,11 @@ public class ConversationService {
     }
 
     public MessageDto send(UUID sender,SendMessageRequest request,UUID requestId) {
+        return send(sender, null, request, requestId);
+    }
+
+    public MessageDto send(UUID sender, UUID device, SendMessageRequest request, UUID requestId) {
+        if (repository.isGroup(request.conversationId())) return sendGroup(sender, device, request, requestId);
         if (request.conversationId()==null || request.contentPlain()==null || request.contentPlain().isBlank()
                 || request.contentPlain().length()>8000 || request.contentCipher()!=null)
             throw new ApiException(ErrorCode.VALIDATION_ERROR,"Tin nhắn riêng phải có từ 1 đến 8000 ký tự.");
@@ -150,6 +160,46 @@ public class ConversationService {
         }
         return accepted.message();
     }
+
+    private MessageDto sendGroup(UUID sender, UUID device, SendMessageRequest request, UUID requestId) {
+        UUID epoch;
+        try {
+            if (request.contentPlain() != null || request.contentCipher() == null) throw new IllegalArgumentException();
+            byte[] cipher = java.util.Base64.getDecoder().decode(request.contentCipher());
+            if (cipher.length < 17 || cipher.length > 32016) throw new IllegalArgumentException();
+            epoch = GroupCrypto.epoch(request.cryptoMetadata());
+        } catch (RuntimeException error) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Tin nhóm phải được mã hóa AES-GCM tại client.");
+        }
+        var accepted = transactions.execute(status -> {
+            repository.requireGroupMember(request.conversationId(), sender);
+            repository.lockMessage(request.messageId());
+            var existing = repository.findMessage(request.messageId());
+            if (existing != null) {
+                if (!sender.equals(existing.senderUserId()) || !request.conversationId().equals(existing.conversationId())
+                        || !Objects.equals(request.contentCipher(), existing.contentCipher())
+                        || !Objects.equals(request.cryptoMetadata(), existing.cryptoMetadata())) {
+                    throw new ApiException(ErrorCode.IDEMPOTENCY_CONFLICT, "ID tin nhắn đã được sử dụng.");
+                }
+                return new GroupAccepted(existing, List.of(), false);
+            }
+            repository.requireCurrentEpoch(request.conversationId(), sender, device, epoch);
+            var message = repository.insertMessage(sender, request);
+            repository.recordGroupSend(message);
+            return new GroupAccepted(message, repository.groupMembers(request.conversationId()), true);
+        });
+        if (accepted.created()) for (UUID member : accepted.members()) {
+            dispatcher.sendToUser(member, SocketEventType.MESSAGE_CREATED, member.equals(sender) ? requestId : null,
+                    accepted.message(), () -> repository.isCurrentGroupMember(request.conversationId(), member));
+        }
+        return accepted.message();
+    }
+
+    private void requireConversation(UUID conversation, UUID user) {
+        if (repository.isGroup(conversation)) repository.requireGroupMember(conversation, user);
+        else repository.requireDirectPeer(conversation, user);
+    }
+    private record GroupAccepted(MessageDto message, List<UUID> members, boolean created) {}
 
     private void requireUnblocked(UUID user,UUID peer) {
         if (repository.isBlocked(user,peer)) throw new ApiException(ErrorCode.BLOCKED_BY_RELATIONSHIP,

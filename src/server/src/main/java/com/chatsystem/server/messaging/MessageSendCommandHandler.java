@@ -22,7 +22,7 @@ public class MessageSendCommandHandler implements SocketCommandHandler {
     @Override public boolean supportsScope(SessionScope scope) { return scope==SessionScope.USER_CLIENT; }
     @Override public void handle(SocketConnection connection,SocketCommand<JsonNode> command,SocketEventDispatcher dispatcher) {
         var request=mapper.treeToValue(command.payload(),SendMessageRequest.class);
-        var message=service.send(connection.session().userId(),request,command.requestId());
+        var message=service.send(connection.session().userId(),connection.session().deviceId(),request,command.requestId());
         long seq=Math.max(1,log.latestSeq(connection.session().userId()));
         var ack=new SendMessageAckDto(message.id(),message.conversationId(),message.createdAt(),message.state(),seq);
         // Sequenced ACK uses the existing dispatcher; its seq is allocated per user.

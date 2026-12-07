@@ -6,6 +6,8 @@ import com.chatsystem.common.domain.ConversationType;
 import com.chatsystem.common.domain.MessageDeliveryState;
 import com.chatsystem.common.domain.PresenceStatus;
 import com.chatsystem.common.dto.messaging.*;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 import com.chatsystem.server.api.ApiException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -15,10 +17,11 @@ import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** PostgreSQL storage for direct conversations. All writes are called inside service transactions. */
+/** PostgreSQL storage for direct and encrypted group conversations. All writes are called inside service transactions. */
 @Repository
 public class ConversationRepository {
     private final JdbcTemplate jdbc;
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public ConversationRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
@@ -259,14 +262,53 @@ public class ConversationRepository {
         return rows.isEmpty() ? null : rows.getFirst();
     }
 
+    public boolean isGroup(UUID conversation) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT FROM conversations WHERE id=? AND type='GROUP')", Boolean.class, conversation));
+    }
+
+    public void requireGroupMember(UUID conversation, UUID user) {
+        jdbc.queryForList("SELECT id FROM conversations WHERE id=? FOR UPDATE", conversation);
+        if (!isCurrentGroupMember(conversation, user)) throw new ApiException(ErrorCode.NOT_CONVERSATION_MEMBER, "Bạn không còn trong nhóm.");
+    }
+
+    public boolean isCurrentGroupMember(UUID conversation, UUID user) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT FROM conversations c JOIN conversation_members m ON m.conversation_id=c.id
+                WHERE c.id=? AND c.type='GROUP' AND c.closed_at IS NULL AND m.user_id=? AND m.left_at IS NULL)
+                """, Boolean.class, conversation, user));
+    }
+
+    public List<UUID> groupMembers(UUID conversation) {
+        return jdbc.query("SELECT user_id FROM conversation_members WHERE conversation_id=? AND left_at IS NULL",
+                (rs, n) -> rs.getObject(1, UUID.class), conversation);
+    }
+
+    public void requireCurrentEpoch(UUID conversation, UUID user, UUID device, UUID epoch) {
+        boolean allowed = Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT FROM e2ee_group_key_epochs e
+                JOIN e2ee_group_key_envelopes k ON k.epoch_id=e.id JOIN e2ee_devices d ON d.id=k.recipient_device_id
+                WHERE e.conversation_id=? AND e.id=? AND e.retired_at IS NULL
+                AND d.id=? AND d.user_id=? AND d.revoked_at IS NULL)
+                """, Boolean.class, conversation, epoch, device, user));
+        if (!allowed) throw new ApiException(ErrorCode.E2EE_EPOCH_STALE, "Khóa nhóm đã thay đổi hoặc thiết bị đang chờ khóa.");
+    }
+
     public MessageDto insertMessage(UUID sender, SendMessageRequest request) {
+        byte[] cipher = request.contentCipher() == null ? null : Base64.getDecoder().decode(request.contentCipher());
         return jdbc.queryForObject("""
-                INSERT INTO messages(id,conversation_id,sender_user_id,content_plain) VALUES (?,?,?,?) RETURNING *
-                """, ConversationRepository::message,request.messageId(),request.conversationId(),sender,request.contentPlain());
+                INSERT INTO messages(id,conversation_id,sender_user_id,content_plain,content_cipher,crypto_metadata)
+                VALUES (?,?,?,?,?,?::jsonb) RETURNING *
+                """, ConversationRepository::message, request.messageId(), request.conversationId(), sender,
+                request.contentPlain(), cipher, request.cryptoMetadata() == null ? null : JSON.writeValueAsString(request.cryptoMetadata()));
     }
 
     public void recordSend(MessageDto message, UUID peer) {
         jdbc.queryForList("SELECT record_message_send(?,?,?,NULL,?)",message.id(),message.senderUserId(),peer,
+                Timestamp.from(message.createdAt()));
+    }
+
+    public void recordGroupSend(MessageDto message) {
+        jdbc.queryForList("SELECT record_message_send(?,?,NULL,?,?)",message.id(),message.senderUserId(),message.conversationId(),
                 Timestamp.from(message.createdAt()));
     }
 
@@ -278,6 +320,8 @@ public class ConversationRepository {
         var recalled=instant(rs,"recalled_at");
         return new MessageDto(rs.getObject("id",UUID.class),rs.getObject("conversation_id",UUID.class),
                 rs.getObject("sender_user_id",UUID.class),instant(rs,"created_at"),rs.getString("content_plain"),
-                null,null,recalled,recalled==null ? MessageDeliveryState.STORED : MessageDeliveryState.RECALLED);
+                rs.getBytes("content_cipher") == null ? null : Base64.getEncoder().encodeToString(rs.getBytes("content_cipher")),
+                rs.getString("crypto_metadata") == null ? null : JSON.readValue(rs.getString("crypto_metadata"), new TypeReference<Map<String,Object>>() {}),
+                recalled,recalled==null ? MessageDeliveryState.STORED : MessageDeliveryState.RECALLED);
     }
 }

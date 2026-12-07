@@ -1,6 +1,8 @@
 package com.chatsystem.server.group;
 
 import com.chatsystem.common.api.ErrorCode;
+import com.chatsystem.common.dto.e2ee.E2eeModels.Rotation;
+import com.chatsystem.server.e2ee.E2eeService;
 import com.chatsystem.common.domain.ConversationType;
 import com.chatsystem.common.domain.GroupMemberRole;
 import com.chatsystem.common.dto.group.GroupDetailDto;
@@ -22,10 +24,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class GroupService {
     private static final int MAX_MEMBERS = 100;
     private final GroupRepository repository;
+    private final E2eeService encryption;
     private final TransactionTemplate transactions;
     private final SocketEventDispatcher dispatcher;
 
-    public GroupService(GroupRepository repository, PlatformTransactionManager manager, SocketEventDispatcher dispatcher) {
+    public GroupService(GroupRepository repository, PlatformTransactionManager manager, SocketEventDispatcher dispatcher, E2eeService encryption) {
+        this.encryption = encryption;
         this.repository = repository;
         this.transactions = new TransactionTemplate(manager);
         this.dispatcher = dispatcher;
@@ -82,6 +86,10 @@ public class GroupService {
     }
 
     public GroupDetailDto addMembers(UUID actor, UUID group, List<UUID> userIds) {
+        return addMembers(actor, null, group, userIds, null);
+    }
+
+    public GroupDetailDto addMembers(UUID actor, UUID device, UUID group, List<UUID> userIds, Rotation rotation) {
         Set<UUID> requested = validMembers(userIds);
         var change = transactions.execute(status -> {
             var current = requireGroup(actor, repository.lockConversation(group), true);
@@ -90,6 +98,7 @@ public class GroupService {
             if (current.members().size() + newIds.size() > MAX_MEMBERS) throw invalid("Nhóm tối đa 100 thành viên.");
             requireEligible(actor, newIds);
             newIds.forEach(user -> repository.addMember(group, user));
+            if (!newIds.isEmpty()) encryption.rotate(actor, device, group, rotation, repository.members(group));
             var updated = new GroupDetailDto(group,current.name(),current.createdByUserId(),current.createdAt(),repository.members(group));
             return new Change(updated, recipients(updated), !newIds.isEmpty());
         });
@@ -111,6 +120,10 @@ public class GroupService {
     }
 
     public GroupDetailDto removeMember(UUID actor, UUID group, UUID target) {
+        return removeMember(actor, null, group, target, null);
+    }
+
+    public GroupDetailDto removeMember(UUID actor, UUID device, UUID group, UUID target, Rotation rotation) {
         var change = transactions.execute(status -> {
             var current = requireGroup(actor, repository.lockConversation(group), true);
             var member = current.members().stream().filter(row -> row.userId().equals(target)).findFirst();
@@ -121,6 +134,7 @@ public class GroupService {
             }
             if (actor.equals(target)) throw invalid("Không tự xóa chính mình qua chức năng này.");
             repository.removeMember(group, target);
+            encryption.rotate(actor, device, group, rotation, repository.members(group));
             var updated = new GroupDetailDto(group,current.name(),current.createdByUserId(),current.createdAt(),repository.members(group));
             // Include the removed account in this metadata-only invalidation notice.
             return new Change(updated, recipients(current), true);
