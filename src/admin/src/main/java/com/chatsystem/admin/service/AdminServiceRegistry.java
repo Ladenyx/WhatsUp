@@ -15,6 +15,7 @@ public final class AdminServiceRegistry {
     private final AdminUserManagementService adminUserManagementService;
     private final AdminLoginLogService adminLoginLogService;
     private final AdminAnalyticsService adminAnalyticsService;
+    private final HttpAdminGroupService adminGroupService;
 
     private AdminServiceRegistry(
             ClientConfig config,
@@ -29,6 +30,7 @@ public final class AdminServiceRegistry {
         this.config = Objects.requireNonNull(config, "config");
         this.sessionStore = Objects.requireNonNull(sessionStore, "sessionStore");
         this.restApiClient = Objects.requireNonNull(restApiClient, "restApiClient");
+        this.adminGroupService = new HttpAdminGroupService(restApiClient);
         this.adminSessionService = Objects.requireNonNull(adminSessionService, "adminSessionService");
         this.adminUserDirectoryService = Objects.requireNonNull(adminUserDirectoryService, "adminUserDirectoryService");
         this.adminUserManagementService = Objects.requireNonNull(
@@ -96,6 +98,8 @@ public final class AdminServiceRegistry {
     public AdminLoginLogService adminLoginLogService() {
         return adminLoginLogService;
     }
+
+    public HttpAdminGroupService adminGroupService() { return adminGroupService; }
 
     public AdminAnalyticsService adminAnalyticsService() {
         return adminAnalyticsService;
