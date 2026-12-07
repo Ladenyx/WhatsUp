@@ -26,14 +26,18 @@ public final class ConversationAvatar extends StackPane {
     }
 
     public void show(MockConversation chat, ConversationCatalog catalog) {
-        initials.setText(initials(chat.title()));
+        show(chat.title(), chat.encrypted(), catalog.isOnline(chat));
+    }
+
+    public void show(String title, boolean encrypted, boolean online) {
+        initials.setText(initials(title));
         presence.getStyleClass().setAll("chat-presence");
-        if (chat.encrypted()) {
+        if (encrypted) {
             presence.setVisible(true);
             presence.setManaged(true);
             presence.getStyleClass().add("chat-presence-encrypted");
             presence.getChildren().setAll(lock);
-        } else if (catalog.isOnline(chat)) {
+        } else if (online) {
             presence.setVisible(true);
             presence.setManaged(true);
             presence.getStyleClass().add("chat-presence-online");

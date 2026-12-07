@@ -181,29 +181,46 @@ public final class ConversationInfoController implements ViewController {
         name.setId("liveGroupName");
         name.setWrapText(true);
         name.getStyleClass().add("chat-info-title");
+        name.setTextAlignment(TextAlignment.CENTER);
+        var avatar = new ConversationAvatar(); avatar.getStyleClass().add("chat-info-avatar");
+        avatar.show(group.name(), true, false);
+        var profile = new VBox(8, avatar, name); profile.setAlignment(Pos.CENTER);
+        profile.getStyleClass().addAll("chat-drawer-section", "chat-drawer-identity");
         Label count = sectionLabel("Thành viên (" + group.members().size() + ")");
         count.setId("groupMembersHeading");
-        Label notice = new Label("Tin nhóm mã hóa đầu cuối bằng AES-GCM. Thêm/xóa thành viên sẽ đổi khóa nhóm.");
-        notice.setWrapText(true);
+        Label notice = new Label("Tin nhắn được mã hóa đầu cuối. Thành viên bị xóa sẽ không nhận tin nhắn mới.");
+        notice.setWrapText(true); notice.getStyleClass().add("chat-caption");
+        profile.getChildren().add(notice);
+        liveFeedback.getStyleClass().setAll("label", "chat-caption"); liveFeedback.setWrapText(true);
+        liveFeedback.managedProperty().bind(liveFeedback.visibleProperty());
+        liveFeedback.visibleProperty().bind(liveFeedback.textProperty().isNotEmpty());
         liveFeedback.setText("");
         Button rename = new Button("Đổi tên nhóm");
         rename.setId("renameConversationGroup");
+        rename.getStyleClass().add("chat-drawer-action"); rename.setGraphic(new FontIcon("fth-edit-2"));
+        rename.setMaxWidth(Double.MAX_VALUE); rename.setAlignment(Pos.CENTER_LEFT);
         rename.setDisable(!admin);
         rename.setOnAction(event -> openLiveForm(GroupFormController.Mode.RENAME));
         Button add = new Button("Thêm thành viên");
         add.setId("addConversationMember");
+        add.getStyleClass().add("chat-drawer-action"); add.setGraphic(new FontIcon("fth-user-plus"));
+        add.setMaxWidth(Double.MAX_VALUE); add.setAlignment(Pos.CENTER_LEFT);
         add.setDisable(!admin);
         add.setOnAction(event -> openLiveForm(GroupFormController.Mode.ADD));
         var memberRows = new VBox(8);
         for (var member : group.members()) {
-            Label identity = new Label(member.fullName() + " · @" + member.username() + " · "
-                    + (member.role() == GroupMemberRole.ADMIN ? "Admin" : "Thành viên"));
-            identity.setWrapText(true);
-            identity.setMaxWidth(Double.MAX_VALUE);
-            HBox.setHgrow(identity, Priority.ALWAYS);
-            HBox row = new HBox(8, identity);
-            row.setId("group-member-" + member.userId());
-            row.setAlignment(Pos.CENTER_LEFT);
+            Label badge = new Label(ConversationAvatar.initials(member.fullName()));
+            badge.getStyleClass().add("chat-info-member-avatar");
+            Label identity = new Label(member.fullName() + (actor.equals(member.userId()) ? " (Bạn)" : ""));
+            identity.getStyleClass().add("chat-info-member-name"); identity.setTextOverrun(OverrunStyle.ELLIPSIS); identity.setMinWidth(0);
+            var nameRow = new HBox(6, identity); nameRow.setAlignment(Pos.CENTER_LEFT);
+            if (member.role() == GroupMemberRole.ADMIN) {
+                var role = new Label("Admin"); role.setId("member-role-" + member.userId()); role.getStyleClass().add("chat-info-role-badge"); nameRow.getChildren().add(role);
+            }
+            var handle = new Label("@" + member.username()); handle.getStyleClass().add("chat-info-member-handle");
+            var text = new VBox(2, nameRow, handle); text.setMinWidth(0); HBox.setHgrow(text, Priority.ALWAYS);
+            HBox row = new HBox(8, badge, text); row.getStyleClass().add("chat-info-member");
+            row.setId("group-member-" + member.userId()); row.setAlignment(Pos.CENTER_LEFT);
             if (admin && !actor.equals(member.userId())) {
                 VBox actions = new VBox(4);
                 if (member.role() == GroupMemberRole.MEMBER) {
@@ -213,6 +230,7 @@ public final class ConversationInfoController implements ViewController {
                             "grantGroupAdminTitle", "grantGroupAdminClose", "Cấp quyền quản lý nhóm cho " + member.fullName() + "?",
                             "grantGroupAdminCancel", "Hủy", "grantGroupAdminSubmit", "Cấp Admin", "chat-primary",
                             () -> mutateLive(liveService.grantGroupAdmin(group.id(), member.userId()))));
+                    grant.getStyleClass().add("chat-drawer-action"); grant.setMaxWidth(Double.MAX_VALUE);
                     actions.getChildren().add(grant);
                 }
                 Button remove = new Button("Xóa khỏi nhóm");
@@ -221,12 +239,20 @@ public final class ConversationInfoController implements ViewController {
                         "removeGroupMemberTitle", "removeGroupMemberClose", "Xóa " + member.fullName() + " khỏi nhóm?",
                         "removeGroupMemberCancel", "Hủy", "removeGroupMemberSubmit", "Xóa", "chat-danger-solid",
                         () -> mutateLive(liveService.removeGroupMember(group.id(), member.userId()))));
+                remove.getStyleClass().addAll("chat-drawer-action", "chat-drawer-danger"); remove.setMaxWidth(Double.MAX_VALUE);
                 actions.getChildren().add(remove);
-                row.getChildren().add(actions);
+                var more = new Button(null, new FontIcon("fth-more-horizontal")); more.getStyleClass().add("chat-drawer-icon");
+                more.setId("groupMemberActions-" + member.userId()); more.setAccessibleText("Quản lý " + member.fullName());
+                var menu = new javafx.scene.control.ContextMenu(new javafx.scene.control.CustomMenuItem(actions, true));
+                more.setOnAction(event -> menu.show(more, javafx.geometry.Side.BOTTOM, 0, 4));
+                row.getChildren().add(more);
             }
             memberRows.getChildren().add(row);
         }
-        infoContent.getChildren().setAll(name, notice, liveFeedback, rename, add, count, memberRows);
+        var members = new VBox(8, count, add, memberRows); members.getStyleClass().add("chat-drawer-section");
+        var management = new VBox(8, sectionLabel("Quản lý nhóm"), rename, liveFeedback);
+        management.getStyleClass().add("chat-drawer-section");
+        infoContent.getChildren().setAll(profile, members, management);
         infoContent.setDisable(false);
     }
 
