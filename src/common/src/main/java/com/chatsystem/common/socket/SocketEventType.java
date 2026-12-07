@@ -48,6 +48,7 @@ public enum SocketEventType {
     E2EE_DEVICE_TRUST_REQUESTED("e2ee.device_trust_requested", Direction.SERVER_TO_CLIENT, true),
     E2EE_DEVICE_TRUSTED("e2ee.device_trusted", Direction.SERVER_TO_CLIENT, true),
     E2EE_DEVICE_REVOKED("e2ee.device_revoked", Direction.SERVER_TO_CLIENT, true),
+    E2EE_KEYS_REQUESTED("e2ee.keys_requested", Direction.SERVER_TO_CLIENT, true),
     E2EE_GROUP_EPOCH_ROTATED("e2ee.group_epoch_rotated", Direction.SERVER_TO_CLIENT, true),
     E2EE_KEY_ENVELOPE_AVAILABLE("e2ee.key_envelope_available", Direction.SERVER_TO_CLIENT, true),
 

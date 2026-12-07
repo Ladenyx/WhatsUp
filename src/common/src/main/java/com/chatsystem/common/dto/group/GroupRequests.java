@@ -1,6 +1,7 @@
 package com.chatsystem.common.dto.group;
 
 import com.chatsystem.common.domain.GroupMemberRole;
+import com.chatsystem.common.dto.e2ee.E2eeModels.Rotation;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -18,7 +19,8 @@ public final class GroupRequests {
 
     public record Rename(String name) {}
 
-    public record Members(List<UUID> userIds) {
+    public record Members(List<UUID> userIds, Rotation rotation) {
+        public Members(List<UUID> userIds) { this(userIds, null); }
         public Members { userIds = List.copyOf(Objects.requireNonNull(userIds, "userIds")); }
     }
 
