@@ -3,7 +3,7 @@
 - **Phụ trách:** Nguyễn Thế Quân (`@Ladenyx`)
 - **Review:** Nguyễn Phương Gia Bảo (`@baonguyen1776`)
 - **Phạm vi:** `AdminShell`, `A-SCR-01`, `A-SCR-02`, `A-SCR-03`, `A-DLG-01`, `A-DLG-02`, `A-SCR-06`, `A-SCR-07`, `A-SCR-08`, `A-SCR-09` (`A-01`–`A-07`, `A-12`–`A-16`).
-- **Tài liệu liên quan:** [Danh mục màn hình](../../requirements/screen.md) · [Kiến trúc desktop](../../architecture/desktop-ui.md) · [Quy ước REST](../../architecture/contracts/rest-conventions.md) · [Giao thức WSS](../../architecture/contracts/websocket-protocol.md) · [OpenAPI](../../architecture/contracts/openapi.yaml) · [Schema SQL](../../../script/schema.sql).
+- **Tài liệu liên quan:** [Danh mục màn hình](../../requirements/screen.md) · [Kiến trúc desktop](../../architecture/desktop-ui.md) · [Quy ước REST](../../architecture/contracts/rest-conventions.md) · [Giao thức Socket](../../architecture/contracts/socket-protocol.md) · [OpenAPI](../../architecture/contracts/openapi.yaml) · [Schema SQL](../../../script/schema.sql).
 
 *(Ghi chú ranh giới: `A-SCR-04` Quản lý nhóm do Kiệt nối logic; `A-SCR-05` Kiểm duyệt spam do Bảo nối logic. `A-SCR-02` có thẻ/bảng dẫn sang hai màn hình này và `A-SCR-05` tái sử dụng hộp thoại xác nhận `A-DLG-02` cho thao tác `LOCK_REPORTED_USER`.)*
 

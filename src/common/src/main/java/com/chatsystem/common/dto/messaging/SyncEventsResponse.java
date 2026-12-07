@@ -1,13 +1,13 @@
 package com.chatsystem.common.dto.messaging;
 
-import com.chatsystem.common.ws.WsEvent;
+import com.chatsystem.common.socket.SocketEvent;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** Catch-up sync batch shared by {@code GET /api/v1/sync/events} and WebSocket {@code sync.batch}. */
+/** Catch-up sync batch shared by {@code GET /api/v1/sync/events} and TCP Socket {@code sync.batch}. */
 public record SyncEventsResponse(
-        List<WsEvent<Map<String, Object>>> events,
+        List<SocketEvent<Map<String, Object>>> events,
         long nextSeq,
         long latestSeq,
         boolean hasMore,

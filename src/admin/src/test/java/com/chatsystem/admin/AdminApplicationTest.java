@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import atlantafx.base.controls.Popover;
 import com.chatsystem.admin.navigation.AdminViewInputs;
 import com.chatsystem.admin.service.MockAdminUserDirectoryService;
+import com.chatsystem.common.dto.admin.AdminLoginHistoryItemDto;
+import com.chatsystem.common.dto.admin.AdminRecentSpamReportDto;
+import com.chatsystem.common.dto.admin.AdminUserFriendDto;
 import com.chatsystem.common.dto.admin.AdminUserListItemDto;
 import com.chatsystem.desktop.DesktopWindow;
 import com.chatsystem.desktop.controller.MockDataPreviewController;
@@ -232,8 +235,24 @@ class AdminApplicationTest {
                         .sorted(Comparator.comparing(MockSpamReport::createdAt).reversed()).limit(3).toList();
                 var expectedLogins = data.loginLogs().stream()
                         .sorted(Comparator.comparing(MockLoginLog::loggedInAt).reversed()).limit(3).toList();
-                assertEquals(expectedReports, ((TableView<?>) root.lookup("#recentReports")).getItems());
-                assertEquals(expectedLogins, ((TableView<?>) root.lookup("#recentLogins")).getItems());
+                @SuppressWarnings("unchecked")
+                var actualReports = (List<AdminRecentSpamReportDto>)
+                        ((TableView<?>) root.lookup("#recentReports")).getItems();
+                assertEquals(expectedReports.size(), actualReports.size());
+                for (int i = 0; i < expectedReports.size(); i++) {
+                    assertEquals(data.user(expectedReports.get(i).reportedUserId()).username(),
+                            actualReports.get(i).reportedUsername());
+                    assertEquals(expectedReports.get(i).createdAt(), actualReports.get(i).receivedAt());
+                }
+                @SuppressWarnings("unchecked")
+                var actualLogins = (List<AdminLoginHistoryItemDto>)
+                        ((TableView<?>) root.lookup("#recentLogins")).getItems();
+                assertEquals(expectedLogins.size(), actualLogins.size());
+                for (int i = 0; i < expectedLogins.size(); i++) {
+                    assertEquals(data.user(expectedLogins.get(i).userId()).username(),
+                            actualLogins.get(i).username());
+                    assertEquals(expectedLogins.get(i).loggedInAt(), actualLogins.get(i).loggedInAt());
+                }
 
                 navigator.themes().toggle();
                 capture(stage, "admin-wide-dark");
@@ -455,7 +474,16 @@ class AdminApplicationTest {
                 var timeline = (TableView<?>) root.lookup("#loginEvents");
                 var events = data.loginLogs().stream()
                         .sorted(Comparator.comparing(MockLoginLog::loggedInAt).reversed()).toList();
-                assertEquals(events, timeline.getItems());
+                @SuppressWarnings("unchecked")
+                var actualEvents = (List<AdminLoginHistoryItemDto>) timeline.getItems();
+                assertEquals(events.size(), actualEvents.size());
+                for (int i = 0; i < events.size(); i++) {
+                    MockLoginLog expected = events.get(i);
+                    AdminLoginHistoryItemDto actual = actualEvents.get(i);
+                    assertEquals(expected.loggedInAt(), actual.loggedInAt());
+                    assertEquals(data.user(expected.userId()).username(), actual.username());
+                    assertEquals(expected.scope().name(), actual.scope().name());
+                }
                 assertEquals(events.size() + " lượt đăng nhập", ((Label) root.lookup("#loginCount")).getText());
                 var columns = timeline.getColumns();
                 assertEquals(3, columns.size());
@@ -519,8 +547,16 @@ class AdminApplicationTest {
                 root.layout();
                 directory.scrollTo(Math.max(0, directory.getSelectionModel().getSelectedIndex() - 3));
                 capture(stage, "admin-users-light");
-                assertEquals(data.loginLogs().stream().filter(login -> login.userId().equals(selected.id())).toList(),
-                        ((TableView<?>) root.lookup("#loginHistory")).getItems());
+                var expectedHistory = data.loginLogs().stream()
+                        .filter(login -> login.userId().equals(selected.id())).toList();
+                @SuppressWarnings("unchecked")
+                var actualHistory = (List<AdminLoginHistoryItemDto>)
+                        ((TableView<?>) root.lookup("#loginHistory")).getItems();
+                assertEquals(expectedHistory.size(), actualHistory.size());
+                for (int i = 0; i < expectedHistory.size(); i++) {
+                    assertEquals(expectedHistory.get(i).loggedInAt(), actualHistory.get(i).loggedInAt());
+                    assertEquals(expectedHistory.get(i).scope().name(), actualHistory.get(i).scope().name());
+                }
 
                 ((TextField) root.lookup("#nameFilter")).setText("  NGUYỄN  ");
                 ((TextField) root.lookup("#usernameFilter")).setText("MINHAN");
@@ -538,9 +574,10 @@ class AdminApplicationTest {
                 root.applyCss();
                 root.layout();
                 capture(stage, "admin-users-dark");
-                var friends = (TableView<?>) root.lookup("#friends");
+                @SuppressWarnings("unchecked")
+                var friends = (TableView<AdminUserFriendDto>) root.lookup("#friends");
                 assertFalse(friends.getItems().isEmpty());
-                assertFalse(friends.getItems().contains(selected));
+                assertTrue(friends.getItems().stream().noneMatch(friend -> friend.userId().equals(selectedRow.id())));
                 var created = directory.getColumns().getLast();
                 created.setSortType(TableColumn.SortType.DESCENDING);
                 directory.getSortOrder().setAll(List.of(created));

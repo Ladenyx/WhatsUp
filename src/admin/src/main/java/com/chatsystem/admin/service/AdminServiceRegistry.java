@@ -12,19 +12,29 @@ public final class AdminServiceRegistry {
     private final RestApiClient restApiClient;
     private final AdminSessionService adminSessionService;
     private final AdminUserDirectoryService adminUserDirectoryService;
+    private final AdminUserManagementService adminUserManagementService;
+    private final AdminLoginLogService adminLoginLogService;
+    private final AdminAnalyticsService adminAnalyticsService;
 
     private AdminServiceRegistry(
             ClientConfig config,
             ClientSessionStore sessionStore,
             RestApiClient restApiClient,
             AdminSessionService adminSessionService,
-            AdminUserDirectoryService adminUserDirectoryService
+            AdminUserDirectoryService adminUserDirectoryService,
+            AdminUserManagementService adminUserManagementService,
+            AdminLoginLogService adminLoginLogService,
+            AdminAnalyticsService adminAnalyticsService
     ) {
         this.config = Objects.requireNonNull(config, "config");
         this.sessionStore = Objects.requireNonNull(sessionStore, "sessionStore");
         this.restApiClient = Objects.requireNonNull(restApiClient, "restApiClient");
         this.adminSessionService = Objects.requireNonNull(adminSessionService, "adminSessionService");
         this.adminUserDirectoryService = Objects.requireNonNull(adminUserDirectoryService, "adminUserDirectoryService");
+        this.adminUserManagementService = Objects.requireNonNull(
+                adminUserManagementService, "adminUserManagementService");
+        this.adminLoginLogService = Objects.requireNonNull(adminLoginLogService, "adminLoginLogService");
+        this.adminAnalyticsService = Objects.requireNonNull(adminAnalyticsService, "adminAnalyticsService");
     }
 
     public static AdminServiceRegistry mockDefault() {
@@ -36,7 +46,10 @@ public final class AdminServiceRegistry {
                 sessionStore,
                 restApiClient,
                 new MockAdminSessionService(),
-                new MockAdminUserDirectoryService()
+                new MockAdminUserDirectoryService(),
+                new MockAdminUserManagementService(),
+                new MockAdminLoginLogService(),
+                new MockAdminAnalyticsService()
         );
     }
 
@@ -49,7 +62,10 @@ public final class AdminServiceRegistry {
                 sessionStore,
                 restApiClient,
                 new HttpAdminSessionService(restApiClient, sessionStore),
-                new HttpAdminUserDirectoryService(restApiClient)
+                new HttpAdminUserDirectoryService(restApiClient),
+                new HttpAdminUserManagementService(restApiClient),
+                new HttpAdminLoginLogService(restApiClient),
+                new HttpAdminAnalyticsService(restApiClient)
         );
     }
 
@@ -71,5 +87,17 @@ public final class AdminServiceRegistry {
 
     public AdminUserDirectoryService adminUserDirectoryService() {
         return adminUserDirectoryService;
+    }
+
+    public AdminUserManagementService adminUserManagementService() {
+        return adminUserManagementService;
+    }
+
+    public AdminLoginLogService adminLoginLogService() {
+        return adminLoginLogService;
+    }
+
+    public AdminAnalyticsService adminAnalyticsService() {
+        return adminAnalyticsService;
     }
 }

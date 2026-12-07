@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.TableColumn?>
 <?import javafx.scene.control.TableView?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 <VBox xmlns="http://javafx.com/javafx/25" xmlns:fx="http://javafx.com/fxml/1"
       fx:controller="com.chatsystem.admin.controller.logs.LoginLogsController"
@@ -15,21 +17,26 @@
             <Region HBox.hgrow="ALWAYS"/>
             <Label text="Giờ Việt Nam · UTC+7" styleClass="caption"/>
         </HBox>
-        <TableView fx:id="loginEvents" fixedCellSize="40" minWidth="0" minHeight="120" editable="false"
-                   styleClass="admin-login-events" accessibleText="Nhật ký đăng nhập toàn hệ thống"
-                   VBox.vgrow="ALWAYS">
-            <columns>
-                <TableColumn fx:id="loggedInAt" text="Đăng nhập lúc" minWidth="176" prefWidth="216" maxWidth="280"
-                             styleClass="admin-login-time" sortable="false" reorderable="false"/>
-                <TableColumn fx:id="username" text="Tên đăng nhập" minWidth="128" prefWidth="192" maxWidth="256"
-                             styleClass="admin-login-username" sortable="false" reorderable="false"/>
-                <TableColumn fx:id="fullName" text="Họ tên" minWidth="176" prefWidth="360"
-                             sortable="false" reorderable="false"/>
-            </columns>
-            <placeholder>
-                <Label text="Chưa có lượt đăng nhập" styleClass="secondary-text"/>
-            </placeholder>
-        </TableView>
-        <Label text="Chỉ đọc" minHeight="24" styleClass="caption,admin-login-log-meta"/>
+        <StackPane fx:id="loginEventsHost" minWidth="0" minHeight="120" VBox.vgrow="ALWAYS">
+            <TableView fx:id="loginEvents" fixedCellSize="40" minWidth="0" minHeight="120" editable="false"
+                       styleClass="admin-login-events" accessibleText="Nhật ký đăng nhập toàn hệ thống">
+                <columns>
+                    <TableColumn fx:id="loggedInAt" text="Đăng nhập lúc" minWidth="176" prefWidth="216" maxWidth="280"
+                                 styleClass="admin-login-time" sortable="false" reorderable="false"/>
+                    <TableColumn fx:id="username" text="Tên đăng nhập" minWidth="128" prefWidth="192" maxWidth="256"
+                                 styleClass="admin-login-username" sortable="false" reorderable="false"/>
+                    <TableColumn fx:id="fullName" text="Họ tên" minWidth="176" prefWidth="360"
+                                 sortable="false" reorderable="false"/>
+                </columns>
+                <placeholder>
+                    <Label text="Chưa có lượt đăng nhập" styleClass="secondary-text"/>
+                </placeholder>
+            </TableView>
+        </StackPane>
+        <HBox alignment="CENTER_LEFT" spacing="12" minHeight="24" styleClass="admin-login-log-meta">
+            <Label text="Chỉ đọc" styleClass="caption"/>
+            <Region HBox.hgrow="ALWAYS"/>
+            <Button fx:id="loadMoreButton" text="Tải thêm" onAction="#loadMore" visible="false" managed="false"/>
+        </HBox>
     </VBox>
 </VBox>

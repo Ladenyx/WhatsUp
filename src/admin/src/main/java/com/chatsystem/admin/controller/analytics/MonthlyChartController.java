@@ -1,13 +1,14 @@
 package com.chatsystem.admin.controller.analytics;
 
-import com.chatsystem.desktop.mock.MockData;
+import com.chatsystem.common.dto.admin.AdminMonthlySeriesDto;
+import com.chatsystem.common.dto.admin.MonthlyCountPointDto;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
-import java.util.function.IntFunction;
+import java.util.function.IntConsumer;
 import javafx.css.PseudoClass;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
@@ -66,32 +67,44 @@ public final class MonthlyChartController {
     @FXML private StackPane chartHost;
 
     private Measure measure;
-    private IntFunction<XYChart.Series<String, Number>> seriesForYear;
+    private IntConsumer onYearSelected;
     private Consumer<YearMonth> chooseMonth;
     private XYChart<String, Number> monthlyChart;
     private LocalDate snapshotDate;
     private YearMonth selectedMonth;
+    private boolean suppressYearEvents;
 
-    void configure(MockData data, Measure measure, IntFunction<XYChart.Series<String, Number>> seriesForYear,
-                   Consumer<YearMonth> chooseMonth) {
-        this.measure = measure;
-        this.seriesForYear = seriesForYear;
-        this.chooseMonth = chooseMonth;
-        snapshotDate = data.snapshotDate();
-        chartHeading.setText(measure.heading);
-        monthHint.setVisible(chooseMonth != null);
-        monthHint.setManaged(chooseMonth != null);
-        monthlyChart = createChart();
-        chartHost.getChildren().setAll(monthlyChart);
-        primaryLabel.setText(measure.primaryLabel);
-        monthsLabel.setText(measure.monthsLabel);
-        chartYear.getItems().setAll(data.availableYears().reversed());
+    void configureLive(Measure measure, IntConsumer onYearSelected, Consumer<YearMonth> chooseMonth) {
+        this.onYearSelected = onYearSelected;
+        setupChartChrome(measure, chooseMonth);
         chartYear.valueProperty().addListener((observable, previous, year) -> {
-            if (year != null) {
-                showYear(year);
+            if (!suppressYearEvents && year != null && this.onYearSelected != null) {
+                this.onYearSelected.accept(year);
             }
         });
-        chartYear.setValue(data.snapshotDate().getYear());
+    }
+
+    void applySeries(AdminMonthlySeriesDto dto) {
+        snapshotDate = dto.asOfDate();
+        List<Integer> descendingYears = dto.availableYears().reversed();
+        suppressYearEvents = true;
+        try {
+            if (!chartYear.getItems().equals(descendingYears)) {
+                chartYear.getItems().setAll(descendingYears);
+            }
+            chartYear.setValue(dto.year());
+        } finally {
+            suppressYearEvents = false;
+        }
+        XYChart.Series<String, Number> series = new XYChart.Series<>();
+        for (MonthlyCountPointDto point : dto.points()) {
+            series.getData().add(new XYChart.Data<>("T" + point.month(), point.count()));
+        }
+        renderSeries(dto.year(), series);
+    }
+
+    Integer selectedYear() {
+        return chartYear.getValue();
     }
 
     void markMonth(YearMonth month) {
@@ -104,6 +117,18 @@ public final class MonthlyChartController {
                 point.getNode().pseudoClassStateChanged(SELECTED, point.getExtraValue().equals(month));
             }
         }
+    }
+
+    private void setupChartChrome(Measure measure, Consumer<YearMonth> chooseMonth) {
+        this.measure = measure;
+        this.chooseMonth = chooseMonth;
+        chartHeading.setText(measure.heading);
+        monthHint.setVisible(chooseMonth != null);
+        monthHint.setManaged(chooseMonth != null);
+        monthlyChart = createChart();
+        chartHost.getChildren().setAll(monthlyChart);
+        primaryLabel.setText(measure.primaryLabel);
+        monthsLabel.setText(measure.monthsLabel);
     }
 
     private XYChart<String, Number> createChart() {
@@ -139,10 +164,9 @@ public final class MonthlyChartController {
         return chart;
     }
 
-    private void showYear(int year) {
+    private void renderSeries(int year, XYChart.Series<String, Number> series) {
         chartUnit.setText(year == snapshotDate.getYear()
                 ? measure.unit + " · Cập nhật đến " + DAY_IN_YEAR.format(snapshotDate) : measure.unit);
-        var series = seriesForYear.apply(year);
         int peak = 0;
         int total = 0;
         int monthsWithData = 0;

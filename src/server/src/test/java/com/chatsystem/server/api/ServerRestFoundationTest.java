@@ -14,12 +14,12 @@ import com.chatsystem.common.domain.SessionScope;
 import com.chatsystem.common.domain.UserRole;
 import com.chatsystem.common.dto.auth.SessionInfo;
 import com.chatsystem.common.dto.messaging.SyncEventsResponse;
-import com.chatsystem.common.ws.WsEventType;
+import com.chatsystem.common.socket.SocketEventType;
 import com.chatsystem.server.auth.AuthenticatedSession;
 import com.chatsystem.server.auth.SessionRepository;
 import com.chatsystem.server.auth.SessionTokenHasher;
-import com.chatsystem.server.ws.PresenceRepository;
-import com.chatsystem.server.ws.UserEventLog;
+import com.chatsystem.server.socket.PresenceRepository;
+import com.chatsystem.server.socket.UserEventLog;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -38,7 +38,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"chatsystem.socket.port=0"}
+)
 class ServerRestFoundationTest {
     @LocalServerPort
     private int port;
@@ -147,7 +150,7 @@ class ServerRestFoundationTest {
         AuthenticatedSession userSession = activeSession(SessionScope.USER_CLIENT, UserRole.USER);
         when(sessionRepository.findByTokenHash(SessionTokenHasher.sha256Hex(userToken)))
                 .thenReturn(Optional.of(userSession));
-        userEventLog.append(userSession.userId(), WsEventType.MESSAGE_CREATED, null, Map.of("sample", "ok"));
+        userEventLog.append(userSession.userId(), SocketEventType.MESSAGE_CREATED, null, Map.of("sample", "ok"));
 
         HttpResponse<String> ok = http.send(
                 HttpRequest.newBuilder(uri("/api/v1/sync/events?afterSeq=0&limit=50"))

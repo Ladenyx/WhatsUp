@@ -2,11 +2,11 @@
 
 - **Phụ trách:** Nguyễn Thế Quân (`@Ladenyx`)
 - **Reviewer:** Nguyễn Phương Gia Bảo (`@baonguyen1776`)
-- **Phạm vi:** `A-SCR-01` (Đăng nhập quản trị), `AdminShell` (đăng xuất & thu hồi phiên WSS), `A-SCR-02` (Dashboard Tổng quan), `A-SCR-06` / `A-07` (Nhật ký đăng nhập hệ thống).
+- **Phạm vi:** `A-SCR-01` (Đăng nhập quản trị), `AdminShell` (đăng xuất & thu hồi phiên Socket), `A-SCR-02` (Dashboard Tổng quan), `A-SCR-06` / `A-07` (Nhật ký đăng nhập hệ thống).
 - **Dẫn chiếu:**
   - Use Cases: [UC-ADM-AUTH-01](../../requirements/use-cases/admin/authentication/UC-ADM-AUTH-01-admin-sign-in.md) · [UC-ADM-OVW-01](../../requirements/use-cases/admin/overview/UC-ADM-OVW-01-view-overview.md) · [UC-ADM-LOG-01](../../requirements/use-cases/admin/login-logs/UC-ADM-LOG-01-view-system-login-log.md)
   - Decisions: [DEC-07 Vòng đời tài khoản](../../decisions/account-lifecycle.md) · [DEC-10 Kiểm duyệt spam](../../decisions/spam-moderation-and-retention.md) · [Thống kê & thời gian](../../decisions/statistics-and-time.md)
-  - Contracts: [rest-conventions.md](../../architecture/contracts/rest-conventions.md) · [websocket-protocol.md](../../architecture/contracts/websocket-protocol.md) · [openapi.yaml](../../architecture/contracts/openapi.yaml)
+  - Contracts: [rest-conventions.md](../../architecture/contracts/rest-conventions.md) · [socket-protocol.md](../../architecture/contracts/socket-protocol.md) · [openapi.yaml](../../architecture/contracts/openapi.yaml)
   - Màn hình & Kiểm kê: [screen.md](../../requirements/screen.md) · [screen-inventory.md](../admin/screen-inventory.md)
 
 ---
@@ -22,7 +22,7 @@
 ## 2. Phân quyền & Phạm vi phiên (`ADMIN_APP`)
 
 1. **Giới hạn 1 phiên quản trị (`DEC-07`):** Mỗi tài khoản `ADMIN` chỉ có tối đa **01** phiên `ADMIN_APP` đang sống (`user_sessions_one_live_admin_uq`).
-2. **Độc lập với `USER_CLIENT`:** Đăng nhập `ADMIN_APP` mới không thu hồi phiên `USER_CLIENT` và ngược lại; kết nối WSS của `ADMIN_APP` **không** làm tài khoản xuất hiện `ONLINE` trên danh sách bạn bè và **không** gọi `record_app_open`.
+2. **Độc lập với `USER_CLIENT`:** Đăng nhập `ADMIN_APP` mới không thu hồi phiên `USER_CLIENT` và ngược lại; kết nối Socket của `ADMIN_APP` **không** làm tài khoản xuất hiện `ONLINE` trên danh sách bạn bè và **không** gọi `record_app_open`.
 3. **Quyền riêng tư:** `A-SCR-02` và `A-SCR-06` là giao diện **chỉ đọc**, tuyệt đối không chứa nội dung tin nhắn cá nhân hay nhóm E2EE (bảng spam trên `A-SCR-02` chỉ trả metadata `AdminRecentSpamReportDto`, không trả `evidence`).
 4. **Kiểm tra mỗi yêu cầu:** Server kiểm tra lại token chưa `revoked_at`, `scope == ADMIN_APP`, `users.role == ADMIN` và `users.status == ACTIVE` trước mọi REST response và mọi khung WSS push (`admin.kpi.updated`, `admin.spam_report.*`, `admin.user.status_changed`).
 
