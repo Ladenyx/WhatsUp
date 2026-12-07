@@ -11,6 +11,7 @@ import com.chatsystem.common.dto.auth.AuthenticatedUserSummary;
 import com.chatsystem.common.dto.auth.LoginRequest;
 import com.chatsystem.common.dto.auth.LoginResponse;
 import com.chatsystem.common.dto.auth.SessionInfo;
+import com.chatsystem.common.dto.auth.*;
 import com.chatsystem.desktop.client.ClientConfig;
 import com.chatsystem.desktop.navigation.View;
 import com.chatsystem.desktop.navigation.ViewNavigator;
@@ -92,6 +93,62 @@ class AuthPreviewUiIT {
     }
 
     @Test
+    void signInShowsInlineErrorsAndFocusesFirstMissingField() throws Exception {
+        withAuthWindow(PREVIEWS.getFirst(), (stage, navigator) -> {
+            var root = navigator.getRoot();
+            click(root, "authSignInSubmit");
+            assertEquals("Vui lòng nhập tên đăng nhập.", labelText(root, "authSignInUsernameError"));
+            assertEquals("Vui lòng nhập mật khẩu.", labelText(root, "authSignInPasswordError"));
+            assertSame(authField(root, "authSignInUsername"), stage.getScene().getFocusOwner());
+            authField(root, "authSignInUsername").setText("demo_user");
+            assertFalse(requireNode(root, "authSignInUsernameError").isVisible());
+        });
+    }
+
+    @Test
+    void otpTypingBackspaceAndPasteKeepOneAsciiDigitPerBox() throws Exception {
+        withAuthWindow(PREVIEWS.getFirst(), (stage, navigator) -> {
+            var now = Instant.now();
+            navigator.reset(UserViews.VERIFY_EMAIL, new UserViewInputs.RegistrationVerification(
+                    new RegistrationChallengeResponse(UUID.randomUUID(), "d***@example.test", now.plusSeconds(1800), now.plusSeconds(600), now.plusSeconds(60)),
+                    ignored -> {}, () -> {}, () -> {}));
+            var root = navigator.getRoot();
+            authField(root, "authVerifyDigit1").requestFocus();
+            for (int index = 1; index <= 6; index++) {
+                var field = authField(root, "authVerifyDigit" + index);
+                field.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_TYPED, String.valueOf(index), "", javafx.scene.input.KeyCode.UNDEFINED, false, false, false, false));
+                assertEquals(String.valueOf(index), field.getText());
+                if (index < 6) {
+                    assertEquals("Nhập đủ 6 chữ số", labelText(root, "feedback"));
+                    assertSame(authField(root, "authVerifyDigit" + (index + 1)), stage.getScene().getFocusOwner());
+                }
+            }
+            assertFalse(requireNode(root, "feedback").isVisible());
+            var sixth = authField(root, "authVerifyDigit6");
+            sixth.clear();
+            sixth.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", javafx.scene.input.KeyCode.BACK_SPACE, false, false, false, false));
+            assertEquals("", authField(root, "authVerifyDigit5").getText());
+            assertSame(authField(root, "authVerifyDigit5"), stage.getScene().getFocusOwner());
+            var clipboard = new javafx.scene.input.ClipboardContent();
+            clipboard.putString("012345");
+            javafx.scene.input.Clipboard.getSystemClipboard().setContent(clipboard);
+            authField(root, "authVerifyDigit1").selectAll();
+            ((javafx.scene.control.TextField) authField(root, "authVerifyDigit1")).paste();
+            for (int index = 1; index <= 6; index++) {
+                assertEquals(String.valueOf(index - 1), authField(root, "authVerifyDigit" + index).getText());
+            }
+            digitsClear(root);
+            authField(root, "authVerifyDigit1").setText("1");
+            authField(root, "authVerifyDigit1").setText("123456");
+            assertFalse(requireNode(root, "authVerifySubmit").isDisabled());
+            assertFalse(requireNode(root, "feedback").isVisible());
+            authField(root, "authVerifyDigit1").setText("0");
+            authField(root, "authVerifyDigit1").setText("１２");
+            assertEquals("0", authField(root, "authVerifyDigit1").getText());
+        });
+    }
+
+    @Test
     void startsOnOfflineSignInAndShowsRailInWorkspaceIncludingE2ee() throws Exception {
         for (var preview : PREVIEWS) {
             withAuthWindow(preview, (stage, navigator) -> {
@@ -124,6 +181,8 @@ class AuthPreviewUiIT {
                 assertEquals("", authField(root, "authSignInUsername").getText());
                 assertEquals("", masked.getText());
 
+                authField(root, "authSignInUsername").setText("demo_user");
+                authField(root, "authSignInPassword").setText("Preview@123");
                 click(root, "authSignInSubmit");
                 assertEquals(UserViews.CONVERSATIONS, navigator.currentViewProperty().get());
                 assertRail(root, true);
@@ -143,7 +202,7 @@ class AuthPreviewUiIT {
     }
 
     @Test
-    void signUpPreviewGoesDirectlyToProfileAndKeepsFormValuesOnBack() throws Exception {
+    void signUpPreviewRequiresOtpAndKeepsInvalidBirthDateForCorrection() throws Exception {
         for (var preview : PREVIEWS) {
             withAuthWindow(preview, (stage, navigator) -> {
                 var root = navigator.getRoot();
@@ -155,21 +214,29 @@ class AuthPreviewUiIT {
                 assertPasswordRulesShown(root);
                 captureAuth(stage, "U-SCR-02-sign-up-password" + preview.suffix());
                 authField(root, "authSignUpPassword").setText("Preview@123");
+                for (String rule : List.of("ruleLength", "ruleUpper", "ruleLower", "ruleDigit", "ruleSymbol")) {
+                    assertTrue(requireNode(root, rule).getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("met")));
+                }
                 authField(root, "authSignUpPasswordConfirm").setText("Preview@123");
                 click(root, "authSignUpContinue");
                 authField(root, "authSignUpEmail").setText("preview@example.test");
                 captureAuth(stage, "U-SCR-02-sign-up-email" + preview.suffix());
                 click(root, "authSignUpContinue");
+                assertAuthRoute(navigator, UserViews.VERIFY_EMAIL);
+                for (int digit = 1; digit <= 6; digit++) {
+                    authField(root, "authVerifyDigit" + digit).setText("1");
+                }
+                click(root, "authVerifySubmit");
                 assertAuthRoute(navigator, UserViews.SIGN_UP);
                 authField(root, "authSignUpFullName").setText("Nguyễn Văn An");
-                click(root, "backButton");
-                assertEquals("preview@example.test", authField(root, "authSignUpEmail").getText());
-                click(root, "backButton");
-                assertEquals("Preview@123", authField(root, "authSignUpPassword").getText());
-                click(root, "authSignUpContinue");
+                authField(root, "authSignUpBirthDate").setText("31/02/2000");
+                authField(root, "authSignUpFullName").requestFocus();
+                assertEquals("31/02/2000", authField(root, "authSignUpBirthDate").getText());
                 click(root, "authSignUpContinue");
                 assertAuthRoute(navigator, UserViews.SIGN_UP);
-                assertEquals("Nguyễn Văn An", authField(root, "authSignUpFullName").getText());
+                assertEquals("Ngày sinh không hợp lệ.", labelText(root, "authSignUpBirthDateError"));
+                authField(root, "authSignUpBirthDate").setText("29/02/2000");
+                assertFalse(requireNode(root, "authSignUpBirthDateError").isVisible());
                 captureAuth(stage, "U-SCR-02-sign-up-profile" + preview.suffix());
                 click(root, "authSignUpContinue");
                 assertAuthRoute(navigator, UserViews.SIGN_IN);
@@ -186,7 +253,7 @@ class AuthPreviewUiIT {
         var now = Instant.parse("2026-11-30T00:00:00Z");
         var session = new SessionInfo(UUID.randomUUID(), SessionScope.USER_CLIENT, now,
                 new AuthenticatedUserSummary(UUID.randomUUID(), "demo_user", "Demo User",
-                        "demo@example.test", UserRole.USER, AccountStatus.ACTIVE, false));
+                        "demo@example.test", UserRole.USER, AccountStatus.ACTIVE, true));
         server.createContext("/api/v1/auth/login", exchange -> {
             LoginRequest login = jackson.readValue(exchange.getRequestBody(), LoginRequest.class);
             requests.add(login);
@@ -215,7 +282,7 @@ class AuthPreviewUiIT {
                 awaitFx(() -> requireNode(root, "authSignInFeedback").isVisible());
                 assertAuthRoute(navigator, UserViews.SIGN_IN);
                 assertFalse(auth.sessionStore().isAuthenticated());
-                assertEquals("Thông tin đăng nhập không đúng.", labelText(root, "authSignInFeedback"));
+                assertEquals("Tên đăng nhập hoặc mật khẩu không đúng.", labelText(root, "authSignInFeedback"));
                 assertEquals("", authField(root, "authSignInPassword").getText());
 
                 authField(root, "authSignInPassword").setText("right-test-password");
@@ -259,10 +326,411 @@ class AuthPreviewUiIT {
                 shownNode(root, "authNewPassword");
                 assertPasswordRulesShown(root);
                 captureAuth(stage, "U-SCR-05-new-password" + preview.suffix());
+                authField(root, "authNewPassword").setText("Preview@123");
+                authField(root, "authConfirmNewPassword").setText("Preview@123");
                 click(root, "authForceContinue");
                 assertAuthRoute(navigator, UserViews.SIGN_IN);
             });
         }
+    }
+
+    @Test
+    void sevenCharacterPasswordIsBlockedOnClientEvenWhenBothFieldsAreRevealed() throws Exception {
+        withAuthWindow(PREVIEWS.getFirst(), (stage, navigator) -> {
+            var root = navigator.getRoot();
+            click(root, "authOpenSignUp");
+            authField(root, "authSignUpUsername").setText("demo_user");
+            click(root, "authSignUpContinue");
+            click(root, "showPassword");
+            click(root, "showConfirmation");
+            authField(root, "visiblePassword").setText("User@12");
+            authField(root, "visibleConfirmation").setText("User@12");
+            click(root, "authSignUpContinue");
+            assertTrue(requireNode(root, "passwordStep").isVisible());
+            assertFalse(requireNode(root, "emailStep").isVisible());
+            assertTrue(requireNode(root, "authSignUpPasswordError").isVisible());
+            assertTrue(labelText(root, "authSignUpPasswordError").contains("8–128"));
+            assertTrue(labelText(root, "ruleLength").startsWith("○"));
+            assertTrue(labelText(root, "ruleUpper").startsWith("✓"));
+            assertFalse(requireNode(root, "ruleLength").getPseudoClassStates().contains(javafx.css.PseudoClass.getPseudoClass("met")));
+            authField(root, "visiblePassword").setText("User@123");
+            authField(root, "visibleConfirmation").setText("User@123");
+            click(root, "authSignUpContinue");
+            assertTrue(requireNode(root, "emailStep").isVisible());
+        });
+    }
+
+    @Test
+    void liveRegistrationSendsCredentialsThenOtpThenOnlyVerifiedProfile() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var json = JsonMapper.builder().build();
+        UUID id = UUID.randomUUID();
+        var now = Instant.now();
+        var completed = new CompletableFuture<CompleteRegistrationRequest>();
+        var requests = new ConcurrentLinkedQueue<String>();
+        var challenge = new RegistrationChallengeResponse(id, "d***@example.test", now.plusSeconds(1800), now.plusSeconds(570), now.plusSeconds(30));
+        server.createContext("/api/v1/auth/registrations", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            requests.add(exchange.getRequestMethod() + " " + path);
+            if (path.endsWith("/username-availability")) {
+                respond(exchange, 200, json.writeValueAsBytes(new UsernameAvailabilityResponse(true)));
+            } else if ("DELETE".equals(exchange.getRequestMethod())) {
+                exchange.sendResponseHeaders(204, -1); exchange.close();
+            } else if (path.endsWith("/email")) {
+                assertEquals("PATCH", exchange.getRequestMethod());
+                assertEquals("changed@example.test", json.readValue(exchange.getRequestBody(), ChangeRegistrationEmailRequest.class).email());
+                respond(exchange, 200, json.writeValueAsBytes(new RegistrationChallengeResponse(id, "c***@example.test", challenge.registrationExpiresAt(),
+                        now.plusSeconds(600), Instant.now().minusSeconds(1))));
+            } else if (path.endsWith("/resend-code")) {
+                respond(exchange, 200, json.writeValueAsBytes(new RegistrationChallengeResponse(id, "c***@example.test", challenge.registrationExpiresAt(),
+                        now.plusSeconds(600), Instant.now().plusSeconds(60))));
+            } else if (path.endsWith("/verify")) {
+                var code = json.readValue(exchange.getRequestBody(), VerifyEmailCodeRequest.class);
+                if (!code.code().equals("123456")) { respond(exchange, 400, json.writeValueAsBytes(ApiError.of(ErrorCode.VALIDATION_ERROR, "Mã sai", now, path, "test"))); return; }
+                respond(exchange, 200, json.writeValueAsBytes(new VerifyRegistrationResponse(id, "completion-only", challenge.registrationExpiresAt())));
+            } else if (path.endsWith("/complete")) {
+                completed.complete(json.readValue(exchange.getRequestBody(), CompleteRegistrationRequest.class));
+                respond(exchange, 201, json.writeValueAsBytes(new AuthenticatedUserSummary(UUID.randomUUID(), "demo_user", "Test User",
+                        "demo@example.test", UserRole.USER, AccountStatus.ACTIVE, true)));
+            } else {
+                var create = json.readValue(exchange.getRequestBody(), CreateRegistrationRequest.class);
+                assertEquals("demo_user", create.username());
+                respond(exchange, 201, json.writeValueAsBytes(challenge));
+            }
+        });
+        server.start();
+        var auth = new UserAuthService(new ClientConfig(URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
+                java.time.Duration.ofSeconds(3), java.time.Duration.ofSeconds(5), null, null));
+        try {
+            withAuthWindow(PREVIEWS.getFirst(), auth, (stage, navigator) -> {
+                var root = navigator.getRoot();
+                click(root, "authOpenSignUp");
+                authField(root, "authSignUpUsername").setText("demo_user"); click(root, "authSignUpContinue");
+                awaitFx(() -> requireNode(root, "passwordStep").isVisible());
+                authField(root, "authSignUpPassword").setText("Signup@123");
+                authField(root, "authSignUpPasswordConfirm").setText("Signup@123"); click(root, "authSignUpContinue");
+                authField(root, "authSignUpEmail").setText("demo@example.test"); click(root, "authSignUpContinue");
+                awaitFx(() -> UserViews.VERIFY_EMAIL.equals(navigator.currentViewProperty().get()));
+                assertFalse(auth.sessionStore().isAuthenticated());
+                assertFalse(completed.isDone());
+                click(root, "authVerifyChangeEmail");
+                assertTrue(requireNode(root, "emailWait").isVisible());
+                authField(root, "authSignUpEmail").setText("changed@example.test");
+                assertFalse(requireNode(root, "emailWait").isVisible());
+                click(root, "authSignUpContinue");
+                awaitFx(() -> UserViews.VERIFY_EMAIL.equals(navigator.currentViewProperty().get()));
+                assertEquals("c***@example.test", labelText(root, "maskedEmail"));
+                click(root, "authVerifyResend");
+                awaitFx(() -> ((Button) requireNode(root, "authVerifyResend")).getText().startsWith("Gửi lại mã ("));
+                authField(root, "authVerifyDigit1").setText("123456");
+                click(root, "authVerifySubmit");
+                awaitFx(() -> UserViews.SIGN_UP.equals(navigator.currentViewProperty().get()));
+                assertFalse(navigator.goBack(), "Alt + Left cannot re-open and cancel a verified OTP step");
+                authField(root, "authSignUpFullName").setText("Test User");
+                authField(root, "authSignUpBirthDate").setText("31/02/2000");
+                authField(root, "authSignUpFullName").requestFocus();
+                click(root, "authSignUpContinue");
+                assertFalse(completed.isDone());
+                assertEquals("31/02/2000", authField(root, "authSignUpBirthDate").getText());
+                authField(root, "authSignUpBirthDate").clear(); click(root, "authSignUpContinue");
+                awaitFx(() -> UserViews.SIGN_IN.equals(navigator.currentViewProperty().get()));
+                assertEquals("", authField(root, "authSignInUsername").getText());
+                assertEquals("", authField(root, "authSignInPassword").getText());
+                assertFalse(auth.sessionStore().isAuthenticated());
+                assertFalse(navigator.goBack());
+            });
+            assertTrue(requests.stream().noneMatch(path -> path.startsWith("DELETE")), requests.toString());
+            assertEquals("completion-only", completed.get(5, TimeUnit.SECONDS).completionToken());
+            assertNull(completed.get().dateOfBirth());
+            assertEquals(List.of("POST /api/v1/auth/registrations", "POST /api/v1/auth/registrations/" + id + "/resend-code", "POST /api/v1/auth/registrations/" + id + "/verify",
+                    "POST /api/v1/auth/registrations/" + id + "/complete"), requests.stream().filter(path -> path.startsWith("POST")).toList());
+        } finally { server.stop(0); }
+    }
+
+    @Test
+    void liveLoginRoutesTransitionRightsWithoutGrantingAChatSession() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var json = JsonMapper.builder().build();
+        var bearer = new CompletableFuture<String>();
+        server.createContext("/api/v1/auth/login", exchange -> {
+            var request = json.readValue(exchange.getRequestBody(), LoginRequest.class);
+            var response = request.username().equals("verify_user")
+                    ? LoginResponse.emailVerificationRequired("email-only", Instant.now().plusSeconds(600), "v***@example.test", Instant.now().minusSeconds(1))
+                    : LoginResponse.forcePasswordChangeRequired("password-only", Instant.now().plusSeconds(900));
+            respond(exchange, 200, json.writeValueAsBytes(response));
+        });
+        server.createContext("/api/v1/auth/verify-account-email", exchange -> {
+            bearer.complete(exchange.getRequestHeaders().getFirst("Authorization"));
+            exchange.sendResponseHeaders(204, -1); exchange.close();
+        });
+        server.createContext("/api/v1/auth/force-password-change", exchange -> {
+            assertEquals("Bearer password-only", exchange.getRequestHeaders().getFirst("Authorization"));
+            assertEquals("Changed@123", json.readValue(exchange.getRequestBody(), ForcePasswordChangeRequest.class).newPassword());
+            exchange.sendResponseHeaders(204, -1); exchange.close();
+        });
+        server.createContext("/api/v1/auth/resend-account-email", exchange -> {
+            assertEquals("Bearer email-only", exchange.getRequestHeaders().getFirst("Authorization"));
+            respond(exchange, 200, json.writeValueAsBytes(LoginResponse.emailVerificationRequired("email-only", Instant.now().plusSeconds(600), "v***@example.test", Instant.now().plusSeconds(60))));
+        });
+        server.start();
+        var auth = new UserAuthService(new ClientConfig(URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
+                java.time.Duration.ofSeconds(3), java.time.Duration.ofSeconds(5), null, null));
+        try {
+            withAuthWindow(PREVIEWS.getFirst(), auth, (stage, navigator) -> {
+                var root = navigator.getRoot();
+                authField(root, "authSignInUsername").setText("verify_user");
+                authField(root, "authSignInPassword").setText("Test@123"); click(root, "authSignInSubmit");
+                awaitFx(() -> requireNode(root, "authSignInVerifyActions").isVisible());
+                assertEquals("Email của tài khoản chưa được xác minh.", labelText(root, "authSignInFeedback"));
+                click(root, "authSignInVerifyEmail");
+                assertAuthRoute(navigator, UserViews.VERIFY_EMAIL);
+                assertEquals("v***@example.test", labelText(root, "maskedEmail"));
+                assertFalse(requireNode(root, "authVerifyChangeEmail").isVisible());
+                click(root, "authVerifyResend");
+                awaitFx(() -> ((Button) requireNode(root, "authVerifyResend")).getText().startsWith("Gửi lại mã ("));
+                assertFalse(auth.sessionStore().isAuthenticated());
+                authField(root, "authVerifyDigit1").setText("123456"); click(root, "authVerifySubmit");
+                awaitFx(() -> UserViews.SIGN_IN.equals(navigator.currentViewProperty().get()));
+                authField(root, "authSignInUsername").setText("temporary_user");
+                authField(root, "authSignInPassword").setText("Test@123"); click(root, "authSignInSubmit");
+                awaitFx(() -> UserViews.FORCE_CHANGE_PASSWORD.equals(navigator.currentViewProperty().get()));
+                assertFalse(auth.sessionStore().isAuthenticated());
+                assertFalse(requireNode(root, "temporaryStep").isVisible());
+                assertEquals("Lưu mật khẩu", ((Button) requireNode(root, "authForceContinue")).getText());
+                authField(root, "authNewPassword").setText("Changed@123");
+                authField(root, "authConfirmNewPassword").setText("Changed@123");
+                click(root, "authForceContinue");
+                awaitFx(() -> UserViews.SIGN_IN.equals(navigator.currentViewProperty().get()));
+                assertEquals("", authField(root, "authSignInUsername").getText());
+                assertEquals("", authField(root, "authSignInPassword").getText());
+                assertTrue(labelText(root, "authSignInSuccess").contains("thành công"));
+            });
+            assertEquals("Bearer email-only", bearer.get(5, TimeUnit.SECONDS));
+        } finally { server.stop(0); }
+    }
+
+    @Test
+    void signupFieldMessagesUpdateInPlaceAndEmailChangeShowsThirtySecondWait() throws Exception {
+        withAuthWindow(PREVIEWS.getFirst(), (stage, navigator) -> {
+            var root = navigator.getRoot();
+            click(root, "authOpenSignUp");
+            click(root, "authSignUpContinue");
+            assertEquals("Vui lòng nhập tên đăng nhập.", labelText(root, "authSignUpUsernameError"));
+            authField(root, "authSignUpUsername").setText("short");
+            assertEquals("Tên đăng nhập phải có từ 6 đến 30 ký tự.", labelText(root, "authSignUpUsernameError"));
+            authField(root, "authSignUpUsername").setText("invalid!");
+            assertEquals("Chỉ dùng chữ cái không dấu, chữ số, dấu _ và dấu -.", labelText(root, "authSignUpUsernameError"));
+            authField(root, "authSignUpUsername").setText("demo_user");
+            click(root, "authSignUpContinue");
+            click(root, "authSignUpContinue");
+            assertEquals("Vui lòng nhập mật khẩu.", labelText(root, "authSignUpPasswordError"));
+            assertEquals("Vui lòng nhập lại mật khẩu.", labelText(root, "authSignUpPasswordConfirmError"));
+            authField(root, "authSignUpPassword").setText("Signup@123");
+            authField(root, "authSignUpPasswordConfirm").setText("different");
+            assertEquals("Mật khẩu nhập lại chưa khớp.", labelText(root, "authSignUpPasswordConfirmError"));
+            authField(root, "authSignUpPasswordConfirm").setText("Signup@123");
+            click(root, "authSignUpContinue");
+            assertEquals("Gửi mã xác minh", ((Button) requireNode(root, "authSignUpContinue")).getText());
+            click(root, "authSignUpContinue");
+            assertEquals("Vui lòng nhập email.", labelText(root, "authSignUpEmailError"));
+            authField(root, "authSignUpEmail").setText("bad");
+            assertEquals("Vui lòng nhập email hợp lệ.", labelText(root, "authSignUpEmailError"));
+            authField(root, "authSignUpEmail").setText("x".repeat(255));
+            assertEquals("Email không được vượt quá 254 ký tự.", labelText(root, "authSignUpEmailError"));
+            authField(root, "authSignUpEmail").setText("demo@example.test");
+            click(root, "authSignUpContinue");
+            click(root, "authVerifyChangeEmail");
+            authField(root, "authSignUpEmail").setText("other@example.test");
+            assertTrue(requireNode(root, "emailWait").isVisible());
+            assertTrue(((Button) requireNode(root, "authSignUpContinue")).isDisabled());
+            assertEquals("demo_user", ((TextInputControl) requireNode(root, "authSignUpUsername")).getText());
+            assertEquals("Signup@123", ((TextInputControl) requireNode(root, "authSignUpPassword")).getText());
+            click(root, "backButton");
+            assertAuthRoute(navigator, UserViews.SIGN_IN);
+
+            click(root, "authOpenSignUp");
+            authField(root, "authSignUpUsername").setText("demo_user"); click(root, "authSignUpContinue");
+            authField(root, "authSignUpPassword").setText("Signup@123");
+            authField(root, "authSignUpPasswordConfirm").setText("Signup@123"); click(root, "authSignUpContinue");
+            authField(root, "authSignUpEmail").setText("demo@example.test"); click(root, "authSignUpContinue");
+            authField(root, "authVerifyDigit1").setText("123456"); click(root, "authVerifySubmit");
+            click(root, "authSignUpContinue");
+            assertEquals("Vui lòng nhập họ tên.", labelText(root, "authSignUpFullNameError"));
+            authField(root, "authSignUpFullName").setText("x".repeat(101));
+            assertEquals("Họ tên không được vượt quá 100 ký tự.", labelText(root, "authSignUpFullNameError"));
+            authField(root, "authSignUpAddress").setText("x".repeat(256));
+            assertEquals("Địa chỉ không được vượt quá 255 ký tự.", labelText(root, "authSignUpAddressError"));
+            authField(root, "authSignUpBirthDate").setText("31/02/2000");
+            assertEquals("Ngày sinh không hợp lệ.", labelText(root, "authSignUpBirthDateError"));
+            assertEquals("31/02/2000", authField(root, "authSignUpBirthDate").getText());
+            authField(root, "authSignUpBirthDate").setText(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(1)
+                    .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu")));
+            assertEquals("Ngày sinh không được ở tương lai.", labelText(root, "authSignUpBirthDateError"));
+            assertFalse(navigator.goBack(), "Verified registration must not have a stale OTP history entry");
+        });
+    }
+
+    @Test
+    void loginDisablesAllActionsThenCountsDownServerRetryAfterWithoutAutomaticRetry() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var json = JsonMapper.builder().build();
+        var release = new CountDownLatch(1);
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/api/v1/auth/login", exchange -> {
+            requests.incrementAndGet();
+            try { assertTrue(release.await(5, TimeUnit.SECONDS)); } catch (InterruptedException error) { throw new IOException(error); }
+            exchange.getResponseHeaders().add("Retry-After", "2");
+            respond(exchange, 429, json.writeValueAsBytes(ApiError.of(ErrorCode.RATE_LIMITED, "Chờ", Instant.now(), "/auth/login", "test")));
+        });
+        server.start();
+        var auth = new UserAuthService(new ClientConfig(URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
+                java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(5), null, null));
+        try {
+            withAuthWindow(PREVIEWS.getFirst(), auth, (stage, navigator) -> {
+                var root = navigator.getRoot();
+                authField(root, "authSignInUsername").setText("demo_user");
+                authField(root, "authSignInPassword").setText("Signup@123");
+                click(root, "authSignInSubmit");
+                awaitFx(() -> requireNode(root, "authSignInSubmit").isDisabled());
+                for (String id : List.of("authSignInUsername", "authSignInPassword", "authSignInPasswordVisible", "authSignInShowPassword", "authOpenSignUp", "authOpenForgotPassword", "authSignInSubmit")) {
+                    assertTrue(requireNode(root, id).isDisabled(), id);
+                }
+                assertEquals("Loading...", ((Button) requireNode(root, "authSignInSubmit")).getText());
+                release.countDown();
+                awaitFx(() -> requireNode(root, "authSignInFeedback").isVisible());
+                assertTrue(labelText(root, "authSignInFeedback").contains("giây"));
+                assertTrue(requireNode(root, "authSignInSubmit").isDisabled());
+                assertEquals("demo_user", authField(root, "authSignInUsername").getText());
+                assertEquals("", authField(root, "authSignInPassword").getText());
+                awaitFx(() -> !requireNode(root, "authSignInSubmit").isDisabled());
+                assertEquals(1, requests.get());
+                click(root, "authOpenForgotPassword");
+                assertAuthRoute(navigator, UserViews.FORGOT_PASSWORD);
+                assertEquals("demo_user", authField(root, "authForgotUsername").getText());
+                assertEquals(1, requests.get(), "Opening forgot-password must not submit a request");
+            });
+        } finally { release.countDown(); server.stop(0); }
+    }
+
+    @Test
+    void networkFailureKeepsUsernameButClearsPasswordAndNeverShowsSuccess() throws Exception {
+        var auth = new UserAuthService(new ClientConfig(URI.create("http://127.0.0.1:9"), java.time.Duration.ofSeconds(1), java.time.Duration.ofSeconds(1), null, null));
+        withAuthWindow(PREVIEWS.getFirst(), auth, (stage, navigator) -> {
+            var root = navigator.getRoot();
+            authField(root, "authSignInUsername").setText("demo_user");
+            authField(root, "authSignInPassword").setText("Signup@123"); click(root, "authSignInSubmit");
+            awaitFx(() -> requireNode(root, "authSignInFeedback").isVisible());
+            assertEquals("Chưa thể xác nhận đăng nhập. Kiểm tra kết nối rồi thử lại.", labelText(root, "authSignInFeedback"));
+            assertEquals("demo_user", authField(root, "authSignInUsername").getText());
+            assertEquals("", authField(root, "authSignInPassword").getText());
+            assertFalse(requireNode(root, "authSignInSuccess").isVisible());
+        });
+    }
+
+    @Test
+    void registrationCancellationWaitsForConfirmationAndSendsOneDeletePerClick() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var json = JsonMapper.builder().build();
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        UUID id = UUID.randomUUID();
+        server.createContext("/api/v1/auth/registrations/" + id, exchange -> {
+            assertEquals("DELETE", exchange.getRequestMethod());
+            if (requests.incrementAndGet() == 1) {
+                respond(exchange, 503, json.writeValueAsBytes(ApiError.of(ErrorCode.SERVICE_UNAVAILABLE, "Thử lại", Instant.now(), "/auth/registrations", "test")));
+            } else { exchange.sendResponseHeaders(204, -1); exchange.close(); }
+        });
+        server.start();
+        var auth = new UserAuthService(new ClientConfig(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(5), null, null));
+        try {
+            withAuthWindow(PREVIEWS.getFirst(), auth, (stage, navigator) -> {
+                var now = Instant.now();
+                navigator.reset(UserViews.VERIFY_EMAIL, new UserViewInputs.RegistrationVerification(
+                        new RegistrationChallengeResponse(id, "d***@example.test", now.plusSeconds(1800), now.plusSeconds(600), now.plusSeconds(60)),
+                        ignored -> {}, () -> {}, () -> navigator.reset(UserViews.SIGN_IN)));
+                var root = navigator.getRoot();
+                click(root, "authVerifyCancel");
+                awaitFx(() -> requireNode(root, "feedback").isVisible());
+                assertAuthRoute(navigator, UserViews.VERIFY_EMAIL);
+                assertTrue(labelText(root, "feedback").startsWith("Chưa hủy được"));
+                assertEquals(1, requests.get());
+                click(root, "authVerifyCancel");
+                awaitFx(() -> UserViews.SIGN_IN.equals(navigator.currentViewProperty().get()));
+                assertEquals(2, requests.get());
+            });
+            assertEquals(2, requests.get(), "Leaving the confirmed cancellation must not send another DELETE");
+        } finally { server.stop(0); }
+    }
+
+    @Test
+    void staleUsernameAvailabilityCannotOverwriteTheNewUsernameResult() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+        server.setExecutor(executor);
+        var oldStarted = new CompletableFuture<Void>();
+        var oldFinished = new CompletableFuture<Void>();
+        var newFinished = new CompletableFuture<Void>();
+        var releaseOld = new CountDownLatch(1);
+        var json = JsonMapper.builder().build();
+        server.createContext("/api/v1/auth/registrations/username-availability", exchange -> {
+            boolean old = exchange.getRequestURI().getQuery().contains("old_user");
+            if (old) {
+                oldStarted.complete(null);
+                try { releaseOld.await(5, TimeUnit.SECONDS); } catch (InterruptedException error) { throw new IOException(error); }
+            }
+            respond(exchange, 200, json.writeValueAsBytes(new UsernameAvailabilityResponse(!old)));
+            (old ? oldFinished : newFinished).complete(null);
+        });
+        server.start();
+        var auth = new UserAuthService(new ClientConfig(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(5), null, null));
+        try {
+            withAuthWindow(PREVIEWS.getFirst(), auth, (stage, navigator) -> {
+                var root = navigator.getRoot();
+                click(root, "authOpenSignUp");
+                authField(root, "authSignUpUsername").setText("old_user");
+                awaitFx(oldStarted::isDone);
+                authField(root, "authSignUpUsername").setText("new_user");
+                awaitFx(newFinished::isDone);
+                releaseOld.countDown();
+                awaitFx(oldFinished::isDone);
+                var drained = new CompletableFuture<Void>();
+                var delay = new javafx.animation.PauseTransition(Duration.millis(200));
+                delay.setOnFinished(event -> drained.complete(null)); delay.play();
+                awaitFx(drained::isDone);
+                assertFalse(requireNode(root, "authSignUpUsernameError").isVisible());
+                click(root, "authSignUpContinue");
+                awaitFx(() -> requireNode(root, "passwordStep").isVisible());
+                assertEquals("new_user", ((TextInputControl) requireNode(root, "authSignUpUsername")).getText());
+            });
+        } finally { releaseOld.countDown(); server.stop(0); executor.close(); }
+    }
+
+    @Test
+    void closingAnAbandonedRegistrationAttemptsCancellationWithoutClaimingSuccess() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        UUID id = UUID.randomUUID();
+        var cancelled = new CompletableFuture<Void>();
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/api/v1/auth/registrations/" + id, exchange -> {
+            assertEquals("DELETE", exchange.getRequestMethod());
+            requests.incrementAndGet();
+            exchange.sendResponseHeaders(204, -1); exchange.close(); cancelled.complete(null);
+        });
+        server.start();
+        var auth = new UserAuthService(new ClientConfig(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(5), null, null));
+        try {
+            withAuthWindow(PREVIEWS.getFirst(), auth, (stage, navigator) -> {
+                var now = Instant.now();
+                navigator.reset(UserViews.VERIFY_EMAIL, new UserViewInputs.RegistrationVerification(
+                        new RegistrationChallengeResponse(id, "d***@example.test", now.plusSeconds(1800), now.plusSeconds(600), now.plusSeconds(60)),
+                        ignored -> {}, () -> {}, () -> {}));
+            });
+            cancelled.get(5, TimeUnit.SECONDS);
+            assertEquals(1, requests.get());
+        } finally { server.stop(0); }
+    }
+
+    private static void digitsClear(Parent root) {
+        for (int i = 1; i <= 6; i++) { authField(root, "authVerifyDigit" + i).clear(); }
     }
 
     private static void assertAuthRoute(ViewNavigator navigator, View expected) {
@@ -375,8 +843,10 @@ class AuthPreviewUiIT {
 
     private static void awaitFx(BooleanSupplier condition) {
         Object key = new Object();
-        Timeline timeline = new Timeline(new KeyFrame(Duration.millis(25), event -> {
+        Timeline timeline = new Timeline();
+        timeline.getKeyFrames().add(new KeyFrame(Duration.millis(25), event -> {
             if (condition.getAsBoolean()) {
+                timeline.stop();
                 Platform.exitNestedEventLoop(key, true);
             }
         }));
