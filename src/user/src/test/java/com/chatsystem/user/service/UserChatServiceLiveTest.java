@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.chatsystem.common.api.ErrorCode;
 import com.chatsystem.common.dto.messaging.*;
+import com.chatsystem.common.dto.group.GroupDetailDto;
+import com.chatsystem.common.domain.ConversationType;
+import com.chatsystem.common.domain.GroupMemberRole;
 import com.chatsystem.common.socket.SocketEventType;
 import com.chatsystem.desktop.client.ApiClientException;
 import com.chatsystem.desktop.client.ClientConfig;
@@ -56,7 +59,9 @@ class UserChatServiceLiveTest {
                     .filter(node -> node instanceof javafx.scene.control.Label)
                     .map(node -> ((javafx.scene.control.Label) node).getText()).anyMatch(text::equals));
             awaitFx(() -> ((javafx.scene.layout.VBox) navigator.getRoot().lookup("#messageRows")).getChildren().stream()
-                    .anyMatch(node -> node.lookupAll(".label").stream().anyMatch(label ->
+                    .anyMatch(row -> row.lookupAll(".label").stream().anyMatch(label ->
+                            label instanceof javafx.scene.control.Label value && text.equals(value.getText()))
+                            && row.lookupAll(".label").stream().anyMatch(label ->
                             label instanceof javafx.scene.control.Label value && value.getText().contains("Đã lưu"))));
             fx(() -> {
                 ((javafx.scene.control.TextField) navigator.getRoot().lookup("#messageSearchQuery")).setText(text);
@@ -103,6 +108,47 @@ class UserChatServiceLiveTest {
             confirmButton(fx(() -> (javafx.scene.control.Button) navigator.getRoot().lookup("#clearHistoryForSelf")), true);
             awaitFx(() -> navigator.getRoot().lookup("#message-" + extra.id()) == null);
             assertTrue(client.history(conversation, null).get(10, TimeUnit.SECONDS).items().isEmpty());
+            var eligible = client.groupCandidates(null).get(10, TimeUnit.SECONDS);
+            UUID userB = eligible.stream().filter(user -> user.username().equals("user02")).findFirst().orElseThrow().userId();
+            UUID userC = eligible.stream().filter(user -> user.username().equals("user03")).findFirst().orElseThrow().userId();
+            String groupName = "UI group " + UUID.randomUUID().toString().substring(0, 8);
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#createGroup")).fire(); return null; });
+            awaitFx(() -> windowNode("#group-candidate-" + userB) != null);
+            fx(() -> {
+                ((javafx.scene.control.TextField) windowNode("#groupNameField")).setText(groupName);
+                ((javafx.scene.control.CheckBox) windowNode("#group-candidate-" + userB)).fire();
+                ((javafx.scene.control.Button) windowNode("#groupFormSubmit")).fire();
+                return null;
+            });
+            awaitFx(() -> ((javafx.scene.control.Label) navigator.getRoot().lookup("#conversationTitle")).getText().startsWith(groupName));
+            assertTrue(fx(() -> ((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).isDisabled()));
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#groupInfo")).fire(); return null; });
+            awaitFx(() -> navigator.getRoot().lookup("#liveGroupName") != null);
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#renameConversationGroup")).fire(); return null; });
+            awaitFx(() -> windowNode("#groupNameField") instanceof javafx.scene.control.TextField field && field.getText().equals(groupName));
+            fx(() -> {
+                ((javafx.scene.control.TextField) windowNode("#groupNameField")).setText(groupName + " renamed");
+                ((javafx.scene.control.Button) windowNode("#groupFormSubmit")).fire();
+                return null;
+            });
+            awaitFx(() -> navigator.getRoot().lookup("#liveGroupName") instanceof javafx.scene.control.Label label
+                    && label.getText().equals(groupName + " renamed"));
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#addConversationMember")).fire(); return null; });
+            awaitFx(() -> windowNode("#group-candidate-" + userC) != null);
+            fx(() -> {
+                ((javafx.scene.control.CheckBox) windowNode("#group-candidate-" + userC)).fire();
+                ((javafx.scene.control.Button) windowNode("#groupFormSubmit")).fire();
+                return null;
+            });
+            awaitFx(() -> navigator.getRoot().lookup("#group-member-" + userC) != null);
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#grantGroupAdmin-" + userB)).fire(); return null; });
+            awaitFx(() -> windowNode("#grantGroupAdminSubmit") != null);
+            fx(() -> { ((javafx.scene.control.Button) windowNode("#grantGroupAdminSubmit")).fire(); return null; });
+            awaitFx(() -> navigator.getRoot().lookup("#grantGroupAdmin-" + userB) == null);
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#removeGroupMember-" + userC)).fire(); return null; });
+            awaitFx(() -> windowNode("#removeGroupMemberSubmit") != null);
+            fx(() -> { ((javafx.scene.control.Button) windowNode("#removeGroupMemberSubmit")).fire(); return null; });
+            awaitFx(() -> navigator.getRoot().lookup("#group-member-" + userC) == null);
         } finally {
             fx(() -> {
                 com.chatsystem.user.UserApplication.signOut();
@@ -112,6 +158,11 @@ class UserChatServiceLiveTest {
             });
             javafx.application.Platform.exit();
         }
+    }
+
+    private static javafx.scene.Node windowNode(String selector) {
+        return javafx.stage.Window.getWindows().stream().filter(javafx.stage.Window::isShowing)
+                .map(window -> window.getScene().getRoot().lookup(selector)).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     private static void confirmButton(javafx.scene.control.Button button, boolean accept) throws Exception {
@@ -231,4 +282,46 @@ class UserChatServiceLiveTest {
             }
         }
     }
+
+    @Test
+    void twoClientsManageGroupMetadataAndEnforceRoles() throws Exception {
+        var config = ClientConfig.fromSystemPropertiesOrDefaults();
+        try (var a = new UserChatService(config); var b = new UserChatService(config); var c = new UserChatService(config)) {
+            a.login("user01","User@123").get(10,TimeUnit.SECONDS);
+            b.login("user02","User@123").get(10,TimeUnit.SECONDS);
+            c.login("user03","User@123").get(10,TimeUnit.SECONDS);
+            a.connect().get(10,TimeUnit.SECONDS);
+            b.connect().get(10,TimeUnit.SECONDS);
+            UUID userB = b.session().sessionInfo().orElseThrow().user().id();
+            UUID userC = c.session().sessionInfo().orElseThrow().user().id();
+            UUID id = UUID.randomUUID();
+            var created = a.createGroup(id,"Live group",List.of(userB)).get(10,TimeUnit.SECONDS);
+            assertEquals(2, created.members().size());
+            assertEquals(id, a.createGroup(id,"Live group",List.of(userB)).get(10,TimeUnit.SECONDS).id());
+            assertTrue(b.conversations(null).get(10,TimeUnit.SECONDS).items().stream()
+                    .anyMatch(row -> row.id().equals(id) && row.type() == ConversationType.GROUP && row.memberCount() == 2));
+            var denied = assertThrows(ExecutionException.class, () -> b.renameGroup(id,"Denied").get(10,TimeUnit.SECONDS));
+            assertEquals(403, ((ApiClientException) denied.getCause()).httpStatus());
+            var renamed = new CompletableFuture<Void>();
+            b.addListener(event -> {
+                if (event.eventType() == SocketEventType.GROUP_RENAMED
+                        && event.payload().get("conversationId").asString().equals(id.toString())) renamed.complete(null);
+            });
+            a.renameGroup(id,"Live renamed").get(10,TimeUnit.SECONDS);
+            renamed.get(10,TimeUnit.SECONDS);
+            assertEquals("Live renamed", b.groupDetail(id).get(10,TimeUnit.SECONDS).name());
+            assertEquals(3, a.addGroupMembers(id,List.of(userC)).get(10,TimeUnit.SECONDS).members().size());
+            a.grantGroupAdmin(id,userB).get(10,TimeUnit.SECONDS);
+            assertTrue(b.groupDetail(id).get(10,TimeUnit.SECONDS).members().stream()
+                    .anyMatch(member -> member.userId().equals(userB) && member.role() == GroupMemberRole.ADMIN));
+            b.removeGroupMember(id,userC).get(10,TimeUnit.SECONDS);
+            assertThrows(ExecutionException.class, () -> c.groupDetail(id).get(10,TimeUnit.SECONDS));
+            assertFalse(c.conversations(null).get(10,TimeUnit.SECONDS).items().stream().anyMatch(row -> row.id().equals(id)));
+            try (var reopened = new UserChatService(config)) {
+                reopened.login("user02","User@123").get(10,TimeUnit.SECONDS);
+                assertEquals(2, reopened.groupDetail(id).get(10,TimeUnit.SECONDS).members().size());
+            }
+        }
+    }
+
 }

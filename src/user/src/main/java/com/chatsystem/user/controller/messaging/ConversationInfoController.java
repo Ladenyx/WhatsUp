@@ -10,6 +10,19 @@ import com.chatsystem.desktop.navigation.ViewInput;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.user.UserApplication;
 import com.chatsystem.user.UserViews;
+import com.chatsystem.user.service.UserChatService;
+import com.chatsystem.common.dto.group.GroupDetailDto;
+import com.chatsystem.common.domain.GroupMemberRole;
+import com.chatsystem.common.socket.SocketEvent;
+import com.chatsystem.common.socket.SocketEventType;
+import com.chatsystem.desktop.async.AsyncViewLoader;
+import com.chatsystem.desktop.async.LoadFailure;
+import com.chatsystem.desktop.async.UiTaskScope;
+import com.chatsystem.desktop.async.ViewLoadState;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+import tools.jackson.databind.JsonNode;
 import com.chatsystem.user.control.ConversationAvatar;
 import com.chatsystem.user.control.SearchResultCard;
 import com.chatsystem.user.controller.group.GroupFormController;
@@ -79,6 +92,16 @@ public final class ConversationInfoController implements ViewController {
     private Popup memberActionPopup;
     private HBox activeMenuRow;
     private Dialog<ButtonType> activeDialog;
+    private UserChatService liveService;
+    private UUID liveGroupId;
+    private AsyncViewLoader<UUID, GroupDetailDto> liveLoader;
+    private UiTaskScope liveTasks;
+    private final Label liveFeedback = new Label();
+    private final Consumer<SocketEvent<JsonNode>> liveListener = event -> Platform.runLater(() -> {
+        if (navigator != null && liveGroupId != null && event.type().startsWith("group.")
+                && event.payload().has("conversationId")
+                && event.payload().get("conversationId").asString().equals(liveGroupId.toString())) loadLiveGroup();
+    });
 
     @FXML
     private void initialize() {
@@ -93,6 +116,10 @@ public final class ConversationInfoController implements ViewController {
     @Override
     public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
         this.navigator = navigator;
+        if (UserApplication.isLiveMode() && input instanceof UserViewInputs.Conversation group) {
+            enterLive(UUID.fromString(group.conversationId()));
+            return;
+        }
         catalog.addChangeListener(catalogListener);
         if (input instanceof UserViewInputs.MessageSearch details) {
             search = details;
@@ -107,7 +134,117 @@ public final class ConversationInfoController implements ViewController {
         closeMemberMenu();
         closeConfirmDialog();
         catalog.removeChangeListener(catalogListener);
+        if (liveService != null) liveService.removeListener(liveListener);
+        if (liveLoader != null) liveLoader.close();
+        if (liveTasks != null) liveTasks.close();
         navigator = null;
+    }
+
+    private void enterLive(UUID group) {
+        liveGroupId = group;
+        liveService = UserApplication.getChatService();
+        liveTasks = new UiTaskScope();
+        liveLoader = new AsyncViewLoader<>(() -> liveService.session().sessionToken().orElse(null), data -> false,
+                this::onLiveGroup);
+        liveService.addListener(liveListener);
+        drawerLayout.setCenter(infoPane);
+        heading.setText("Thông tin nhóm");
+        back.setVisible(false);
+        liveFeedback.setId("liveGroupFeedback");
+        liveFeedback.setWrapText(true);
+        liveFeedback.setText("Đang tải thông tin nhóm...");
+        infoContent.getChildren().setAll(liveFeedback);
+        loadLiveGroup();
+    }
+
+    private void loadLiveGroup() {
+        if (navigator != null) liveLoader.load(liveGroupId, () -> liveService.groupDetail(liveGroupId));
+    }
+
+    private void onLiveGroup(ViewLoadState<GroupDetailDto> state) {
+        if (navigator == null) return;
+        if (state.failure() != null) {
+            liveFeedback.setText(state.failure().message());
+            Button retry = new Button("Thử lại");
+            retry.setOnAction(event -> loadLiveGroup());
+            infoContent.getChildren().setAll(liveFeedback, retry);
+            return;
+        }
+        if (state.data() != null && !state.refreshing()) renderLiveGroup(state.data());
+    }
+
+    private void renderLiveGroup(GroupDetailDto group) {
+        UUID actor = liveService.session().sessionInfo().orElseThrow().user().id();
+        boolean admin = group.members().stream().anyMatch(member -> member.userId().equals(actor)
+                && member.role() == GroupMemberRole.ADMIN);
+        Label name = new Label(group.name());
+        name.setId("liveGroupName");
+        name.setWrapText(true);
+        name.getStyleClass().add("chat-info-title");
+        Label count = sectionLabel("Thành viên (" + group.members().size() + ")");
+        count.setId("groupMembersHeading");
+        Label notice = new Label("Chat nhóm mã hóa chưa sẵn sàng.");
+        notice.setWrapText(true);
+        liveFeedback.setText("");
+        Button rename = new Button("Đổi tên nhóm");
+        rename.setId("renameConversationGroup");
+        rename.setDisable(!admin);
+        rename.setOnAction(event -> openLiveForm(GroupFormController.Mode.RENAME));
+        Button add = new Button("Thêm thành viên");
+        add.setId("addConversationMember");
+        add.setDisable(!admin);
+        add.setOnAction(event -> openLiveForm(GroupFormController.Mode.ADD));
+        var memberRows = new VBox(8);
+        for (var member : group.members()) {
+            Label identity = new Label(member.fullName() + " · @" + member.username() + " · "
+                    + (member.role() == GroupMemberRole.ADMIN ? "Admin" : "Thành viên"));
+            identity.setWrapText(true);
+            identity.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(identity, Priority.ALWAYS);
+            HBox row = new HBox(8, identity);
+            row.setId("group-member-" + member.userId());
+            row.setAlignment(Pos.CENTER_LEFT);
+            if (admin && !actor.equals(member.userId())) {
+                VBox actions = new VBox(4);
+                if (member.role() == GroupMemberRole.MEMBER) {
+                    Button grant = new Button("Cấp Admin");
+                    grant.setId("grantGroupAdmin-" + member.userId());
+                    grant.setOnAction(event -> showConfirmDialog("grantGroupAdminDialog", "Cấp quyền Admin",
+                            "grantGroupAdminTitle", "grantGroupAdminClose", "Cấp quyền quản lý nhóm cho " + member.fullName() + "?",
+                            "grantGroupAdminCancel", "Hủy", "grantGroupAdminSubmit", "Cấp Admin", "chat-primary",
+                            () -> mutateLive(liveService.grantGroupAdmin(group.id(), member.userId()))));
+                    actions.getChildren().add(grant);
+                }
+                Button remove = new Button("Xóa khỏi nhóm");
+                remove.setId("removeGroupMember-" + member.userId());
+                remove.setOnAction(event -> showConfirmDialog("removeGroupMemberDialog", "Xóa thành viên",
+                        "removeGroupMemberTitle", "removeGroupMemberClose", "Xóa " + member.fullName() + " khỏi nhóm?",
+                        "removeGroupMemberCancel", "Hủy", "removeGroupMemberSubmit", "Xóa", "chat-danger-solid",
+                        () -> mutateLive(liveService.removeGroupMember(group.id(), member.userId()))));
+                actions.getChildren().add(remove);
+                row.getChildren().add(actions);
+            }
+            memberRows.getChildren().add(row);
+        }
+        infoContent.getChildren().setAll(name, notice, liveFeedback, rename, add, count, memberRows);
+        infoContent.setDisable(false);
+    }
+
+    private void openLiveForm(GroupFormController.Mode mode) {
+        navigator.showModal(UserViews.CREATE_GROUP, new GroupFormController.Input(mode, liveGroupId.toString(), group -> {
+            if (navigator != null && group.id().equals(liveGroupId)) loadLiveGroup();
+        }), true);
+    }
+
+    private void mutateLive(CompletableFuture<?> request) {
+        infoContent.setDisable(true);
+        UUID group = liveGroupId;
+        liveTasks.track(request).whenComplete((value, error) -> Platform.runLater(() -> {
+            if (navigator == null || !group.equals(liveGroupId)) return;
+            infoContent.setDisable(false);
+            if (error != null) liveFeedback.setText(LoadFailure.fromThrowable(error).message());
+            loadLiveGroup();
+        }));
     }
 
     private void onCatalogChanged() {

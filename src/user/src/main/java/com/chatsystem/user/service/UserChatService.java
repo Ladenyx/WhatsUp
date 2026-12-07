@@ -5,6 +5,9 @@ import com.chatsystem.common.domain.SessionScope;
 import com.chatsystem.common.domain.MessageDeliveryState;
 import com.chatsystem.common.dto.auth.*;
 import com.chatsystem.common.dto.messaging.*;
+import com.chatsystem.common.dto.group.GroupDetailDto;
+import com.chatsystem.common.dto.group.GroupRequests;
+import com.chatsystem.common.domain.GroupMemberRole;
 import com.chatsystem.common.socket.*;
 import com.chatsystem.desktop.client.*;
 import java.net.URLEncoder;
@@ -97,6 +100,35 @@ public final class UserChatService implements AutoCloseable {
 
     private static String encode(String text) {
         return URLEncoder.encode(text, StandardCharsets.UTF_8);
+    }
+
+    public CompletableFuture<GroupDetailDto> createGroup(UUID id, String name, List<UUID> members) {
+        return rest.postAsync("/api/v1/groups", new GroupRequests.Create(id, name, members), GroupDetailDto.class);
+    }
+
+    public CompletableFuture<GroupDetailDto> groupDetail(UUID group) {
+        return rest.getAsync("/api/v1/groups/" + group, GroupDetailDto.class);
+    }
+
+    public CompletableFuture<List<GroupDetailDto.Candidate>> groupCandidates(UUID group) {
+        return rest.getAsync("/api/v1/groups/candidates" + (group == null ? "" : "?groupId=" + group), new TypeReference<>() {});
+    }
+
+    public CompletableFuture<GroupDetailDto> renameGroup(UUID group, String name) {
+        return rest.patchAsync("/api/v1/groups/" + group, new GroupRequests.Rename(name), GroupDetailDto.class);
+    }
+
+    public CompletableFuture<GroupDetailDto> addGroupMembers(UUID group, List<UUID> members) {
+        return rest.postAsync("/api/v1/groups/" + group + "/members", new GroupRequests.Members(members), GroupDetailDto.class);
+    }
+
+    public CompletableFuture<GroupDetailDto> grantGroupAdmin(UUID group, UUID user) {
+        return rest.patchAsync("/api/v1/groups/" + group + "/members/" + user + "/role",
+                new GroupRequests.Role(GroupMemberRole.ADMIN), GroupDetailDto.class);
+    }
+
+    public CompletableFuture<Void> removeGroupMember(UUID group, UUID user) {
+        return rest.deleteAsync("/api/v1/groups/" + group + "/members/" + user);
     }
 
     public CompletableFuture<MessageDto> send(SendMessageRequest request) {
