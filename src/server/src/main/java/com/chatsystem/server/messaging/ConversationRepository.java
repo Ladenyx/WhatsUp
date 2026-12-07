@@ -86,24 +86,33 @@ public class ConversationRepository {
         }
         args.add(limit+1);
         var rows = jdbc.query("""
-                SELECT c.id,c.created_at,peer.id peer_id,peer.full_name,
-                       last_msg.content_plain,last_msg.created_at last_at
+                SELECT c.id,c.type,c.group_name,c.created_at,peer.id peer_id,peer.full_name,
+                       last_msg.content_plain,last_msg.created_at last_at,member_count.total member_count
                 FROM conversations c
                 JOIN conversation_members own ON own.conversation_id=c.id AND own.user_id=? AND own.left_at IS NULL
-                JOIN conversation_members other ON other.conversation_id=c.id AND other.user_id<>? AND other.left_at IS NULL
-                JOIN users peer ON peer.id=other.user_id
+                LEFT JOIN LATERAL (
+                    SELECT u.id,u.full_name FROM conversation_members m JOIN users u ON u.id=m.user_id
+                    WHERE m.conversation_id=c.id AND m.user_id<>? AND m.left_at IS NULL AND c.type='DIRECT'
+                    ORDER BY u.id LIMIT 1
+                ) peer ON true
                 LEFT JOIN LATERAL (
                     SELECT m.created_at,m.content_plain FROM messages m
                     WHERE m.conversation_id=c.id AND NOT EXISTS (
                         SELECT 1 FROM message_deletions d WHERE d.message_id=m.id AND d.user_id=?)
                     ORDER BY m.created_at DESC,m.id DESC LIMIT 1
                 ) last_msg ON true
-                WHERE c.type='DIRECT' AND c.closed_at IS NULL
+                JOIN LATERAL (SELECT count(*) total FROM conversation_members m
+                              WHERE m.conversation_id=c.id AND m.left_at IS NULL) member_count ON true
+                WHERE c.closed_at IS NULL AND (c.type='GROUP' OR peer.id IS NOT NULL)
                 """ + boundary + " ORDER BY COALESCE(last_msg.created_at,c.created_at) DESC,c.id DESC LIMIT ?",
-                (rs,n) -> new ConversationSummaryDto(rs.getObject("id",UUID.class), ConversationType.DIRECT,
-                        rs.getString("full_name"), rs.getObject("peer_id",UUID.class), PresenceStatus.OFFLINE,
-                        false,0,2,rs.getString("content_plain"), instant(rs,"last_at"),instant(rs,"created_at"),null),
-                args.toArray());
+                (rs,n) -> {
+                    boolean group = "GROUP".equals(rs.getString("type"));
+                    return new ConversationSummaryDto(rs.getObject("id",UUID.class),
+                            group ? ConversationType.GROUP : ConversationType.DIRECT,
+                            rs.getString(group ? "group_name" : "full_name"),rs.getObject("peer_id",UUID.class),
+                            group ? null : PresenceStatus.OFFLINE,group,0,rs.getInt("member_count"),
+                            rs.getString("content_plain"),instant(rs,"last_at"),instant(rs,"created_at"),null);
+                }, args.toArray());
         boolean more = rows.size()>limit;
         var items = more ? rows.subList(0,limit) : rows;
         var last = items.isEmpty() ? null : items.getLast();

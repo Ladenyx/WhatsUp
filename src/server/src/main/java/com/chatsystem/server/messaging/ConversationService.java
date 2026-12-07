@@ -45,7 +45,7 @@ public class ConversationService {
         requireLimit(limit);
         var page=repository.list(user,limit,MessageCursor.decode(cursor));
         return new CursorPage<>(page.items().stream().map(row -> new ConversationSummaryDto(row.id(),row.type(),
-                row.title(),row.peerUserId(),presence.isOnline(row.peerUserId()) ? PresenceStatus.ONLINE : PresenceStatus.OFFLINE,
+                row.title(),row.peerUserId(),row.peerUserId() == null ? null : (presence.isOnline(row.peerUserId()) ? PresenceStatus.ONLINE : PresenceStatus.OFFLINE),
                 row.encrypted(),row.unreadCount(),row.memberCount(),row.lastMessagePreview(),row.lastMessageAt(),
                 row.createdAt(),row.closedAt())).toList(),page.nextCursor(),page.hasMore());
     }
