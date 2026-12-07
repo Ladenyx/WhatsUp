@@ -121,12 +121,18 @@ public final class SocketClient implements AutoCloseable {
     }
 
     public CompletableFuture<Void> sendCommand(SocketEventType commandType, Object payload) {
+        return sendCommand(commandType, UUID.randomUUID(), payload);
+    }
+
+    /** Allows a feature to correlate system.error/ACK with a specific request. */
+    public CompletableFuture<Void> sendCommand(SocketEventType commandType, UUID requestId, Object payload) {
         Objects.requireNonNull(commandType, "commandType");
         Objects.requireNonNull(payload, "payload");
+        Objects.requireNonNull(requestId, "requestId");
         if (closing.get() || activeSocket.get() == null) {
             return CompletableFuture.failedFuture(new IllegalStateException("Socket is not connected"));
         }
-        SocketCommand<Object> command = SocketCommand.of(commandType, UUID.randomUUID(), Instant.now(), payload);
+        SocketCommand<Object> command = SocketCommand.of(commandType, requestId, Instant.now(), payload);
         String json;
         try {
             json = jsonMapper.writeValueAsString(command);

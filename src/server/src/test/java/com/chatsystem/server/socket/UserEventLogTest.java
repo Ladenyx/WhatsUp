@@ -17,6 +17,17 @@ class UserEventLogTest {
     private static final Clock FIXED_CLOCK = Clock.fixed(Instant.parse("2026-11-28T05:00:00Z"), ZoneOffset.UTC);
 
     @Test
+    void acceptsNullableDtoFieldsAndKeepsSnapshotImmutable() {
+        UserEventLog log = new UserEventLog(new ChatServerProperties(null, null, null), FIXED_CLOCK);
+        var payload = new java.util.HashMap<String, Object>();
+        payload.put("contentPlain", "hello");
+        payload.put("contentCipher", null);
+        var event = log.append(UUID.randomUUID(), SocketEventType.MESSAGE_CREATED, null, payload);
+        payload.put("contentPlain", "changed");
+        assertThat(event.payload()).containsEntry("contentPlain", "hello").containsEntry("contentCipher", null);
+    }
+
+    @Test
     void assignsMonotonicSequenceAndFiltersUnauthorizedEvents() {
         ChatServerProperties props = new ChatServerProperties(
                 new ChatServerProperties.SocketProperties("127.0.0.1", 0, 10, 25, 60, 10, 10),
