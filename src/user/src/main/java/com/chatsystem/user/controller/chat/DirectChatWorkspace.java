@@ -9,11 +9,14 @@ import com.chatsystem.desktop.async.*;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.desktop.skeleton.*;
 import com.chatsystem.user.UserApplication;
+import com.chatsystem.user.control.ConversationAvatar;
+import com.chatsystem.user.control.ConversationCell;
+import com.chatsystem.user.control.ChatMessageRow;
+import com.chatsystem.user.control.SearchResultCard;
+import org.kordamp.ikonli.javafx.FontIcon;
 import com.chatsystem.user.UserViews;
 import com.chatsystem.user.service.UserChatService;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.function.Consumer;
 import javafx.application.Platform;
@@ -28,33 +31,46 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Live direct-chat view. Mock controllers are used only by the Version 1 preview. */
 public final class DirectChatWorkspace {
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("dd/MM HH:mm")
-            .withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
+    private final BorderPane workspace;
+    private final VBox emptyWorkspace;
+    private final VBox historyArea;
+    private final Label status;
+    private final ConversationAvatar avatar;
+    private final Button infoButton;
+    private final ToggleButton groupFilter;
+    private Dialog<ButtonType> peerDialog;
+    private boolean selectionMode;
+    private final HBox normalHeader;
+    private final HBox selectionHeader;
+    private final HBox composer;
+    private final HBox selectionActionBar;
+    private final Label selectionCount;
+    private TitledPane messageSearch;
     private final UserChatService service;
     private final ViewNavigator navigator;
-    private final VBox sidebar = new VBox(10);
-    private final BorderPane chat = new BorderPane();
-    private final ListView<ConversationSummaryDto> conversations = new ListView<>();
+    private final VBox sidebar;
+    private final BorderPane chat;
+    private final ListView<ConversationSummaryDto> conversations;
     private final Map<UUID, ConversationSummaryDto> summaries = new HashMap<>();
     private final Map<UUID, MessageDto> messages = new HashMap<>();
     private final Map<UUID, SendMessageRequest> retryRequests = new HashMap<>();
     private final Set<UUID> selectedMessageIds = new HashSet<>();
-    private final VBox rows = new VBox(12);
-    private final ScrollPane scroll = new ScrollPane(rows);
-    private final TextArea draft = new TextArea();
-    private final TextField conversationFilter = new TextField();
-    private final Label title = new Label("Chọn một đoạn chat");
+    private final VBox rows;
+    private final ScrollPane scroll;
+    private final TextArea draft;
+    private final TextField conversationFilter;
+    private final Label title;
     private final Label feedback = new Label();
-    private final Button send = new Button("Gửi");
+    private final Button send;
     private final Button older = new Button("Tải tin cũ");
     private final Button newer = new Button("Tải tin mới hơn");
     private final Button latest = new Button("Tin mới nhất");
-    private final Button deleteSelected = new Button("Xóa phía mình");
+    private final Button deleteSelected;
     private final Button clearHistory = new Button("Xóa lịch sử phía mình");
     private final Button moreConversations = new Button("Thêm hội thoại");
     private final OlderMessagesHeader olderStatus = new OlderMessagesHeader();
-    private final StateContentPane listPane = new StateContentPane(conversations, new ConversationListSkeleton());
-    private final StateContentPane historyPane = new StateContentPane(scroll, new MessageHistorySkeleton());
+    private final StateContentPane listPane;
+    private final StateContentPane historyPane;
     private final TextField searchText = new TextField();
     private final ComboBox<String> searchScope = new ComboBox<>();
     private final ListView<MessageSearchHitDto> searchResults = new ListView<>();
@@ -81,11 +97,45 @@ public final class DirectChatWorkspace {
     private boolean mutating;
     private boolean viewingAnchor;
     private boolean refreshingList;
+    private boolean updatingConversations;
     private HistoryLoad historyLoad = HistoryLoad.LATEST;
     private double oldHeight;
     private double oldScroll;
 
-    public DirectChatWorkspace(UserChatService service, ViewNavigator navigator) {
+    @SuppressWarnings("unchecked") // FXML stores the ListView without its generic item type.
+    public DirectChatWorkspace(UserChatService service, ViewNavigator navigator, BorderPane workspace) {
+        this.workspace = workspace;
+        sidebar = node(workspace, "conversationSidebar", VBox.class);
+        chat = node(workspace, "selectedWorkspace", BorderPane.class);
+        emptyWorkspace = node(workspace, "emptyWorkspace", VBox.class);
+        conversations = node(workspace, "conversationItems", ListView.class);
+        conversationFilter = node(workspace, "conversationFilter", TextField.class);
+        groupFilter = node(workspace, "groupFilter", ToggleButton.class);
+        scroll = node(chat, "historyScroll", ScrollPane.class);
+        rows = (VBox) scroll.getContent();
+        draft = node(chat, "draftField", TextArea.class);
+        title = node(chat, "conversationTitle", Label.class);
+        status = node(chat, "conversationStatus", Label.class);
+        avatar = node(chat, "conversationAvatar", ConversationAvatar.class);
+        send = node(chat, "sendMessage", Button.class);
+        infoButton = node(chat, "conversationInfo", Button.class);
+        historyArea = (VBox) chat.getCenter();
+        var historyStack = (StackPane) scroll.getParent();
+        historyStack.getChildren().clear();
+        historyPane = new StateContentPane(scroll, new MessageHistorySkeleton());
+        historyStack.getChildren().setAll(historyPane);
+        int listIndex = sidebar.getChildren().indexOf(conversations);
+        sidebar.getChildren().remove(conversations);
+        listPane = new StateContentPane(conversations, new ConversationListSkeleton());
+        VBox.setVgrow(listPane, Priority.ALWAYS);
+        sidebar.getChildren().add(listIndex, listPane);
+        deleteSelected = node(chat, "deleteSelectedButton", Button.class);
+        normalHeader = node(chat, "normalHeader", HBox.class);
+        selectionHeader = node(chat, "selectionHeader", HBox.class);
+        composer = node(chat, "composer", HBox.class);
+        selectionActionBar = node(chat, "selectionActionBar", HBox.class);
+        selectionCount = node(chat, "selectionCountLabel", Label.class);
+
         this.service = Objects.requireNonNull(service);
         this.navigator = navigator;
         listLoader = new AsyncViewLoader<>(() -> service.session().sessionToken().orElse(null), page -> false,
@@ -98,11 +148,59 @@ public final class DirectChatWorkspace {
         buildChat();
     }
 
-    public Node sidebar() { return sidebar; }
-    public Node chat() { return chat; }
+    private static <T extends Node> T node(javafx.scene.Parent root, String id, Class<T> type) {
+        return type.cast(Objects.requireNonNull(root.lookup("#" + id), "Missing FXML node: " + id));
+    }
+
+    private static Button iconButton(String id, String icon, String tooltip) {
+        var button = new Button(null, new FontIcon(icon));
+        button.setId(id);
+        button.getStyleClass().add("chat-icon-btn");
+        button.setAccessibleText(tooltip);
+        button.setTooltip(new Tooltip(tooltip));
+        return button;
+    }
+
+    private void showPeerDialog() {
+        peerDialog = new Dialog<>();
+        peerDialog.setTitle("Cuộc trò chuyện mới");
+        peerDialog.initOwner(workspace.getScene().getWindow());
+        var field = new TextField(); field.setId("directPeerUsername");
+        field.setPromptText("Tên đăng nhập");
+        var body = new VBox(12, new Label("Bắt đầu trò chuyện"), field);
+        body.setPadding(new Insets(24));
+        var pane = peerDialog.getDialogPane();
+        navigator.themes().apply(pane);
+        pane.getStylesheets().addAll(UserApplication.class.getResource("/com/chatsystem/user/css/chat-tokens.css").toExternalForm(),
+                UserApplication.class.getResource("/com/chatsystem/user/css/chat.css").toExternalForm());
+        pane.getStyleClass().add("chat-group-dialog");
+        pane.setContent(body);
+        var open = new ButtonType("Mở chat", ButtonBar.ButtonData.OK_DONE);
+        pane.getButtonTypes().setAll(ButtonType.CANCEL, open);
+        var submit = (Button) pane.lookupButton(open); submit.setId("openDirectChat");
+        submit.getStyleClass().add("chat-primary");
+        submit.disableProperty().bind(field.textProperty().isEmpty());
+        submit.addEventFilter(javafx.event.ActionEvent.ACTION, event -> { event.consume(); openPeer(null, field.getText().strip()); });
+        field.setOnAction(event -> submit.fire());
+        peerDialog.show(); field.requestFocus();
+    }
+
+    private void showConversation() {
+        emptyWorkspace.setVisible(selected == null);
+        chat.setVisible(selected != null);
+        if (selected == null) return;
+        var summary = summaries.get(selected);
+        if (summary == null) return;
+        boolean encrypted = summary.encrypted();
+        boolean online = summary.peerPresence() == com.chatsystem.common.domain.PresenceStatus.ONLINE;
+        avatar.show(summary.title(), encrypted, online);
+        status.setText(encrypted ? summary.memberCount() + " thành viên · Mã hóa đầu cuối" : online ? "Đang hoạt động" : "Ngoại tuyến");
+        status.setGraphic(new FontIcon(encrypted ? "fth-lock" : "fth-circle"));
+    }
+
 
     public void enter() {
-        active = true;
+        active = true; showConversation();
         service.addListener(listener);
         refreshConversations(null);
         tasks.track(service.connect()).whenComplete((value, error) -> Platform.runLater(() -> {
@@ -113,59 +211,58 @@ public final class DirectChatWorkspace {
     public void leave() {
         active = false;
         service.removeListener(listener);
-        tasks.close();
-        listLoader.close();
-        historyLoader.close();
-        searchLoader.close();
-        listPane.close();
-        historyPane.close();
-        searchPane.close();
+        if (peerDialog != null) peerDialog.close();
+        if (infoButton.getContextMenu() != null) infoButton.getContextMenu().hide();
+        tasks.cancelAll();
+        listLoader.reset();
+        historyLoader.reset();
+        searchLoader.reset();
+        listPane.apply(ViewLoadState.empty());
+        historyPane.apply(ViewLoadState.empty());
+        searchPane.apply(ViewLoadState.empty());
         messages.clear();
         retryRequests.clear();
         summaries.clear();
         selectedMessageIds.clear();
         searchHits.clear();
-        draft.clear();
+        draft.clear(); selected = null; showConversation();
     }
 
     private void buildSidebar() {
-        sidebar.setId("conversationSidebar");
-        sidebar.getStyleClass().add("chat-sidebar");
-        sidebar.setPadding(new Insets(12));
-        sidebar.setPrefWidth(350);
-        TextField peer = new TextField();
-        peer.setId("directPeerUsername");
-        peer.setPromptText("Username người nhận");
-        Button open = new Button("Mở chat");
-        open.setId("openDirectChat");
-        open.setOnAction(event -> openPeer(null, peer.getText().strip()));
-        peer.setOnAction(event -> openPeer(null, peer.getText().strip()));
-        conversationFilter.setPromptText("Lọc tên hội thoại");
-        conversationFilter.textProperty().addListener((obs, old, value) -> renderConversations());
-        conversations.setId("conversationItems");
-        conversations.setCellFactory(list -> new ListCell<>() {
-            @Override protected void updateItem(ConversationSummaryDto row, boolean empty) {
-                super.updateItem(row, empty);
-                setText(empty || row == null ? null : row.title() + " · "
-                        + (row.peerPresence() == PresenceStatus.ONLINE ? "Online" : "Offline")
-                        + "\n" + Objects.toString(row.lastMessagePreview(), "Chưa có tin nhắn"));
-            }
-        });
+        conversations.setCellFactory(list -> ConversationCell.live());
         conversations.getSelectionModel().selectedItemProperty().addListener((obs, old, row) -> {
-            if (row != null && !row.id().equals(selected)) select(row.id());
+            if (!updatingConversations && row != null && !row.id().equals(selected)) select(row.id());
         });
-        Button refresh = new Button("Làm mới");
-        refresh.setOnAction(event -> {
-            refreshConversations(null);
-            if (selected != null) loadLatest();
-        });
+        conversationFilter.setPromptText("Tìm tên hội thoại");
+        conversationFilter.textProperty().addListener((obs, old, value) -> renderConversations());
+        var unread = node(workspace, "unreadFilter", ToggleButton.class);
+        unread.setDisable(true); unread.setTooltip(new Tooltip("Trạng thái chưa đọc chưa được hỗ trợ"));
+        var all = node(workspace, "allFilter", ToggleButton.class); all.setSelected(true);
+        all.setOnAction(event -> renderConversations());
+        groupFilter.setOnAction(event -> renderConversations());
+        groupFilter.setVisible(false);
+        groupFilter.managedProperty().bind(groupFilter.visibleProperty());
+        var header = (HBox) node(workspace, "createGroup", Button.class).getParent();
+        var create = node(workspace, "createGroup", Button.class);
+        create.setVisible(false);
+        var direct = iconButton("newDirectChat", "fth-edit", "Cuộc trò chuyện mới");
+        direct.setOnAction(event -> showPeerDialog()); header.getChildren().add(direct);
+        var refresh = iconButton("refreshConversations", "fth-refresh-cw", "Làm mới hội thoại");
+        refresh.setOnAction(event -> { refreshConversations(null); if (selected != null) loadLatest(); });
+        moreConversations.setId("moreConversations"); moreConversations.getStyleClass().add("chat-outline");
         moreConversations.setOnAction(event -> refreshConversations(nextConversationCursor));
+        moreConversations.managedProperty().bind(moreConversations.visibleProperty());
+        moreConversations.visibleProperty().bind(moreConversations.disabledProperty().not());
         moreConversations.setDisable(true);
-        listPane.setEmptyState("Chưa có hội thoại", "Nhập username để bắt đầu chat.");
-        listPane.setOnRetry(() -> refreshConversations(null));
-        VBox.setVgrow(listPane, Priority.ALWAYS);
-        sidebar.getChildren().addAll(new Label("Đoạn chat"), new HBox(8, peer, open), conversationFilter,
-                listPane, new HBox(8, refresh, moreConversations), buildSearch());
+        var footer = new HBox(8, refresh, moreConversations); footer.setAlignment(Pos.CENTER_LEFT); footer.setPadding(new Insets(8,16,8,16));
+        sidebar.getChildren().add(footer);
+        var global = node(workspace, "globalSearch", ScrollPane.class); global.setVisible(false);
+        for (var button : emptyWorkspace.lookupAll(".button")) if (button instanceof Button b) {
+            b.setText("Bắt đầu trò chuyện"); b.setOnAction(event -> showPeerDialog());
+        }
+        if (!false) for (var note : emptyWorkspace.lookupAll(".chat-empty-note")) { note.setVisible(false); note.setManaged(false); }
+        messageSearch = new TitledPane("Tìm tin nhắn", buildSearch()); messageSearch.setId("messageSearchPanel");
+        messageSearch.setExpanded(false); sidebar.getChildren().add(messageSearch);
     }
 
     private Node buildSearch() {
@@ -181,14 +278,15 @@ public final class DirectChatWorkspace {
         find.setOnAction(event -> startSearch());
         searchText.setOnAction(event -> startSearch());
         searchResults.setId("messageSearchResults");
+        searchResults.getStyleClass().add("chat-list");
         searchResults.setCellFactory(list -> new ListCell<>() {
             @Override protected void updateItem(MessageSearchHitDto hit, boolean empty) {
-                super.updateItem(hit, empty);
-                if (empty || hit == null) { setText(null); return; }
-                var conversation = summaries.get(hit.conversationId());
-                setText((conversation == null ? "Hội thoại " + hit.conversationId() : conversation.title())
-                        + " · " + TIME.format(hit.createdAt()) + "\n" + hit.snippet());
-                setWrapText(true);
+                super.updateItem(hit, empty); setText(null);
+                if (empty || hit == null) { setGraphic(null); return; }
+                var summary = summaries.get(hit.conversationId());
+                var card = new SearchResultCard(summary == null ? "Hội thoại" : summary.title(), hit.snippet(), hit.createdAt(), null,
+                        () -> { searchResults.getSelectionModel().select(hit); openSearchSelection(); });
+                card.prefWidthProperty().bind(widthProperty().subtract(16)); setGraphic(card);
             }
         });
         searchResults.setOnMouseClicked(event -> openSearchSelection());
@@ -206,50 +304,52 @@ public final class DirectChatWorkspace {
     }
 
     private void buildChat() {
-        title.setId("conversationTitle");
-        title.getStyleClass().add("chat-header-title");
-        feedback.setId("chatFeedback");
-        feedback.setWrapText(true);
-        older.setId("loadOlderMessages");
-        newer.setId("loadNewerMessages");
-        latest.setId("loadLatestMessages");
-        deleteSelected.setId("deleteSelectedMessages");
-        clearHistory.setId("clearHistoryForSelf");
+        feedback.setId("chatFeedback"); feedback.setWrapText(true); feedback.getStyleClass().add("chat-caption");
+        feedback.managedProperty().bind(feedback.visibleProperty());
+        feedback.visibleProperty().bind(feedback.textProperty().isNotEmpty());
+        older.setId("loadOlderMessages"); older.getStyleClass().add("chat-outline"); older.setDisable(true);
         older.setOnAction(event -> loadPage(HistoryLoad.OLDER));
-        newer.setOnAction(event -> loadPage(HistoryLoad.NEWER));
-        latest.setOnAction(event -> loadLatest());
-        deleteSelected.setOnAction(event -> confirmDelete(List.copyOf(selectedMessageIds)));
-        clearHistory.setOnAction(event -> confirmClear());
-        updateActions();
-        FlowPane actions = new FlowPane(8, 8, older, newer, latest, deleteSelected, clearHistory);
-        VBox top = new VBox(8, title, feedback, actions, olderStatus);
-        top.setPadding(new Insets(16));
-        chat.setTop(top);
-        scroll.setId("historyScroll");
-        scroll.setFitToWidth(true);
-        rows.setId("messageRows");
-        rows.setPadding(new Insets(16));
-        historyPane.setEmptyState("Chưa có tin nhắn", "Bắt đầu cuộc trò chuyện bằng tin nhắn đầu tiên.");
+        var paging = new FlowPane(8, 8, older , newer, latest);
+        var notice = node(chat, "historyNotice", VBox.class);
+        notice.getChildren().setAll(feedback, paging, olderStatus);
+        historyPane.setEmptyState("Chưa có tin nhắn", "Gửi lời chào để bắt đầu cuộc trò chuyện.");
         historyPane.setOnRetry(() -> loadLatest());
-        chat.setCenter(historyPane);
         historyPane.apply(ViewLoadState.empty());
-        draft.setId("draftField");
-        draft.setPromptText("Nhập tin nhắn");
-        draft.setWrapText(true);
-        draft.setPrefRowCount(2);
-        send.setId("sendMessage");
-        send.setDisable(true);
-        send.getStyleClass().add("chat-primary-btn");
-        draft.textProperty().addListener((obs, old, value) -> send.setDisable(selected == null || value.isBlank()));
+        draft.setDisable(true);
+        draft.textProperty().addListener((obs, old, value) -> updateActions());
         draft.setOnKeyPressed(event -> {
             if (event.getCode() == KeyCode.ENTER && !event.isShiftDown()) { event.consume(); sendDraft(); }
         });
         send.setOnAction(event -> sendDraft());
-        HBox composer = new HBox(8, draft, send);
-        composer.setPadding(new Insets(16));
-        HBox.setHgrow(draft, Priority.ALWAYS);
-        chat.setBottom(composer);
-        draft.setDisable(true);
+        var ai = node(chat, "aiAssistantButton", Button.class); ai.setVisible(false); ai.setManaged(false);
+        var choose = new Button("Chọn nhiều tin"); choose.setId("selectMessages"); choose.getStyleClass().add("chat-drawer-action");
+        choose.setOnAction(event -> { selectionMode = true; updateActions(); renderMessages(false); });
+        var find = new Button("Tìm trong đoạn chat"); find.getStyleClass().add("chat-drawer-action");
+        find.setOnAction(event -> { messageSearch.setExpanded(true); searchText.requestFocus(); });
+        var options = new ContextMenu(new CustomMenuItem(find, true), new CustomMenuItem(choose, true), new CustomMenuItem(clearHistory, true));
+        infoButton.setContextMenu(options);
+        infoButton.setOnAction(event -> {
+
+            options.show(infoButton, javafx.geometry.Side.BOTTOM, 0, 6);
+        });
+
+        newer.setId("loadNewerMessages"); latest.setId("loadLatestMessages");
+        newer.getStyleClass().add("chat-outline"); latest.getStyleClass().add("chat-outline");
+        newer.setOnAction(event -> loadPage(HistoryLoad.NEWER)); latest.setOnAction(event -> loadLatest());
+        older.managedProperty().bind(older.visibleProperty()); older.visibleProperty().bind(older.disabledProperty().not());
+        newer.managedProperty().bind(newer.visibleProperty()); newer.visibleProperty().bind(newer.disabledProperty().not());
+        latest.managedProperty().bind(latest.visibleProperty()); latest.visibleProperty().bind(latest.disabledProperty().not().and(newer.visibleProperty()));
+        deleteSelected.setId("deleteSelectedMessages");
+        deleteSelected.setOnAction(event -> confirmDelete(List.copyOf(selectedMessageIds)));
+        clearHistory.setId("clearHistoryForSelf"); clearHistory.getStyleClass().add("chat-drawer-action");
+        clearHistory.setOnAction(event -> confirmClear());
+        node(chat, "exitSelectionMode", Button.class).setOnAction(event -> exitSelection());
+        node(chat, "selectionCancelButton", Button.class).setOnAction(event -> exitSelection());
+        workspace.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, event -> {
+            if (selectionMode && event.getCode() == KeyCode.ESCAPE) { exitSelection(); event.consume(); }
+        });
+        updateActions();
+        showConversation();
     }
 
     public void openPeer(UUID peerId, String username) {
@@ -257,6 +357,7 @@ public final class DirectChatWorkspace {
         tasks.track(service.openDirect(peerId, username)).whenComplete((id, error) -> Platform.runLater(() -> {
             if (!active) return;
             if (error != null) { showFailure(error); return; }
+            if (peerDialog != null) peerDialog.close();
             selectAfterRefresh = id;
             refreshConversations(null);
         }));
@@ -288,13 +389,16 @@ public final class DirectChatWorkspace {
 
     private void renderConversations() {
         String filter = conversationFilter.getText().toLowerCase(Locale.ROOT);
-        var items = summaries.values().stream().filter(row -> row.title().toLowerCase(Locale.ROOT).contains(filter))
+        var items = summaries.values().stream().filter(row -> !groupFilter.isSelected() || row.encrypted()).filter(row -> row.title().toLowerCase(Locale.ROOT).contains(filter))
                 .sorted(Comparator.comparing((ConversationSummaryDto row) ->
                         row.lastMessageAt() == null ? row.createdAt() : row.lastMessageAt()).reversed()
                         .thenComparing(ConversationSummaryDto::id)).toList();
-        conversations.getItems().setAll(items);
-        items.stream().filter(row -> row.id().equals(selected)).findFirst()
-                .ifPresent(row -> conversations.getSelectionModel().select(row));
+        updatingConversations = true;
+        try {
+            conversations.getItems().setAll(items);
+            items.stream().filter(row -> row.id().equals(selected)).findFirst()
+                    .ifPresent(row -> conversations.getSelectionModel().select(row));
+        } finally { updatingConversations = false; }
     }
 
     private void select(UUID conversation) {
@@ -302,12 +406,14 @@ public final class DirectChatWorkspace {
         var summary = summaries.get(conversation);
         title.setText(summary == null ? "Hội thoại " + conversation : summary.title());
         messages.clear();
-        selectedMessageIds.clear();
+        selectedMessageIds.clear(); selectionMode = false;
+        rows.getChildren().clear();
         draft.clear();
         feedback.setText("");
         draft.setDisable(false);
         if (searchScope.getSelectionModel().getSelectedIndex() == 0) resetSearch();
         loadLatest();
+        showConversation();
     }
 
     private void loadLatest() {
@@ -482,6 +588,10 @@ public final class DirectChatWorkspace {
 
     private boolean confirm(String header, String text) {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION, text, ButtonType.CANCEL, ButtonType.OK);
+        navigator.themes().apply(alert.getDialogPane());
+        alert.getDialogPane().getStyleClass().add("chat-message-dialog");
+        alert.getDialogPane().getStylesheets().addAll(UserApplication.class.getResource("/com/chatsystem/user/css/chat-tokens.css").toExternalForm(),
+                UserApplication.class.getResource("/com/chatsystem/user/css/chat.css").toExternalForm());
         alert.setTitle("Xóa phía mình");
         alert.setHeaderText(header);
         if (chat.getScene() != null) alert.initOwner(chat.getScene().getWindow());
@@ -564,52 +674,39 @@ public final class DirectChatWorkspace {
     }
 
     private Node messageRow(MessageDto message, UUID user) {
-        Label text = new Label(Objects.toString(message.contentPlain(), "Tin đã thu hồi"));
-        text.setWrapText(true);
-        text.setMaxWidth(520);
-        text.getStyleClass().addAll("chat-bubble", user.equals(message.senderUserId())
-                ? "chat-bubble-outgoing" : "chat-bubble-incoming");
-        String state = switch (message.state()) {
-            case PENDING -> "Đang gửi";
-            case FAILED -> "Gửi lỗi";
-            default -> "Đã lưu";
-        };
-        Label meta = new Label(TIME.format(message.createdAt()) + " · " + state);
-        meta.getStyleClass().add("chat-caption");
-        VBox bubble = new VBox(4, text, meta);
-        bubble.setId("message-" + message.id());
-        bubble.setPadding(new Insets(10));
-        if (message.id().equals(highlightedMessage)) bubble.getStyleClass().add("chat-search-highlight");
-        HBox row = new HBox(8);
-        row.setAlignment(user.equals(message.senderUserId()) ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
-        if (message.state().isAcceptedByServer()) {
-            CheckBox check = new CheckBox();
-            check.setId("select-message-" + message.id());
-            check.setAccessibleText("Chọn tin để xóa phía mình");
-            check.setSelected(selectedMessageIds.contains(message.id()));
-            check.selectedProperty().addListener((obs, old, value) -> {
-                if (value && selectedMessageIds.size() >= 50) {
-                    check.setSelected(false); showError("Chỉ chọn tối đa 50 tin mỗi lần."); return;
-                }
-                if (value) selectedMessageIds.add(message.id()); else selectedMessageIds.remove(message.id());
-                updateActions();
-            });
-            row.getChildren().add(check);
-            MenuItem remove = new MenuItem("Xóa phía mình");
-            remove.setOnAction(event -> confirmDelete(List.of(message.id())));
-            text.setContextMenu(new ContextMenu(remove));
-        }
+        String sender = user.equals(message.senderUserId()) ? "Bạn" : title.getText();
+        var display = new ChatMessageRow.Message(message.id().toString(), Objects.toString(message.contentPlain(), "Tin đã thu hồi"), message.createdAt(), message.state());
+        var row = new ChatMessageRow(display, sender, user.equals(message.senderUserId()), button -> messageMenu(button, message), selectionMode && message.state().isAcceptedByServer(), selectedMessageIds.contains(message.id()), selected -> { if (selected) { if (selectedMessageIds.size() >= 50) { showError("Chỉ chọn tối đa 50 tin."); renderMessages(false); return; } selectedMessageIds.add(message.id()); } else selectedMessageIds.remove(message.id()); updateActions(); });
+        row.setId("message-" + message.id());
+        if (message.id().equals(highlightedMessage)) row.getStyleClass().add("chat-search-highlight");
+        var check = row.lookup(".chat-message-checkbox"); if (check != null) check.setId("select-message-" + message.id());
         var retry = retryRequests.get(message.id());
         if (message.state() == MessageDeliveryState.FAILED && retry != null) {
-            Button button = new Button("Gửi lại");
-            button.setOnAction(event -> sendRequest(retry));
-            bubble.getChildren().add(button);
+            var button = new Button("Gửi lại"); button.getStyleClass().add("chat-outline");
+            button.setOnAction(event -> sendRequest(retry)); row.getChildren().add(button);
         }
-        row.getChildren().add(bubble);
         return row;
     }
 
+    private void exitSelection() {
+        selectionMode = false; selectedMessageIds.clear(); updateActions(); renderMessages(false);
+    }
+
+    private void messageMenu(Button anchor, MessageDto message) {
+        var choose = new MenuItem("Chọn nhiều tin");
+        choose.setOnAction(event -> { selectionMode = true; selectedMessageIds.add(message.id()); updateActions(); renderMessages(false); });
+        var remove = new MenuItem("Xóa phía mình"); remove.setOnAction(event -> confirmDelete(List.of(message.id())));
+        var menu = new ContextMenu(choose, remove); anchor.setContextMenu(menu);
+        if (!message.state().isAcceptedByServer()) { choose.setDisable(true); remove.setDisable(true); }
+        menu.show(anchor, javafx.geometry.Side.BOTTOM, 0, 4);
+    }
+
     private void updateActions() {
+        send.setDisable(selected == null || draft.isDisabled() || draft.getText().isBlank());
+        normalHeader.setVisible(!selectionMode); selectionHeader.setVisible(selectionMode);
+        composer.setVisible(!selectionMode); selectionActionBar.setVisible(selectionMode);
+        selectionCount.setText("Đã chọn " + selectedMessageIds.size() + " tin nhắn");
+
         older.setDisable(selected == null || historyBusy || nextHistoryCursor == null);
         newer.setDisable(selected == null || historyBusy || newerHistoryCursor == null);
         latest.setDisable(selected == null || historyBusy);

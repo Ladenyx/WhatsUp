@@ -75,6 +75,7 @@ public final class ConversationsController implements ViewController {
             node.managedProperty().bind(node.visibleProperty());
         }
 
+        if (UserApplication.isLiveMode()) return;
         conversationItems.getSelectionModel().selectedItemProperty().addListener((observable, previous, current) -> {
             if (!updatingSelection && current != null) {
                 selected = current;
@@ -96,9 +97,7 @@ public final class ConversationsController implements ViewController {
     public void onEnter(ViewNavigator navigator, View view) {
         this.navigator = navigator;
         if (UserApplication.isLiveMode()) {
-            if (liveWorkspace == null) liveWorkspace = new DirectChatWorkspace(UserApplication.getChatService(), navigator);
-            workspace.setLeft(liveWorkspace.sidebar());
-            workspace.setCenter(liveWorkspace.chat());
+            if (liveWorkspace == null) liveWorkspace = new DirectChatWorkspace(UserApplication.getChatService(), navigator, workspace);
             liveWorkspace.enter();
             return;
         }
@@ -106,7 +105,7 @@ public final class ConversationsController implements ViewController {
         if (visibleConversations == null) {
             allConversations = FXCollections.observableArrayList(catalog.conversations());
             visibleConversations = new FilteredList<>(allConversations);
-            conversationItems.setCellFactory(list -> new ConversationCell(catalog));
+            conversationItems.setCellFactory(list -> new ConversationCell<>(catalog));
             conversationItems.setItems(visibleConversations);
             allFilter.setSelected(true);
         } else {
@@ -127,7 +126,7 @@ public final class ConversationsController implements ViewController {
 
     @Override
     public void onLeave() {
-        if (liveWorkspace != null) { liveWorkspace.leave(); liveWorkspace=null; navigator=null; return; }
+        if (liveWorkspace != null) { liveWorkspace.leave(); navigator=null; return; }
         catalog.removeChangeListener(catalogListener);
         selectedWorkspaceController.onLeave();
         navigator = null;
