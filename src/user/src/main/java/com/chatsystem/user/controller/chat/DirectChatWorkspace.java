@@ -20,6 +20,7 @@ import com.chatsystem.user.control.SearchResultCard;
 import org.kordamp.ikonli.javafx.FontIcon;
 import com.chatsystem.user.UserViews;
 import com.chatsystem.user.service.UserChatService;
+import com.chatsystem.user.service.UserMessageSearch;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Consumer;
@@ -88,7 +89,10 @@ public final class DirectChatWorkspace {
     private final Map<UUID, MessageSearchHitDto> searchHits = new LinkedHashMap<>();
     private final AsyncViewLoader<String, CursorPage<ConversationSummaryDto>> listLoader;
     private final AsyncViewLoader<String, MessageWindowResponse> historyLoader;
-    private final AsyncViewLoader<String, CursorPage<MessageSearchHitDto>> searchLoader;
+    private final AsyncViewLoader<String, UserMessageSearch.Result> searchLoader;
+    private UserMessageSearch searchOperation;
+    private long searchGeneration;
+    private final Label searchStatus = new Label();
     private final UiTaskScope tasks = new UiTaskScope();
     private final Consumer<SocketEvent<JsonNode>> listener = event -> Platform.runLater(() -> onEvent(event));
     private final JsonMapper mapper = JsonMapper.builder().build();
@@ -137,6 +141,7 @@ public final class DirectChatWorkspace {
         sidebar.getChildren().remove(conversations);
         listPane = new StateContentPane(conversations, new ConversationListSkeleton());
         VBox.setVgrow(listPane, Priority.ALWAYS);
+        listPane.setMinHeight(0);
         sidebar.getChildren().add(listIndex, listPane);
         groupStatus = status;
         groupInfo = infoButton;
@@ -230,6 +235,7 @@ public final class DirectChatWorkspace {
         listLoader.reset();
         historyLoader.reset();
         searchLoader.reset();
+        if (searchOperation != null) searchOperation.close(); searchOperation = null;
         groupLoader.reset();
         listPane.apply(ViewLoadState.empty());
         historyPane.apply(ViewLoadState.empty());
@@ -279,14 +285,19 @@ public final class DirectChatWorkspace {
         }
         if (!true) for (var note : emptyWorkspace.lookupAll(".chat-empty-note")) { note.setVisible(false); note.setManaged(false); }
         messageSearch = new TitledPane("Tìm tin nhắn", buildSearch()); messageSearch.setId("messageSearchPanel");
-        messageSearch.setExpanded(false); sidebar.getChildren().add(messageSearch);
+        messageSearch.setExpanded(false);
+        messageSearch.prefHeightProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
+                () -> messageSearch.isExpanded() ? Math.clamp(sidebar.getHeight() * 0.55, 320, 400) : Region.USE_COMPUTED_SIZE,
+                messageSearch.expandedProperty(), sidebar.heightProperty()));
+        messageSearch.setMinHeight(Region.USE_PREF_SIZE);
+        sidebar.getChildren().add(messageSearch);
     }
 
     private Node buildSearch() {
         searchText.setId("messageSearchQuery");
         searchText.setPromptText("Tìm nội dung tin nhắn (Enter)");
         searchScope.setId("messageSearchScope");
-        searchScope.getItems().addAll("Hội thoại này", "Tất cả chat riêng");
+        searchScope.getItems().addAll("Hội thoại này", "Tất cả hội thoại");
         searchScope.getSelectionModel().selectFirst();
         searchText.textProperty().addListener((obs, old, value) -> resetSearch());
         searchScope.valueProperty().addListener((obs, old, value) -> resetSearch());
@@ -317,7 +328,12 @@ public final class DirectChatWorkspace {
         searchPane.setOnRetry(() -> loadSearch(null));
         searchPane.apply(ViewLoadState.empty());
         searchPane.setPrefHeight(180);
-        return new VBox(6, searchText, new HBox(8, searchScope, find), searchPane, moreResults);
+        searchStatus.setId("messageSearchStatus"); searchStatus.setWrapText(true); searchStatus.getStyleClass().add("chat-caption");
+        searchStatus.setMinHeight(Region.USE_PREF_SIZE); searchStatus.setMaxWidth(Double.MAX_VALUE);
+        searchResults.setMinHeight(80); searchPane.setMinHeight(100); VBox.setVgrow(searchPane, Priority.ALWAYS);
+        moreResults.managedProperty().bind(moreResults.visibleProperty());
+        moreResults.visibleProperty().bind(moreResults.disabledProperty().not());
+        return new VBox(6, searchText, new HBox(8, searchScope, find), searchStatus, searchPane, moreResults);
     }
 
     private void buildChat() {
@@ -522,12 +538,11 @@ public final class DirectChatWorkspace {
 
     private void startSearch() {
         resetSearch();
-        if (selectedGroup && searchScope.getSelectionModel().getSelectedIndex() == 0) {
-            showError("Tìm nội dung nhóm chưa sẵn sàng trong phiên bản này."); return;
+        if (searchText.getText().isBlank() || searchText.getText().strip().length() > 200) {
+            showError("Nhập từ khóa từ 1 đến 200 ký tự."); return;
         }
-        if (searchText.getText().isBlank()) { showError("Nhập từ khóa cần tìm."); return; }
         if (searchScope.getSelectionModel().getSelectedIndex() == 0 && selected == null) {
-            showError("Chọn hội thoại hoặc đổi sang Tất cả chat riêng."); return;
+            showError("Chọn hội thoại hoặc đổi sang Tất cả hội thoại."); return;
         }
         searchedText = searchText.getText().strip();
         searchedConversation = searchScope.getSelectionModel().getSelectedIndex() == 0 ? selected : null;
@@ -535,6 +550,9 @@ public final class DirectChatWorkspace {
     }
 
     private void resetSearch() {
+        searchGeneration++;
+        if (searchOperation != null) searchOperation.close(); searchOperation = null;
+        searchStatus.setText("");
         searchLoader.reset();
         searchedText = null;
         nextSearchCursor = null;
@@ -548,24 +566,40 @@ public final class DirectChatWorkspace {
         if (!active || searchedText == null) return;
         String query = searchedText;
         UUID scope = searchedConversation;
-        searchLoader.load(scope + ":" + query + ":" + cursor, () -> service.search(scope, query, cursor));
+        if (cursor == null || searchOperation == null) {
+            if (searchOperation != null) searchOperation.close();
+            long generation = ++searchGeneration;
+            searchHits.clear(); searchResults.getItems().clear();
+            searchOperation = service.searchMessages(scope, scope != null && selectedGroup, query, progress -> Platform.runLater(() -> {
+                if (active && generation == searchGeneration) searchStatus.setText("Đang tìm · Đã kiểm tra " + progress.scannedMessages()
+                        + " tin nhóm" + (progress.unavailableGroups() == 0 ? "" : " · " + progress.unavailableGroups() + " nhóm chưa đủ khóa"));
+            }));
+        }
+        var operation = searchOperation;
+        searchLoader.load(scope + ":" + query + ":" + cursor, () -> operation.page(cursor));
     }
 
-    private void onSearch(ViewLoadState<CursorPage<MessageSearchHitDto>> state) {
+    private void onSearch(ViewLoadState<UserMessageSearch.Result> state) {
         if (!active) return;
         searchPane.apply(state);
         if (state.failure() != null) showFailure(state.failure().cause());
         if (state.data() == null || state.refreshing()) return;
-        state.data().items().forEach(hit -> searchHits.put(hit.messageId(), hit));
+        var result = state.data();
+        result.page().items().forEach(hit -> searchHits.put(hit.messageId(), hit));
         searchResults.getItems().setAll(searchHits.values());
-        nextSearchCursor = state.data().nextCursor();
-        moreResults.setDisable(!state.data().hasMore());
+        nextSearchCursor = result.page().nextCursor(); moreResults.setDisable(!result.page().hasMore());
+        String incomplete = result.unavailableGroups() == 0 && result.unreadableMessages() == 0 ? ""
+                : " · Chưa đủ khóa/nội dung hợp lệ: " + result.unavailableGroups() + " nhóm, " + result.unreadableMessages() + " tin chưa đọc được";
+        searchStatus.setText(searchHits.size() + " kết quả đã tải · Đã kiểm tra " + result.scannedMessages() + " tin nhóm" + incomplete);
+        searchPane.setEmptyState("Chưa tìm thấy kết quả", incomplete.isEmpty() ? "Không có tin phù hợp với từ khóa."
+                : "Kết quả chưa đầy đủ. Một số tin nhóm chưa có khóa hoặc chưa thể giải mã.");
         if (searchHits.isEmpty()) searchPane.apply(ViewLoadState.empty());
     }
 
     private void openSearchSelection() {
         var hit = searchResults.getSelectionModel().getSelectedItem();
         if (hit == null || !active) return;
+        if (searchOperation != null) searchOperation.conversation(hit.conversationId()).ifPresent(summary -> summaries.put(summary.id(), summary));
         if (!hit.conversationId().equals(selected)) select(hit.conversationId());
         viewingAnchor = true;
         highlightedMessage = hit.messageId();
@@ -780,10 +814,12 @@ public final class DirectChatWorkspace {
             renderConversations();
             refreshConversations(null);
             if (id.equals(selected) && selectedGroup) loadLatest();
+            if (searchedText != null) { searchLoader.reset(); loadSearch(null); }
         }
         if (event.eventType() == SocketEventType.E2EE_KEYS_REQUESTED
                 || event.eventType() == SocketEventType.E2EE_KEY_ENVELOPE_AVAILABLE) {
             if (selectedGroup && selected != null && selected.toString().equals(event.payload().path("conversationId").asText())) loadLatest();
+            if (searchedText != null) { searchLoader.reset(); loadSearch(null); }
         }
         if (event.eventType() == SocketEventType.MESSAGE_CREATED) {
             UUID conversation = UUID.fromString(event.payload().get("conversationId").asString());
@@ -814,6 +850,7 @@ public final class DirectChatWorkspace {
             groupStatus.setText(state.failure().message());
             if (state.failure().isPermissionDenied() || state.failure().httpStatus() == 404) {
                 service.forgetGroup(selected);
+                if (Objects.equals(searchedConversation, selected)) resetSearch();
                 messages.clear(); rows.getChildren().clear(); selectedMessageIds.clear(); retryRequests.clear(); draft.clear();
                 summaries.remove(selected);
                 selected = null;
@@ -833,7 +870,7 @@ public final class DirectChatWorkspace {
         title.setText(state.data().name());
         groupStatus.setText(service.groupReady(selected) ? state.data().members().size() + " thành viên · Mã hóa đầu cuối"
                 : "Đang chờ thành viên có khóa online để cấp khóa. Chưa thể gửi tin.");
-        loadLatestHistory();
+        if (viewingAnchor) { renderMessages(false); revealHighlighted(); } else loadLatestHistory();
         renderConversations();
         updateActions();
     }

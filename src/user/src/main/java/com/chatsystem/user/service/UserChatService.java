@@ -85,6 +85,10 @@ public final class UserChatService implements AutoCloseable {
     public CompletableFuture<Boolean> prepareGroup(UUID group) { return encryption.prepare(group); }
     public boolean groupReady(UUID group) { return encryption != null && encryption.ready(group); }
     public String messageText(MessageDto message) { return encryption == null ? message.contentPlain() : encryption.text(message); }
+    public UserMessageSearch searchMessages(UUID conversation, boolean group, String query, Consumer<UserMessageSearch.Progress> progress) {
+        return new UserMessageSearch(this, conversation, group, query, progress);
+    }
+    public Optional<String> searchableText(MessageDto message) { return encryption.searchableText(message); }
     public void forgetGroup(UUID group) { if (encryption != null) encryption.forget(group); }
     private CompletableFuture<MessageWindowResponse> decode(MessageWindowResponse window) {
         return encryption == null ? CompletableFuture.completedFuture(window) : encryption.decode(window);
