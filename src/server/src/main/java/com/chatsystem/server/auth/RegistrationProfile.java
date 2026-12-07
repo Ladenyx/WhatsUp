@@ -1,7 +1,8 @@
 package com.chatsystem.server.auth;
 
+import com.chatsystem.common.domain.AccountInputErrors;
 import com.chatsystem.common.domain.Gender;
-import com.chatsystem.common.dto.auth.RegistrationRequest;
+import com.chatsystem.common.dto.auth.CompleteRegistrationRequest;
 import com.chatsystem.server.api.ApiException;
 import java.time.LocalDate;
 import java.util.regex.Pattern;
@@ -19,10 +20,12 @@ record RegistrationProfile(
     private static final Pattern EMAIL = Pattern.compile(
             "[^@\\s]+@[^@.\\s]+(?:\\.[^@.\\s]+)*", Pattern.UNICODE_CHARACTER_CLASS);
 
-    static RegistrationProfile from(RegistrationRequest request, LocalDate today) {
+    static RegistrationProfile from(String username, String email, CompleteRegistrationRequest request, LocalDate today) {
+        AuthInputValidation.field("fullName", AccountInputErrors.fullName(request.fullName()));
+        AuthInputValidation.field("address", AccountInputErrors.address(request.address()));
         return new RegistrationProfile(
-                username(request.username()),
-                email(request.email()),
+                username(username),
+                email(email),
                 fullName(request.fullName()),
                 address(request.address()),
                 birthDate(request.dateOfBirth(), today),
@@ -64,7 +67,7 @@ record RegistrationProfile(
 
     private static LocalDate birthDate(LocalDate value, LocalDate today) {
         if (value != null && (value.getYear() < 1 || value.isAfter(today))) {
-            throw invalid("dateOfBirth", "Ngày sinh không hợp lệ hoặc ở trong tương lai.");
+            throw invalid("dateOfBirth", value.getYear() < 1 ? "Ngày sinh không hợp lệ." : "Ngày sinh không được ở tương lai.");
         }
         return value;
     }
