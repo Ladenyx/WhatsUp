@@ -39,13 +39,17 @@ class UserChatServiceLiveTest {
                 ((javafx.scene.control.Button) navigator.getRoot().lookup("#authSignInSubmit")).fire();
                 return null;
             });
-            awaitFx(() -> navigator.getRoot().lookup("#directPeerUsername") != null);
+            awaitFx(() -> navigator.getRoot().lookup("#newDirectChat") != null);
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#newDirectChat")).fire(); return null; });
+            awaitFx(() -> windowNode("#directPeerUsername") != null);
             fx(() -> {
-                ((javafx.scene.control.TextField) navigator.getRoot().lookup("#directPeerUsername")).setText("user02");
-                ((javafx.scene.control.Button) navigator.getRoot().lookup("#openDirectChat")).fire();
+                ((javafx.scene.control.TextField) windowNode("#directPeerUsername")).setText("user02");
+                ((javafx.scene.control.Button) windowNode("#openDirectChat")).fire();
                 return null;
             });
             awaitFx(() -> !((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).isDisabled());
+            assertNotNull(fx(() -> navigator.getRoot().lookup("#normalHeader")), "Live chat reuses the Version 1 FXML header");
+            assertNotNull(fx(() -> navigator.getRoot().lookup("#conversationAvatar")));
             String text = "Desktop smoke " + UUID.randomUUID();
             fx(() -> {
                 ((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).setText(text);
@@ -58,6 +62,7 @@ class UserChatServiceLiveTest {
             awaitFx(() -> ((javafx.scene.layout.VBox) navigator.getRoot().lookup("#messageRows")).getChildren().stream()
                     .anyMatch(node -> node.lookupAll(".label").stream().anyMatch(label ->
                             label instanceof javafx.scene.control.Label value && value.getText().contains("Đã lưu"))));
+            screenshot(stage, "direct");
         } finally {
             fx(() -> {
                 com.chatsystem.user.UserApplication.signOut();
@@ -67,6 +72,24 @@ class UserChatServiceLiveTest {
             });
             javafx.application.Platform.exit();
         }
+    }
+
+    private static void screenshot(javafx.stage.Stage stage, String name) throws Exception {
+        String directory = System.getProperty("chatsystem.uiScreenshotDir");
+        if (directory == null) return;
+        fx(() -> {
+            var snapshot = stage.getScene().snapshot(null);
+            var image = new java.awt.image.BufferedImage((int) snapshot.getWidth(), (int) snapshot.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++)
+                image.setRGB(x, y, snapshot.getPixelReader().getArgb(x, y));
+            var file = java.nio.file.Path.of(directory, name + ".png"); java.nio.file.Files.createDirectories(file.getParent());
+            javax.imageio.ImageIO.write(image, "png", file.toFile()); return null;
+        });
+    }
+
+    private static javafx.scene.Node windowNode(String selector) {
+        return javafx.stage.Window.getWindows().stream().filter(javafx.stage.Window::isShowing)
+                .map(window -> window.getScene().getRoot().lookup(selector)).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     private static <T> T fx(Callable<T> callable) throws Exception {
