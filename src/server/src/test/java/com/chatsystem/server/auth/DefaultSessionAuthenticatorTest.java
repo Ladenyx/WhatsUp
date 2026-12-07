@@ -24,7 +24,7 @@ class DefaultSessionAuthenticatorTest {
     private final DefaultSessionAuthenticator authenticator = new DefaultSessionAuthenticator(repository);
 
     @Test
-    void allowsAnUnverifiedUserClientSessionForRequestsAndWebSocketActivity() {
+    void allowsAnUnverifiedUserClientSessionForRequestsAndSocketActivity() {
         AuthenticatedSession session = stubSession(UserRole.USER, AccountStatus.ACTIVE, SessionScope.USER_CLIENT, null);
         UUID device = UUID.randomUUID();
 

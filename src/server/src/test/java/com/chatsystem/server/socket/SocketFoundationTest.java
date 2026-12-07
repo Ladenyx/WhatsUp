@@ -36,6 +36,8 @@ import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -109,13 +111,14 @@ class SocketFoundationTest {
         }
     }
 
-    @Test
-    void connectsHandlesPingSyncErrorAndSessionRevocation() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void connectsHandlesPingSyncErrorAndSessionRevocation(boolean emailVerified) throws Exception {
         String userToken = "socket-user-token";
         AuthenticatedSession userSession = new AuthenticatedSession(
                 UUID.randomUUID(), UUID.randomUUID(), "alice", "Alice",
                 "alice@example.test", UserRole.USER, AccountStatus.ACTIVE,
-                true, SessionScope.USER_CLIENT, Instant.now(), null, null
+                emailVerified, SessionScope.USER_CLIENT, Instant.now(), null, null
         );
         when(sessionRepository.findByTokenHash(SessionTokenHasher.sha256Hex(userToken)))
                 .thenReturn(Optional.of(userSession));
