@@ -2,7 +2,8 @@ package com.chatsystem.user.control;
 
 import com.chatsystem.desktop.mock.MockData;
 import com.chatsystem.desktop.mock.model.MockMessage;
-import com.chatsystem.desktop.mock.model.MockMessage.State;
+import com.chatsystem.common.domain.MessageDeliveryState;
+import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.function.Consumer;
 import javafx.css.PseudoClass;
@@ -26,7 +27,8 @@ public final class ChatMessageRow extends HBox {
     private static final PseudoClass MENU_OPEN = PseudoClass.getPseudoClass("menu-open");
     private static final PseudoClass SELECTED = PseudoClass.getPseudoClass("selected");
 
-    private final MockMessage message;
+    public record Message(String id, String text, Instant sentAt, MessageDeliveryState state) {}
+    private final Message message;
     private final boolean outgoing;
     private final CheckBox selectionBox;
     private final Consumer<Boolean> onToggleSelect;
@@ -44,6 +46,12 @@ public final class ChatMessageRow extends HBox {
                           Consumer<Button> onMoreAction,
                           boolean selectionMode, boolean selected,
                           Consumer<Boolean> onToggleSelect) {
+        this(new Message(message.id(), message.text(), message.sentAt(), MessageDeliveryState.valueOf(message.state().name())),
+                sender, outgoing, onMoreAction, selectionMode, selected, onToggleSelect);
+    }
+
+    public ChatMessageRow(Message message, String sender, boolean outgoing, Consumer<Button> onMoreAction,
+                          boolean selectionMode, boolean selected, Consumer<Boolean> onToggleSelect) {
         this.message = message;
         this.outgoing = outgoing;
         this.onToggleSelect = onToggleSelect;
@@ -51,7 +59,7 @@ public final class ChatMessageRow extends HBox {
         setSpacing(8);
         setAlignment(Pos.CENTER_LEFT);
         getStyleClass().addAll("chat-message-row", outgoing ? "is-outgoing" : "is-incoming");
-        boolean recalled = message.state() == State.RECALLED;
+        boolean recalled = message.state() == MessageDeliveryState.RECALLED;
         VBox content = new VBox(4);
         content.setMinWidth(0);
         content.maxWidthProperty().bind(widthProperty().multiply(0.80));
@@ -103,7 +111,7 @@ public final class ChatMessageRow extends HBox {
         Label metadata = new Label(TIME.format(message.sentAt()) + status);
         metadata.setWrapText(true);
         metadata.getStyleClass().addAll("chat-caption", "chat-message-meta");
-        if (outgoing && message.state() == State.READ) {
+        if (outgoing && message.state() == MessageDeliveryState.READ) {
             metadata.getStyleClass().add("chat-receipt-read");
         }
         content.getChildren().add(metadata);
@@ -194,11 +202,11 @@ public final class ChatMessageRow extends HBox {
         return false;
     }
 
-    private static String deliveryLabel(State state) {
+    private static String deliveryLabel(MessageDeliveryState state) {
         return switch (state) {
             case PENDING -> "Đang chờ";
             case FAILED -> "Đang chờ / Thử lại";
-            case STORED -> "Server đã lưu";
+            case STORED -> "Đã lưu";
             case DELIVERED -> "Đã nhận";
             case READ -> "Đã xem";
             case RECALLED -> "";

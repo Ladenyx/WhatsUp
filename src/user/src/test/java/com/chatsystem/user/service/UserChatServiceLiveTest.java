@@ -42,13 +42,17 @@ class UserChatServiceLiveTest {
                 ((javafx.scene.control.Button) navigator.getRoot().lookup("#authSignInSubmit")).fire();
                 return null;
             });
-            awaitFx(() -> navigator.getRoot().lookup("#directPeerUsername") != null);
+            awaitFx(() -> navigator.getRoot().lookup("#newDirectChat") != null);
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#newDirectChat")).fire(); return null; });
+            awaitFx(() -> windowNode("#directPeerUsername") != null);
             fx(() -> {
-                ((javafx.scene.control.TextField) navigator.getRoot().lookup("#directPeerUsername")).setText("user02");
-                ((javafx.scene.control.Button) navigator.getRoot().lookup("#openDirectChat")).fire();
+                ((javafx.scene.control.TextField) windowNode("#directPeerUsername")).setText("user02");
+                ((javafx.scene.control.Button) windowNode("#openDirectChat")).fire();
                 return null;
             });
             awaitFx(() -> !((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).isDisabled());
+            assertNotNull(fx(() -> navigator.getRoot().lookup("#normalHeader")), "Live chat reuses the Version 1 FXML header");
+            assertNotNull(fx(() -> navigator.getRoot().lookup("#conversationAvatar")));
             String text = "Desktop smoke " + UUID.randomUUID();
             fx(() -> {
                 ((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).setText(text);
@@ -63,6 +67,8 @@ class UserChatServiceLiveTest {
                             label instanceof javafx.scene.control.Label value && text.equals(value.getText()))
                             && row.lookupAll(".label").stream().anyMatch(label ->
                             label instanceof javafx.scene.control.Label value && value.getText().contains("Đã lưu"))));
+            screenshot(stage, "direct");
+            fx(() -> { ((javafx.scene.control.TitledPane) navigator.getRoot().lookup("#messageSearchPanel")).setExpanded(true); return null; });
             fx(() -> {
                 ((javafx.scene.control.TextField) navigator.getRoot().lookup("#messageSearchQuery")).setText(text);
                 ((javafx.scene.control.Button) navigator.getRoot().lookup("#searchMessages")).fire();
@@ -91,7 +97,13 @@ class UserChatServiceLiveTest {
                 return row != null && row.getStyleClass().contains("chat-search-highlight");
             });
             fx(() -> {
-                ((javafx.scene.control.CheckBox) navigator.getRoot().lookup("#select-message-" + messageId)).setSelected(true);
+                var more = (javafx.scene.control.Button) navigator.getRoot().lookup("#message-" + messageId).lookup(".chat-message-more");
+                more.fire(); more.getContextMenu().getItems().getFirst().fire(); more.getContextMenu().hide();
+                return null;
+            });
+            fx(() -> {
+                ((javafx.scene.control.CheckBox) navigator.getRoot().lookup("#select-message-" + messageId)).fire();
+                ((javafx.scene.control.CheckBox) navigator.getRoot().lookup("#select-message-" + messageId)).fire();
                 return null;
             });
             var deleteButton = fx(() -> (javafx.scene.control.Button) navigator.getRoot().lookup("#deleteSelectedMessages"));
@@ -105,7 +117,10 @@ class UserChatServiceLiveTest {
             var extra = client.send(new SendMessageRequest(UUID.randomUUID(), conversation,
                     "UI clear history", null, null)).get(10, TimeUnit.SECONDS);
             awaitFx(() -> navigator.getRoot().lookup("#message-" + extra.id()) != null);
-            confirmButton(fx(() -> (javafx.scene.control.Button) navigator.getRoot().lookup("#clearHistoryForSelf")), true);
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#exitSelectionMode")).fire();
+                ((javafx.scene.control.Button) navigator.getRoot().lookup("#conversationInfo")).fire(); return null; });
+            awaitFx(() -> windowNode("#clearHistoryForSelf") != null);
+            confirmButton(fx(() -> (javafx.scene.control.Button) windowNode("#clearHistoryForSelf")), true);
             awaitFx(() -> navigator.getRoot().lookup("#message-" + extra.id()) == null);
             assertTrue(client.history(conversation, null).get(10, TimeUnit.SECONDS).items().isEmpty());
             var eligible = client.groupCandidates(null).get(10, TimeUnit.SECONDS);
@@ -122,8 +137,10 @@ class UserChatServiceLiveTest {
             });
             awaitFx(() -> ((javafx.scene.control.Label) navigator.getRoot().lookup("#conversationTitle")).getText().startsWith(groupName));
             assertTrue(fx(() -> ((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).isDisabled()));
-            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#groupInfo")).fire(); return null; });
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#conversationInfo")).fire(); return null; });
             awaitFx(() -> navigator.getRoot().lookup("#liveGroupName") != null);
+            awaitFx(() -> navigator.getRoot().lookup("#drawer").getTranslateX() == 0);
+            screenshot(stage, "group");
             fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#renameConversationGroup")).fire(); return null; });
             awaitFx(() -> windowNode("#groupNameField") instanceof javafx.scene.control.TextField field && field.getText().equals(groupName));
             fx(() -> {
@@ -141,11 +158,15 @@ class UserChatServiceLiveTest {
                 return null;
             });
             awaitFx(() -> navigator.getRoot().lookup("#group-member-" + userC) != null);
-            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#grantGroupAdmin-" + userB)).fire(); return null; });
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#groupMemberActions-" + userB)).fire(); return null; });
+            awaitFx(() -> windowNode("#grantGroupAdmin-" + userB) != null);
+            fx(() -> { ((javafx.scene.control.Button) windowNode("#grantGroupAdmin-" + userB)).fire(); return null; });
             awaitFx(() -> windowNode("#grantGroupAdminSubmit") != null);
             fx(() -> { ((javafx.scene.control.Button) windowNode("#grantGroupAdminSubmit")).fire(); return null; });
-            awaitFx(() -> navigator.getRoot().lookup("#grantGroupAdmin-" + userB) == null);
-            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#removeGroupMember-" + userC)).fire(); return null; });
+            awaitFx(() -> navigator.getRoot().lookup("#member-role-" + userB) != null);
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#groupMemberActions-" + userC)).fire(); return null; });
+            awaitFx(() -> windowNode("#removeGroupMember-" + userC) != null);
+            fx(() -> { ((javafx.scene.control.Button) windowNode("#removeGroupMember-" + userC)).fire(); return null; });
             awaitFx(() -> windowNode("#removeGroupMemberSubmit") != null);
             fx(() -> { ((javafx.scene.control.Button) windowNode("#removeGroupMemberSubmit")).fire(); return null; });
             awaitFx(() -> navigator.getRoot().lookup("#group-member-" + userC) == null);
@@ -158,6 +179,19 @@ class UserChatServiceLiveTest {
             });
             javafx.application.Platform.exit();
         }
+    }
+
+    private static void screenshot(javafx.stage.Stage stage, String name) throws Exception {
+        String directory = System.getProperty("chatsystem.uiScreenshotDir");
+        if (directory == null) return;
+        fx(() -> {
+            var snapshot = stage.getScene().snapshot(null);
+            var image = new java.awt.image.BufferedImage((int) snapshot.getWidth(), (int) snapshot.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++)
+                image.setRGB(x, y, snapshot.getPixelReader().getArgb(x, y));
+            var file = java.nio.file.Path.of(directory, name + ".png"); java.nio.file.Files.createDirectories(file.getParent());
+            javax.imageio.ImageIO.write(image, "png", file.toFile()); return null;
+        });
     }
 
     private static javafx.scene.Node windowNode(String selector) {

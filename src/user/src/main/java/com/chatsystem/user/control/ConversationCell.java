@@ -1,6 +1,10 @@
 package com.chatsystem.user.control;
 
 import com.chatsystem.desktop.mock.MockData;
+import com.chatsystem.common.dto.messaging.ConversationSummaryDto;
+import com.chatsystem.common.domain.PresenceStatus;
+import java.time.Instant;
+import java.util.function.Function;
 import com.chatsystem.desktop.mock.model.MockConversation;
 import com.chatsystem.desktop.mock.model.MockMessage;
 import com.chatsystem.user.messaging.ConversationCatalog;
@@ -16,10 +20,11 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 /** Reusable Conversation item with Avatar, Presence and Badge states. */
-public final class ConversationCell extends ListCell<MockConversation> {
+public final class ConversationCell<T> extends ListCell<T> {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(MockData.DISPLAY_ZONE);
 
-    private final ConversationCatalog catalog;
+    public record Item(String title, String preview, Instant time, int unread, boolean encrypted, boolean online, String status) {}
+    private final Function<T, Item> presentation;
     private final ConversationAvatar avatar = new ConversationAvatar();
     private final Label name = new Label();
     private final Label preview = new Label();
@@ -28,7 +33,26 @@ public final class ConversationCell extends ListCell<MockConversation> {
     private final HBox row;
 
     public ConversationCell(ConversationCatalog catalog) {
-        this.catalog = catalog;
+        this(value -> {
+            MockConversation chat = (MockConversation) value;
+            var messages = catalog.messagesFor(chat.id());
+            MockMessage last = messages.isEmpty() ? null : messages.getLast();
+            return new Item(chat.title(), last == null ? "Chưa có tin nhắn" : last.state() == MockMessage.State.RECALLED
+                    ? "Tin nhắn đã thu hồi" : last.text(), last == null ? null : last.sentAt(), chat.unreadCount(),
+                    chat.encrypted(), catalog.isOnline(chat), catalog.statusText(chat));
+        });
+    }
+
+    public static ConversationCell<ConversationSummaryDto> live() {
+        return new ConversationCell<>(chat -> new Item(chat.title(),
+                chat.lastMessagePreview() == null ? (chat.lastMessageAt() == null ? "Chưa có tin nhắn" : "Tin nhắn mã hóa") : chat.lastMessagePreview(),
+                chat.lastMessageAt(), chat.unreadCount(), chat.encrypted(), chat.peerPresence() == PresenceStatus.ONLINE,
+                chat.encrypted() ? chat.memberCount() + " thành viên · Mã hóa đầu cuối"
+                        : chat.peerPresence() == PresenceStatus.ONLINE ? "Đang hoạt động" : "Ngoại tuyến"));
+    }
+
+    private ConversationCell(Function<T, Item> presentation) {
+        this.presentation = presentation;
         getStyleClass().add("conversation-cell");
         setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
         // Let the viewport size the cell so a long preview never creates a horizontal scrollbar.
@@ -59,28 +83,19 @@ public final class ConversationCell extends ListCell<MockConversation> {
     }
 
     @Override
-    protected void updateItem(MockConversation chat, boolean empty) {
-        super.updateItem(chat, empty);
-        if (empty || chat == null) {
-            setGraphic(null);
-            setAccessibleText(null);
-            return;
-        }
-        avatar.show(chat, catalog);
+    protected void updateItem(T value, boolean empty) {
+        super.updateItem(value, empty);
+        if (empty || value == null) { setGraphic(null); setAccessibleText(null); return; }
+        Item chat = presentation.apply(value);
+        avatar.show(chat.title(), chat.encrypted(), chat.online());
         name.setText(chat.title());
         name.getStyleClass().setAll("label", "chat-row-name");
-        if (chat.unreadCount() > 0) {
-            name.getStyleClass().add("chat-row-unread");
-        }
-        var messages = catalog.messagesFor(chat.id());
-        MockMessage last = messages.isEmpty() ? null : messages.getLast();
-        preview.setText(last == null ? "Chưa có tin nhắn" : last.state() == MockMessage.State.RECALLED
-                ? "Tin nhắn đã thu hồi" : last.text().replaceAll("\\s+", " "));
-        time.setText(last == null ? "" : TIME.format(last.sentAt()));
-        unread.setText(Integer.toString(chat.unreadCount()));
-        unread.setVisible(chat.unreadCount() > 0);
-        setAccessibleText(chat.title() + ", " + catalog.statusText(chat)
-                + (unread.isVisible() ? ", " + unread.getText() + " tin chưa đọc" : ""));
+        if (chat.unread() > 0) name.getStyleClass().add("chat-row-unread");
+        preview.setText(chat.preview().replaceAll("\\s+", " "));
+        time.setText(chat.time() == null ? "" : TIME.format(chat.time()));
+        unread.setText(Integer.toString(chat.unread()));
+        unread.setVisible(chat.unread() > 0);
+        setAccessibleText(chat.title() + ", " + chat.status());
         setGraphic(row);
     }
 }
