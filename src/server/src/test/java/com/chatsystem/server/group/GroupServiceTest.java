@@ -120,6 +120,34 @@ class GroupServiceTest {
         assertThat(reopened.addMembers(a,id,List.of(c)).members()).hasSize(3);
     }
 
+    @Test
+    @EnabledIfSystemProperty(named = "chatsystem.dbTests", matches = "true")
+    void adminListsFilteredSortedPagesAndReadsOnlyCurrentGroupRoles() {
+        var source = new DriverManagerDataSource(System.getProperty("chatsystem.test.db-url"),
+                System.getProperty("chatsystem.test.db-user", "chatsystem_test"), System.getProperty("chatsystem.test.db-password", ""));
+        var jdbc = new JdbcTemplate(source);
+        var repo = new GroupRepository(jdbc);
+        UUID owner = createUser(jdbc), other = createUser(jdbc), first = UUID.randomUUID(), second = UUID.randomUUID();
+        String prefix = "Lookup " + UUID.randomUUID();
+        jdbc.update("INSERT INTO conversations(id,type,group_name,created_by_user_id,created_at) VALUES (?,'GROUP',?,?,CURRENT_TIMESTAMP-INTERVAL '1 day'),(?,'GROUP',?,?,CURRENT_TIMESTAMP)",
+                first, prefix + " Alpha", owner, second, prefix + " Beta", owner);
+        jdbc.update("INSERT INTO conversation_members(conversation_id,user_id,role) VALUES (?,?,'ADMIN'),(?,?,'MEMBER')", first,owner,first,other);
+        var page = repo.adminGroups("  " + prefix.toUpperCase() + "  ", "name", com.chatsystem.common.api.SortDirection.ASC, 0, 1);
+        assertThat(page.totalItems()).isEqualTo(2);
+        assertThat(page.totalPages()).isEqualTo(2);
+        assertThat(page.items().getFirst().id()).isEqualTo(first);
+        assertThat(page.items().getFirst().memberCount()).isEqualTo(2);
+        assertThat(repo.adminGroups(prefix, "createdAt", com.chatsystem.common.api.SortDirection.DESC, 0, 25).items())
+                .extracting(row -> row.id()).containsExactly(second, first);
+        assertThat(repo.adminGroups(prefix, "name", com.chatsystem.common.api.SortDirection.DESC, 1, 1).items().getFirst().id()).isEqualTo(first);
+        assertThat(repo.adminDetail(first).members()).extracting(row -> row.role())
+                .containsExactlyInAnyOrder(GroupMemberRole.ADMIN, GroupMemberRole.MEMBER);
+        repo.removeMember(first, other);
+        assertThat(repo.adminDetail(first).members()).hasSize(1);
+        assertThatThrownBy(() -> repo.adminDetail(UUID.randomUUID())).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> repo.adminGroups(prefix, "contentPlain", com.chatsystem.common.api.SortDirection.ASC, 0, 25)).isInstanceOf(ApiException.class);
+    }
+
     private UUID createUser(JdbcTemplate jdbc) {
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO users(id,username,email,full_name,password_hash,email_verified_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)",

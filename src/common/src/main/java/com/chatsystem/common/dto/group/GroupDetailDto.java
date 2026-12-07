@@ -15,6 +15,8 @@ public record GroupDetailDto(UUID id, String name, UUID createdByUserId, Instant
         members = List.copyOf(Objects.requireNonNull(members, "members"));
     }
 
+    public record Summary(UUID id, String name, Instant createdAt, int memberCount) {}
+
     public record Member(UUID userId, String username, String fullName, GroupMemberRole role) {}
     public record Candidate(UUID userId, String username, String fullName) {}
 }

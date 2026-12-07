@@ -1,6 +1,11 @@
 package com.chatsystem.server.group;
 
 import com.chatsystem.common.domain.ConversationType;
+import com.chatsystem.common.api.ErrorCode;
+import com.chatsystem.common.api.OffsetPage;
+import com.chatsystem.common.api.ApiHeaders;
+import com.chatsystem.common.api.SortDirection;
+import com.chatsystem.server.api.ApiException;
 import com.chatsystem.common.domain.GroupMemberRole;
 import com.chatsystem.common.dto.group.GroupDetailDto;
 import java.time.Instant;
@@ -97,6 +102,36 @@ public class GroupRepository {
 
     public void removeMember(UUID group, UUID user) {
         jdbc.update("UPDATE conversation_members SET left_at=CURRENT_TIMESTAMP WHERE conversation_id=? AND user_id=? AND left_at IS NULL", group,user);
+    }
+
+    public OffsetPage<GroupDetailDto.Summary> adminGroups(String name, String sortBy, SortDirection direction, int page, int size) {
+        String query = name == null ? "" : name.strip();
+        if (query.length() > 100 || page < 0 || size < 1 || size > ApiHeaders.MAX_PAGE_SIZE) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Bộ lọc hoặc phân trang nhóm không hợp lệ.");
+        }
+        String column = switch (sortBy) {
+            case "name" -> "lower(c.group_name)";
+            case "createdAt" -> "c.created_at";
+            default -> throw new ApiException(ErrorCode.VALIDATION_ERROR, "Chỉ sắp xếp theo name hoặc createdAt.");
+        };
+        Long total = jdbc.queryForObject("SELECT count(*) FROM conversations c WHERE c.type='GROUP' AND strpos(lower(c.group_name),lower(?))>0", Long.class, query);
+        String order = direction == SortDirection.ASC ? " ASC" : " DESC";
+        var rows = jdbc.query("""
+                SELECT c.id,c.group_name,c.created_at,
+                       (SELECT count(*) FROM conversation_members m WHERE m.conversation_id=c.id AND m.left_at IS NULL) member_count
+                FROM conversations c WHERE c.type='GROUP' AND strpos(lower(c.group_name),lower(?))>0
+                """ + " ORDER BY " + column + order + ",c.id" + order + " LIMIT ? OFFSET ?", (rs, n) ->
+                new GroupDetailDto.Summary(rs.getObject("id", UUID.class), rs.getString("group_name"),
+                        rs.getTimestamp("created_at").toInstant(), rs.getInt("member_count")), query, size, (long) page * size);
+        return OffsetPage.of(rows, page, size, total == null ? 0 : total);
+    }
+
+    public GroupDetailDto adminDetail(UUID id) {
+        var rows = jdbc.query("SELECT id,group_name,created_by_user_id,created_at FROM conversations WHERE id=? AND type='GROUP'",
+                (rs, n) -> new GroupDetailDto(rs.getObject("id", UUID.class), rs.getString("group_name"),
+                        rs.getObject("created_by_user_id", UUID.class), rs.getTimestamp("created_at").toInstant(), members(id)), id);
+        if (rows.isEmpty()) throw new ApiException(ErrorCode.NOT_FOUND, "Không tìm thấy nhóm.");
+        return rows.getFirst();
     }
 
     public record StoredGroup(UUID id, String name, UUID creator, Instant createdAt, Instant closedAt, ConversationType type) {}
