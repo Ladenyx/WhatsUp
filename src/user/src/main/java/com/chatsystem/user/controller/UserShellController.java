@@ -6,6 +6,7 @@ import com.chatsystem.desktop.controller.MockDataPreviewController;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.desktop.theme.ThemeManager;
 import com.chatsystem.user.UserViews;
+import com.chatsystem.user.UserApplication;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
@@ -33,6 +34,10 @@ public final class UserShellController {
 
     public void connect(ViewNavigator navigator) {
         this.navigator = navigator;
+        if (UserApplication.isLiveMode()) {
+            contactsButton.setDisable(true);
+            contactsButton.setTooltip(new javafx.scene.control.Tooltip("Danh sách bạn bè đang được tích hợp; mở chat bằng username."));
+        }
         ToggleGroup group = new ToggleGroup();
         chatsButton.setToggleGroup(group);
         contactsButton.setToggleGroup(group);
@@ -123,6 +128,11 @@ public final class UserShellController {
 
     @FXML
     private void signOut() {
-        Platform.exit();
+        if (UserApplication.isLiveMode()) {
+            UserApplication.signOut();
+            navigator.reset(UserViews.SIGN_IN);
+        } else {
+            Platform.exit();
+        }
     }
 }

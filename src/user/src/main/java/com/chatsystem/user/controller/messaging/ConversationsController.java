@@ -6,6 +6,10 @@ import com.chatsystem.desktop.navigation.View;
 import com.chatsystem.desktop.navigation.ViewController;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.user.UserViews;
+import com.chatsystem.user.UserApplication;
+import com.chatsystem.user.navigation.UserViewInputs;
+import com.chatsystem.desktop.navigation.ViewInput;
+import com.chatsystem.user.controller.chat.DirectChatWorkspace;
 import com.chatsystem.user.control.ConversationAvatar;
 import com.chatsystem.user.control.ConversationCell;
 import com.chatsystem.user.control.SearchResultCard;
@@ -51,6 +55,7 @@ public final class ConversationsController implements ViewController {
     @FXML private BorderPane selectedWorkspace;
     @FXML private ChatHistoryController selectedWorkspaceController;
 
+    private DirectChatWorkspace liveWorkspace;
     private ViewNavigator navigator;
     private final ConversationCatalog catalog = UserViews.CONVERSATIONS_DATA;
     private final Runnable catalogListener = this::onCatalogChanged;
@@ -90,6 +95,13 @@ public final class ConversationsController implements ViewController {
     @Override
     public void onEnter(ViewNavigator navigator, View view) {
         this.navigator = navigator;
+        if (UserApplication.isLiveMode()) {
+            if (liveWorkspace == null) liveWorkspace = new DirectChatWorkspace(UserApplication.getChatService(), navigator);
+            workspace.setLeft(liveWorkspace.sidebar());
+            workspace.setCenter(liveWorkspace.chat());
+            liveWorkspace.enter();
+            return;
+        }
         catalog.addChangeListener(catalogListener);
         if (visibleConversations == null) {
             allConversations = FXCollections.observableArrayList(catalog.conversations());
@@ -105,7 +117,17 @@ public final class ConversationsController implements ViewController {
     }
 
     @Override
+    public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
+        onEnter(navigator, view);
+        if (liveWorkspace != null && input instanceof UserViewInputs.DirectChat direct) {
+            try { liveWorkspace.openPeer(java.util.UUID.fromString(direct.userId()), null); }
+            catch (IllegalArgumentException ex) { liveWorkspace.showError("Hãy nhập username thật để mở chat."); }
+        }
+    }
+
+    @Override
     public void onLeave() {
+        if (liveWorkspace != null) { liveWorkspace.leave(); liveWorkspace=null; navigator=null; return; }
         catalog.removeChangeListener(catalogListener);
         selectedWorkspaceController.onLeave();
         navigator = null;
