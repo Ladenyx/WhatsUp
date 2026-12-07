@@ -24,12 +24,9 @@ class DefaultSessionAuthenticatorTest {
     private final DefaultSessionAuthenticator authenticator = new DefaultSessionAuthenticator(repository);
 
     @Test
-    void allowsAnUnverifiedUserClientSessionForRequestsAndSocketActivity() {
+    void rejectsAnUnverifiedUserClientSessionForRequestsAndSocketActivity() {
         AuthenticatedSession session = stubSession(UserRole.USER, AccountStatus.ACTIVE, SessionScope.USER_CLIENT, null);
-        UUID device = UUID.randomUUID();
-
-        assertThat(authenticator.authenticate(TOKEN, device)).isEqualTo(session.withDeviceId(device));
-        assertThat(authenticator.isSessionStillActive(session.sessionId())).isTrue();
+        assertInactive(session, ErrorCode.EMAIL_NOT_VERIFIED);
     }
 
     @ParameterizedTest
