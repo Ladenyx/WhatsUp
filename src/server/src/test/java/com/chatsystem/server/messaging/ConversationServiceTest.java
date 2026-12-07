@@ -12,6 +12,9 @@ import com.chatsystem.server.socket.PresenceService;
 import com.chatsystem.server.socket.SocketEventDispatcher;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.List;
+import java.util.Set;
+import com.chatsystem.common.socket.SocketEventType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -76,4 +79,36 @@ class ConversationServiceTest {
                         error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT));
         verifyNoInteractions(dispatcher);
     }
+
+    @Test
+    void deletesOnlyForCurrentUserAndPublishesAfterCommit() {
+        UUID id = UUID.randomUUID();
+        when(repository.messageIdsBelongTo(conversation, Set.of(id))).thenReturn(true);
+        service.deleteForSelf(sender, conversation, List.of(id, id));
+        verify(repository).deleteForSelf(sender, conversation, Set.of(id));
+        var order = inOrder(transactions, dispatcher);
+        order.verify(transactions).commit(any());
+        order.verify(dispatcher).sendToUser(eq(sender), eq(SocketEventType.MESSAGE_DELETED_FOR_SELF),
+                isNull(), any(), isNull());
+        verify(dispatcher, never()).sendToUser(eq(peer), any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectsWholeDeleteBatchWhenAnyMessageIsOutsideConversation() {
+        assertThatThrownBy(() -> service.deleteForSelf(sender, conversation,
+                List.of(UUID.randomUUID(), UUID.randomUUID())))
+                .isInstanceOf(ApiException.class);
+        verify(repository, never()).deleteForSelf(any(), any(), any());
+        verifyNoInteractions(dispatcher);
+    }
+
+    @Test
+    void validatesSearchScopeAndHistoryParameters() {
+        assertThatThrownBy(() -> service.search(sender, conversation, "  ", 20, null))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.history(sender, conversation, 50, "before", "after", null))
+                .isInstanceOf(ApiException.class);
+        verify(repository, never()).search(any(), any(), any(), anyInt(), any());
+    }
+
 }

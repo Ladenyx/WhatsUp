@@ -8,6 +8,9 @@ import com.chatsystem.server.api.ApiException;
 import com.chatsystem.server.socket.PresenceService;
 import com.chatsystem.server.socket.SocketEventDispatcher;
 import java.util.Objects;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -51,6 +54,72 @@ public class ConversationService {
         requireLimit(limit);
         repository.requireDirectPeer(conversation,user);
         return repository.history(user,conversation,limit,MessageCursor.decode(cursor));
+    }
+
+    public MessageWindowResponse history(UUID user, UUID conversation, int limit,
+            String before, String after, UUID aroundMessageId) {
+        requireLimit(limit);
+        int modes = (before == null ? 0 : 1) + (after == null ? 0 : 1) + (aroundMessageId == null ? 0 : 1);
+        if (modes > 1) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Chỉ chọn một cách tải lịch sử.");
+        }
+        repository.requireDirectPeer(conversation, user);
+        if (aroundMessageId != null) {
+            return repository.aroundMessage(user, conversation, limit, aroundMessageId);
+        }
+        if (after != null) {
+            return repository.newerHistory(user, conversation, limit, MessageCursor.decode(after));
+        }
+        return repository.history(user, conversation, limit, MessageCursor.decode(before));
+    }
+
+    public Map<String, Object> deleteForSelf(UUID user, UUID conversation, List<UUID> messageIds) {
+        if (messageIds == null || messageIds.isEmpty() || messageIds.size() > ApiHeaders.MAX_BULK_DELETE_SIZE
+                || messageIds.stream().anyMatch(Objects::isNull)) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Chọn từ 1 đến 50 tin nhắn để xóa phía mình.");
+        }
+        Set<UUID> ids = Set.copyOf(messageIds);
+        transactions.executeWithoutResult(status -> {
+            repository.requireDirectPeer(conversation, user);
+            if (!repository.messageIdsBelongTo(conversation, ids)) {
+                throw new ApiException(ErrorCode.NOT_FOUND, "Một số tin không thuộc hội thoại này.");
+            }
+            repository.deleteForSelf(user, conversation, ids);
+        });
+        Map<String, Object> result = Map.of("conversationId", conversation, "messageIds", ids);
+        dispatcher.sendToUser(user, SocketEventType.MESSAGE_DELETED_FOR_SELF, null, result, null);
+        return result;
+    }
+
+    public Map<String, Object> clearHistory(UUID user, UUID conversation, UUID throughMessageId) {
+        if (throughMessageId == null) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Thiếu tin nhắn đánh dấu phạm vi xóa.");
+        }
+        var through = transactions.execute(status -> {
+            repository.requireDirectPeer(conversation, user);
+            var message = repository.findMessage(throughMessageId);
+            if (message == null || !conversation.equals(message.conversationId())) {
+                throw new ApiException(ErrorCode.NOT_FOUND, "Phạm vi xóa lịch sử không hợp lệ.");
+            }
+            var boundary = new MessageCursor(message.createdAt(), message.id());
+            repository.clearHistory(user, conversation, boundary);
+            return boundary;
+        });
+        Map<String, Object> result = Map.of("conversationId", conversation, "throughMessageId", through.id(),
+                "throughCreatedAt", through.time());
+        dispatcher.sendToUser(user, SocketEventType.CONVERSATION_CLEARED, null, result, null);
+        return result;
+    }
+
+    public CursorPage<MessageSearchHitDto> search(UUID user, UUID conversation, String query, int limit, String cursor) {
+        requireLimit(limit);
+        if (query == null || query.isBlank() || query.strip().length() > 200) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Nhập từ khóa từ 1 đến 200 ký tự.");
+        }
+        if (conversation != null) {
+            repository.requireDirectPeer(conversation, user);
+        }
+        return repository.search(user, conversation, query.strip(), limit, MessageCursor.decode(cursor));
     }
 
     public MessageDto send(UUID sender,SendMessageRequest request,UUID requestId) {

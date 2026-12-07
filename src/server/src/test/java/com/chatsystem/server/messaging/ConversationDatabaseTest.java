@@ -67,6 +67,57 @@ class ConversationDatabaseTest {
         assertThat(restarted.history(b,conversation,50,recent.nextCursor()).items()).hasSize(2);
     }
 
+    @Test
+    void deletesSearchesAndOpensAnchorsWithoutChangingOtherUsersHistory() {
+        var source = new DriverManagerDataSource(System.getProperty("chatsystem.test.db-url"),
+                System.getProperty("chatsystem.test.db-user", "chatsystem_test"),
+                System.getProperty("chatsystem.test.db-password", ""));
+        var jdbc = new JdbcTemplate(source);
+        var repository = new ConversationRepository(jdbc);
+        var service = new ConversationService(repository, new DataSourceTransactionManager(source),
+                mock(SocketEventDispatcher.class), mock(PresenceService.class));
+        UUID a = createUser(jdbc), b = createUser(jdbc), c = createUser(jdbc);
+        UUID ab = service.openDirect(a, b, null), ac = service.openDirect(a, c, null);
+        String term = "Needle_%";
+        var first = service.send(a, new SendMessageRequest(UUID.randomUUID(), ab, term + " old", null, null), UUID.randomUUID());
+        var second = service.send(b, new SendMessageRequest(UUID.randomUUID(), ab, term + " reply", null, null), UUID.randomUUID());
+        for (int n = 0; n < 52; n++) service.send(a,
+                new SendMessageRequest(UUID.randomUUID(), ab, "page " + n, null, null), UUID.randomUUID());
+        var elsewhere = service.send(a, new SendMessageRequest(UUID.randomUUID(), ac, term + " other", null, null), UUID.randomUUID());
+        assertThat(service.search(a, ab, "needle_%", 50, null).items()).hasSize(2);
+        assertThat(service.search(a, null, "needle_%", 50, null).items()).hasSize(3);
+        assertThat(service.search(c, null, "needle_%", 50, null).items()).hasSize(1);
+        var matches = service.search(a, null, "needle_%", 1, null);
+        assertThat(matches.hasMore()).isTrue();
+        assertThat(service.search(a, null, "needle_%", 1, matches.nextCursor()).items().getFirst().messageId())
+                .isNotEqualTo(matches.items().getFirst().messageId());
+        var around = service.history(a, ab, 50, null, null, first.id());
+        assertThat(around.anchorMessageId()).isEqualTo(first.id());
+        assertThat(around.items()).extracting(message -> message.id()).contains(first.id());
+        assertThat(around.hasMoreNewer()).isTrue();
+        assertThat(service.history(a, ab, 50, null, around.newerCursor(), null).items()).isNotEmpty();
+        assertThatThrownBy(() -> service.deleteForSelf(a, ab, java.util.List.of(first.id(), elsewhere.id())))
+                .isInstanceOf(ApiException.class);
+        assertThat(service.search(a, ab, "needle_%", 50, null).items()).hasSize(2);
+        service.deleteForSelf(a, ab, java.util.List.of(first.id()));
+        service.deleteForSelf(a, ab, java.util.List.of(first.id(), second.id()));
+        assertThat(service.search(a, ab, "needle_%", 50, null).items()).isEmpty();
+        assertThat(service.search(b, ab, "needle_%", 50, null).items()).hasSize(2);
+        assertThatThrownBy(() -> service.history(a, ab, 50, null, null, first.id())).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.clearHistory(c, ab, second.id())).isInstanceOf(ApiException.class);
+        UUID boundary = service.history(a, ab, 50, null).items().getLast().id();
+        var fresh = service.send(b, new SendMessageRequest(UUID.randomUUID(), ab, "after confirmation", null, null), UUID.randomUUID());
+        service.clearHistory(a, ab, boundary);
+        service.clearHistory(a, ab, boundary);
+        assertThat(service.history(a, ab, 50, null).items()).extracting(message -> message.id()).containsExactly(fresh.id());
+        assertThat(service.list(a, 50, null).items().stream().filter(row -> row.id().equals(ab)).findFirst().orElseThrow()
+                .lastMessagePreview()).isEqualTo("after confirmation");
+        var reopened = new ConversationService(repository, new DataSourceTransactionManager(source),
+                mock(SocketEventDispatcher.class), mock(PresenceService.class));
+        assertThat(reopened.history(a, ab, 50, null).items()).hasSize(1);
+        assertThat(reopened.history(b, ab, 50, null).items()).hasSize(50);
+    }
+
     private UUID createUser(JdbcTemplate jdbc) {
         UUID id=UUID.randomUUID();
         jdbc.update("""

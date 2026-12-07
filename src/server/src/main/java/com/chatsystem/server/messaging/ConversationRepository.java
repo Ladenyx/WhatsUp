@@ -113,22 +113,136 @@ public class ConversationRepository {
     }
 
     public MessageWindowResponse history(UUID user, UUID conversation, int limit, MessageCursor cursor) {
-        List<Object> args = new ArrayList<>(List.of(conversation,user));
-        String boundary="";
-        if (cursor != null) {
-            boundary=" AND (m.created_at,m.id) < (?,?)";
-            args.add(Timestamp.from(cursor.time()));args.add(cursor.id());
+        var rows = fetchMessages(user, conversation, limit + 1, cursor, false);
+        boolean more = rows.size() > limit;
+        var items = new ArrayList<>(more ? rows.subList(0, limit) : rows);
+        Collections.reverse(items);
+        boolean newer = cursor != null && !items.isEmpty()
+                && hasMessagesBeyond(user, conversation, items.getLast(), true);
+        return window(items, more, newer, null);
+    }
+
+    public MessageWindowResponse newerHistory(UUID user, UUID conversation, int limit, MessageCursor cursor) {
+        var rows = fetchMessages(user, conversation, limit + 1, cursor, true);
+        boolean more = rows.size() > limit;
+        var items = more ? rows.subList(0, limit) : rows;
+        boolean older = !items.isEmpty() && hasMessagesBeyond(user, conversation, items.getFirst(), false);
+        return window(items, older, more, null);
+    }
+
+    public MessageWindowResponse aroundMessage(UUID user, UUID conversation, int limit, UUID messageId) {
+        var anchors = jdbc.query("""
+                SELECT m.* FROM messages m WHERE m.id=? AND m.conversation_id=? AND m.recalled_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=m.id AND d.user_id=?)
+                """, ConversationRepository::message, messageId, conversation, user);
+        if (anchors.isEmpty()) {
+            throw new ApiException(ErrorCode.NOT_FOUND, "Tin nhắn không còn được phép xem.");
         }
-        args.add(limit+1);
-        var rows = jdbc.query("""
+        var anchor = anchors.getFirst();
+        var boundary = new MessageCursor(anchor.createdAt(), anchor.id());
+        int olderCount = limit / 2;
+        int newerCount = limit - olderCount - 1;
+        var older = fetchMessages(user, conversation, olderCount + 1, boundary, false);
+        var newer = fetchMessages(user, conversation, newerCount + 1, boundary, true);
+        var items = new ArrayList<>(older.subList(0, Math.min(older.size(), olderCount)));
+        Collections.reverse(items);
+        items.add(anchor);
+        items.addAll(newer.subList(0, Math.min(newer.size(), newerCount)));
+        return window(items, older.size() > olderCount, newer.size() > newerCount, messageId);
+    }
+
+    private List<MessageDto> fetchMessages(UUID user, UUID conversation, int count,
+            MessageCursor cursor, boolean newer) {
+        List<Object> args = new ArrayList<>(List.of(conversation, user));
+        String boundary = "";
+        if (cursor != null) {
+            boundary = " AND (m.created_at,m.id) " + (newer ? ">" : "<") + " (?,?)";
+            args.add(Timestamp.from(cursor.time()));
+            args.add(cursor.id());
+        }
+        args.add(count);
+        String order = newer ? " ASC" : " DESC";
+        return jdbc.query("""
                 SELECT m.* FROM messages m WHERE m.conversation_id=? AND NOT EXISTS (
                     SELECT 1 FROM message_deletions d WHERE d.message_id=m.id AND d.user_id=?)
-                """ + boundary + " ORDER BY m.created_at DESC,m.id DESC LIMIT ?", ConversationRepository::message, args.toArray());
-        boolean more=rows.size()>limit;
-        var items=new ArrayList<>(more ? rows.subList(0,limit) : rows);
-        String next=more ? new MessageCursor(items.getLast().createdAt(),items.getLast().id()).encode() : null;
-        Collections.reverse(items);
-        return new MessageWindowResponse(items,next,more,null,false,null);
+                """ + boundary + " ORDER BY m.created_at" + order + ",m.id" + order + " LIMIT ?",
+                ConversationRepository::message, args.toArray());
+    }
+
+    private boolean hasMessagesBeyond(UUID user, UUID conversation, MessageDto boundary, boolean newer) {
+        return !fetchMessages(user, conversation, 1,
+                new MessageCursor(boundary.createdAt(), boundary.id()), newer).isEmpty();
+    }
+
+    private static MessageWindowResponse window(List<MessageDto> items, boolean older, boolean newer, UUID anchor) {
+        String before = older && !items.isEmpty()
+                ? new MessageCursor(items.getFirst().createdAt(), items.getFirst().id()).encode() : null;
+        String after = newer && !items.isEmpty()
+                ? new MessageCursor(items.getLast().createdAt(), items.getLast().id()).encode() : null;
+        return new MessageWindowResponse(items, before, older, after, newer, anchor);
+    }
+
+    public boolean messageIdsBelongTo(UUID conversation, Set<UUID> messageIds) {
+        List<Object> args = new ArrayList<>();
+        args.add(conversation);
+        args.addAll(messageIds);
+        Integer count = jdbc.queryForObject("SELECT count(*) FROM messages WHERE conversation_id=? AND id IN ("
+                + placeholders(messageIds.size()) + ")", Integer.class, args.toArray());
+        return count != null && count == messageIds.size();
+    }
+
+    public void deleteForSelf(UUID user, UUID conversation, Set<UUID> messageIds) {
+        List<Object> args = new ArrayList<>(List.of(user, conversation));
+        args.addAll(messageIds);
+        jdbc.update("""
+                INSERT INTO message_deletions(message_id,user_id)
+                SELECT id,? FROM messages WHERE conversation_id=? AND id IN (
+                """ + placeholders(messageIds.size()) + ") ON CONFLICT DO NOTHING", args.toArray());
+    }
+
+    public void clearHistory(UUID user, UUID conversation, MessageCursor through) {
+        jdbc.update("""
+                INSERT INTO message_deletions(message_id,user_id)
+                SELECT id,? FROM messages WHERE conversation_id=? AND (created_at,id) <= (?,?)
+                ON CONFLICT DO NOTHING
+                """, user, conversation, Timestamp.from(through.time()), through.id());
+    }
+
+    public CursorPage<MessageSearchHitDto> search(UUID user, UUID conversation, String query,
+            int limit, MessageCursor cursor) {
+        List<Object> args = new ArrayList<>(List.of(query, user, query));
+        String scope = "";
+        if (conversation != null) {
+            scope = " AND m.conversation_id=?";
+            args.add(conversation);
+        }
+        if (cursor != null) {
+            scope += " AND (m.created_at,m.id) < (?,?)";
+            args.add(Timestamp.from(cursor.time()));
+            args.add(cursor.id());
+        }
+        args.add(limit + 1);
+        var rows = jdbc.query("""
+                SELECT m.id,m.conversation_id,m.sender_user_id,m.created_at,
+                       substring(m.content_plain FROM greatest(1,strpos(lower(m.content_plain),lower(?))-40) FOR 180) snippet
+                FROM messages m
+                JOIN conversations c ON c.id=m.conversation_id AND c.type='DIRECT' AND c.closed_at IS NULL
+                JOIN conversation_members own ON own.conversation_id=c.id AND own.user_id=? AND own.left_at IS NULL
+                WHERE m.recalled_at IS NULL AND strpos(lower(m.content_plain),lower(?))>0
+                AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=m.id AND d.user_id=own.user_id)
+                """ + scope + " ORDER BY m.created_at DESC,m.id DESC LIMIT ?",
+                (rs, n) -> new MessageSearchHitDto(rs.getObject("id", UUID.class),
+                        rs.getObject("conversation_id", UUID.class), rs.getObject("sender_user_id", UUID.class),
+                        instant(rs, "created_at"), rs.getString("snippet")), args.toArray());
+        boolean more = rows.size() > limit;
+        var items = more ? rows.subList(0, limit) : rows;
+        var last = items.isEmpty() ? null : items.getLast();
+        String next = more ? new MessageCursor(last.createdAt(), last.messageId()).encode() : null;
+        return new CursorPage<>(items, next, more);
+    }
+
+    private static String placeholders(int count) {
+        return String.join(",", Collections.nCopies(count, "?"));
     }
 
     public MessageDto findMessage(UUID id) {
