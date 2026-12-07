@@ -58,6 +58,51 @@ class UserChatServiceLiveTest {
             awaitFx(() -> ((javafx.scene.layout.VBox) navigator.getRoot().lookup("#messageRows")).getChildren().stream()
                     .anyMatch(node -> node.lookupAll(".label").stream().anyMatch(label ->
                             label instanceof javafx.scene.control.Label value && value.getText().contains("Đã lưu"))));
+            fx(() -> {
+                ((javafx.scene.control.TextField) navigator.getRoot().lookup("#messageSearchQuery")).setText(text);
+                ((javafx.scene.control.Button) navigator.getRoot().lookup("#searchMessages")).fire();
+                return null;
+            });
+            awaitFx(() -> ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults"))
+                    .getItems().size() == 1);
+            fx(() -> {
+                ((javafx.scene.control.ComboBox<?>) navigator.getRoot().lookup("#messageSearchScope"))
+                        .getSelectionModel().select(1);
+                ((javafx.scene.control.Button) navigator.getRoot().lookup("#searchMessages")).fire();
+                return null;
+            });
+            awaitFx(() -> ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults"))
+                    .getItems().size() == 1);
+            UUID messageId = fx(() -> {
+                var results = (javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults");
+                results.getSelectionModel().select(0);
+                UUID id = ((MessageSearchHitDto) results.getItems().getFirst()).messageId();
+                results.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,
+                        "", "", javafx.scene.input.KeyCode.ENTER, false, false, false, false));
+                return id;
+            });
+            awaitFx(() -> {
+                var row = navigator.getRoot().lookup("#message-" + messageId);
+                return row != null && row.getStyleClass().contains("chat-search-highlight");
+            });
+            fx(() -> {
+                ((javafx.scene.control.CheckBox) navigator.getRoot().lookup("#select-message-" + messageId)).setSelected(true);
+                return null;
+            });
+            var deleteButton = fx(() -> (javafx.scene.control.Button) navigator.getRoot().lookup("#deleteSelectedMessages"));
+            confirmButton(deleteButton, false);
+            assertNotNull(fx(() -> navigator.getRoot().lookup("#message-" + messageId)));
+            confirmButton(deleteButton, true);
+            awaitFx(() -> navigator.getRoot().lookup("#message-" + messageId) == null);
+            awaitFx(() -> ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults")).getItems().isEmpty());
+            var client = com.chatsystem.user.UserApplication.getChatService();
+            UUID conversation = client.openDirect(null, "user02").get(10, TimeUnit.SECONDS);
+            var extra = client.send(new SendMessageRequest(UUID.randomUUID(), conversation,
+                    "UI clear history", null, null)).get(10, TimeUnit.SECONDS);
+            awaitFx(() -> navigator.getRoot().lookup("#message-" + extra.id()) != null);
+            confirmButton(fx(() -> (javafx.scene.control.Button) navigator.getRoot().lookup("#clearHistoryForSelf")), true);
+            awaitFx(() -> navigator.getRoot().lookup("#message-" + extra.id()) == null);
+            assertTrue(client.history(conversation, null).get(10, TimeUnit.SECONDS).items().isEmpty());
         } finally {
             fx(() -> {
                 com.chatsystem.user.UserApplication.signOut();
@@ -67,6 +112,20 @@ class UserChatServiceLiveTest {
             });
             javafx.application.Platform.exit();
         }
+    }
+
+    private static void confirmButton(javafx.scene.control.Button button, boolean accept) throws Exception {
+        javafx.application.Platform.runLater(button::fire);
+        awaitFx(() -> javafx.stage.Window.getWindows().stream().anyMatch(window -> window.isShowing()
+                && window.getScene().getRoot() instanceof javafx.scene.control.DialogPane));
+        fx(() -> {
+            var dialog = (javafx.scene.control.DialogPane) javafx.stage.Window.getWindows().stream()
+                    .filter(window -> window.isShowing() && window.getScene().getRoot() instanceof javafx.scene.control.DialogPane)
+                    .findFirst().orElseThrow().getScene().getRoot();
+            ((javafx.scene.control.Button) dialog.lookupButton(accept ? javafx.scene.control.ButtonType.OK
+                    : javafx.scene.control.ButtonType.CANCEL)).fire();
+            return null;
+        });
     }
 
     private static <T> T fx(Callable<T> callable) throws Exception {
@@ -132,6 +191,43 @@ class UserChatServiceLiveTest {
                 var denied=assertThrows(ExecutionException.class,
                         () -> outsider.history(conversation,null).get(10,TimeUnit.SECONDS));
                 assertEquals(403,((ApiClientException)denied.getCause()).httpStatus());
+                assertEquals(id, a.search(conversation, "realtime " + id, null).get(10, TimeUnit.SECONDS).items().getFirst().messageId());
+                assertEquals(id, a.search(null, "realtime " + id, null).get(10, TimeUnit.SECONDS).items().getFirst().messageId());
+                var anchor = a.aroundMessage(conversation, id).get(10, TimeUnit.SECONDS);
+                assertEquals(id, anchor.anchorMessageId());
+                assertTrue(anchor.hasMoreNewer());
+                assertFalse(a.newerHistory(conversation, anchor.newerCursor()).get(10, TimeUnit.SECONDS).items().isEmpty());
+                try (var sameUser = new UserChatService(config)) {
+                    sameUser.login("user01", "User@123").get(10, TimeUnit.SECONDS);
+                    sameUser.connect().get(10, TimeUnit.SECONDS);
+                    var deleted = new CompletableFuture<Void>();
+                    sameUser.addListener(event -> {
+                        if (event.eventType() == SocketEventType.MESSAGE_DELETED_FOR_SELF) deleted.complete(null);
+                    });
+                    a.deleteForSelf(conversation, List.of(id)).get(10, TimeUnit.SECONDS);
+                    deleted.get(10, TimeUnit.SECONDS);
+                }
+                assertTrue(a.search(conversation, "realtime " + id, null).get(10, TimeUnit.SECONDS).items().isEmpty());
+                assertEquals(1, reconnected.search(conversation, "realtime " + id, null).get(10, TimeUnit.SECONDS).items().size());
+                assertThrows(ExecutionException.class, () -> a.aroundMessage(conversation, id).get(10, TimeUnit.SECONDS));
+                var extra = a.send(new SendMessageRequest(UUID.randomUUID(), conversation, "bulk delete", null, null))
+                        .get(10, TimeUnit.SECONDS);
+                a.deleteForSelf(conversation, List.of(offlineId, extra.id())).get(10, TimeUnit.SECONDS);
+                a.deleteForSelf(conversation, List.of(offlineId, extra.id())).get(10, TimeUnit.SECONDS);
+                UUID boundary = a.history(conversation, null).get(10, TimeUnit.SECONDS).items().getLast().id();
+                var fresh = reconnected.send(new SendMessageRequest(UUID.randomUUID(), conversation, "after clear", null, null))
+                        .get(10, TimeUnit.SECONDS);
+                a.clearHistory(conversation, boundary).get(10, TimeUnit.SECONDS);
+                a.clearHistory(conversation, boundary).get(10, TimeUnit.SECONDS);
+                assertEquals(List.of(fresh.id()), a.history(conversation, null).get(10, TimeUnit.SECONDS).items().stream()
+                        .map(MessageDto::id).toList());
+                assertTrue(a.search(null, "realtime " + id, null).get(10, TimeUnit.SECONDS).items().isEmpty());
+                assertEquals(50, reconnected.history(conversation, null).get(10, TimeUnit.SECONDS).items().size());
+                try (var loggedInAgain = new UserChatService(config)) {
+                    loggedInAgain.login("user01", "User@123").get(10, TimeUnit.SECONDS);
+                    assertEquals(List.of(fresh.id()), loggedInAgain.history(conversation, null).get(10, TimeUnit.SECONDS)
+                            .items().stream().map(MessageDto::id).toList());
+                }
             }
         }
     }

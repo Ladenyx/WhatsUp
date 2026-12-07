@@ -69,6 +69,36 @@ public final class UserChatService implements AutoCloseable {
         return rest.getAsync("/api/v1/conversations/"+id+"/messages?limit=50"+query(cursor),MessageWindowResponse.class);
     }
 
+    public CompletableFuture<MessageWindowResponse> aroundMessage(UUID conversation, UUID message) {
+        return rest.getAsync("/api/v1/conversations/" + conversation
+                + "/messages?limit=50&aroundMessageId=" + message, MessageWindowResponse.class);
+    }
+
+    public CompletableFuture<MessageWindowResponse> newerHistory(UUID conversation, String cursor) {
+        return rest.getAsync("/api/v1/conversations/" + conversation
+                + "/messages?limit=50&after=" + encode(cursor), MessageWindowResponse.class);
+    }
+
+    public CompletableFuture<JsonNode> deleteForSelf(UUID conversation, List<UUID> messageIds) {
+        return rest.postAsync("/api/v1/conversations/" + conversation + "/messages/delete-for-self",
+                new DeleteMessagesForSelfRequest(messageIds), JsonNode.class);
+    }
+
+    public CompletableFuture<Void> clearHistory(UUID conversation, UUID throughMessageId) {
+        return rest.deleteAsync("/api/v1/conversations/" + conversation + "/history?throughMessageId=" + throughMessageId);
+    }
+
+    public CompletableFuture<CursorPage<MessageSearchHitDto>> search(UUID conversation, String text, String cursor) {
+        String path = conversation == null ? "/api/v1/messages/search"
+                : "/api/v1/conversations/" + conversation + "/messages/search";
+        return rest.getAsync(path + "?limit=50&q=" + encode(text)
+                + (cursor == null ? "" : "&before=" + encode(cursor)), new TypeReference<>() {});
+    }
+
+    private static String encode(String text) {
+        return URLEncoder.encode(text, StandardCharsets.UTF_8);
+    }
+
     public CompletableFuture<MessageDto> send(SendMessageRequest request) {
         var future = new CompletableFuture<MessageDto>();
         var entry = new PendingSend(request,future);
