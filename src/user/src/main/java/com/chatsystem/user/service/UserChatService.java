@@ -1,6 +1,9 @@
 package com.chatsystem.user.service;
 
 import com.chatsystem.common.api.*;
+import com.chatsystem.user.e2ee.*;
+import com.chatsystem.common.dto.e2ee.E2eeModels.Device;
+import java.nio.file.Path;
 import com.chatsystem.common.domain.SessionScope;
 import com.chatsystem.common.domain.MessageDeliveryState;
 import com.chatsystem.common.dto.auth.*;
@@ -29,12 +32,18 @@ public final class UserChatService implements AutoCloseable {
     private final Map<UUID, PendingSend> pending = new ConcurrentHashMap<>();
     private final List<Consumer<SocketEvent<JsonNode>>> listeners = new CopyOnWriteArrayList<>();
     private volatile boolean closed;
+    private final Path keyRoot;
+    private volatile E2eeClientService encryption;
 
-    public UserChatService(ClientConfig config) {
+    public UserChatService(ClientConfig config) { this(config, LocalKeyStore.defaultRoot()); }
+
+    public UserChatService(ClientConfig config, Path keyRoot) {
+        this.keyRoot = keyRoot;
         rest = new RestApiClient(config, session);
         socket = new SocketClient(config, session);
         socket.addEventListener(this::onEvent);
         socket.addNonReconnectableCloseListener(code -> {
+            clearEncryption();
             session.clear();
             failPending(new IllegalStateException("Phiên đã kết thúc."));
             SocketEvent<JsonNode> close = SocketEvent.ephemeral(SocketEventType.SYSTEM_CLOSE, UUID.randomUUID(), null, Instant.now(),
@@ -52,10 +61,34 @@ public final class UserChatService implements AutoCloseable {
             if (response.nextAction()!=AuthNextAction.SESSION_GRANTED)
                 throw new IllegalStateException("Tài khoản cần hoàn tất xác thực/đổi mật khẩu trước khi chat.");
             session.updateSession(response.sessionToken(),response.session());
-        });
+        }).thenCompose(ignored -> CompletableFuture.supplyAsync(() -> {
+            var identity = new LocalKeyStore(keyRoot).load(session.sessionInfo().orElseThrow().user().id());
+            if (closed) throw new CancellationException();
+            session.setDeviceId(identity.device().id());
+            encryption = new E2eeClientService(rest, identity);
+            return identity;
+        })).thenCompose(identity -> rest.postAsync("/api/v1/e2ee/devices", identity.device(), Device.class)).thenAccept(ignored -> {});
     }
 
-    public CompletableFuture<Void> connect() { return socket.connect(); }
+    public CompletableFuture<Void> connect() {
+        return socket.connect();
+    }
+
+    private void refreshGroupKeys(String cursor) {
+        conversations(cursor).thenAccept(page -> {
+            page.items().stream().filter(c -> c.type() == com.chatsystem.common.domain.ConversationType.GROUP)
+                    .forEach(c -> prepareGroup(c.id()).exceptionally(error -> false));
+            if (page.hasMore()) refreshGroupKeys(page.nextCursor());
+        }).exceptionally(error -> null);
+    }
+
+    public CompletableFuture<Boolean> prepareGroup(UUID group) { return encryption.prepare(group); }
+    public boolean groupReady(UUID group) { return encryption != null && encryption.ready(group); }
+    public String messageText(MessageDto message) { return encryption == null ? message.contentPlain() : encryption.text(message); }
+    public void forgetGroup(UUID group) { if (encryption != null) encryption.forget(group); }
+    private CompletableFuture<MessageWindowResponse> decode(MessageWindowResponse window) {
+        return encryption == null ? CompletableFuture.completedFuture(window) : encryption.decode(window);
+    }
     public void addListener(Consumer<SocketEvent<JsonNode>> listener) { listeners.add(listener); }
     public void removeListener(Consumer<SocketEvent<JsonNode>> listener) { listeners.remove(listener); }
 
@@ -69,26 +102,28 @@ public final class UserChatService implements AutoCloseable {
     }
 
     public CompletableFuture<MessageWindowResponse> history(UUID id,String cursor) {
-        return rest.getAsync("/api/v1/conversations/"+id+"/messages?limit=50"+query(cursor),MessageWindowResponse.class);
+        return rest.getAsync("/api/v1/conversations/"+id+"/messages?limit=50"+query(cursor),MessageWindowResponse.class).thenCompose(this::decode);
     }
 
     public CompletableFuture<MessageWindowResponse> aroundMessage(UUID conversation, UUID message) {
         return rest.getAsync("/api/v1/conversations/" + conversation
-                + "/messages?limit=50&aroundMessageId=" + message, MessageWindowResponse.class);
+                + "/messages?limit=50&aroundMessageId=" + message, MessageWindowResponse.class).thenCompose(this::decode);
     }
 
     public CompletableFuture<MessageWindowResponse> newerHistory(UUID conversation, String cursor) {
         return rest.getAsync("/api/v1/conversations/" + conversation
-                + "/messages?limit=50&after=" + encode(cursor), MessageWindowResponse.class);
+                + "/messages?limit=50&after=" + encode(cursor), MessageWindowResponse.class).thenCompose(this::decode);
     }
 
     public CompletableFuture<JsonNode> deleteForSelf(UUID conversation, List<UUID> messageIds) {
         return rest.postAsync("/api/v1/conversations/" + conversation + "/messages/delete-for-self",
-                new DeleteMessagesForSelfRequest(messageIds), JsonNode.class);
+                new DeleteMessagesForSelfRequest(messageIds), JsonNode.class).thenApply(result -> {
+                    encryption.forgetMessages(conversation, messageIds); return result;
+                });
     }
 
     public CompletableFuture<Void> clearHistory(UUID conversation, UUID throughMessageId) {
-        return rest.deleteAsync("/api/v1/conversations/" + conversation + "/history?throughMessageId=" + throughMessageId);
+        return rest.deleteAsync("/api/v1/conversations/" + conversation + "/history?throughMessageId=" + throughMessageId).thenRun(() -> encryption.clearPlaintext(conversation));
     }
 
     public CompletableFuture<CursorPage<MessageSearchHitDto>> search(UUID conversation, String text, String cursor) {
@@ -103,7 +138,8 @@ public final class UserChatService implements AutoCloseable {
     }
 
     public CompletableFuture<GroupDetailDto> createGroup(UUID id, String name, List<UUID> members) {
-        return rest.postAsync("/api/v1/groups", new GroupRequests.Create(id, name, members), GroupDetailDto.class);
+        return rest.postAsync("/api/v1/groups", new GroupRequests.Create(id, name, members), GroupDetailDto.class)
+                .thenCompose(group -> prepareGroup(group.id()).thenApply(ready -> group));
     }
 
     public CompletableFuture<GroupDetailDto> groupDetail(UUID group) {
@@ -119,7 +155,9 @@ public final class UserChatService implements AutoCloseable {
     }
 
     public CompletableFuture<GroupDetailDto> addGroupMembers(UUID group, List<UUID> members) {
-        return rest.postAsync("/api/v1/groups/" + group + "/members", new GroupRequests.Members(members), GroupDetailDto.class);
+        return encryption.rotation(group, members, null).thenCompose(rotation ->
+                rest.postAsync("/api/v1/groups/" + group + "/members", new GroupRequests.Members(members, rotation), GroupDetailDto.class))
+                .thenCompose(detail -> prepareGroup(group).thenApply(ready -> detail));
     }
 
     public CompletableFuture<GroupDetailDto> grantGroupAdmin(UUID group, UUID user) {
@@ -128,7 +166,17 @@ public final class UserChatService implements AutoCloseable {
     }
 
     public CompletableFuture<Void> removeGroupMember(UUID group, UUID user) {
-        return rest.deleteAsync("/api/v1/groups/" + group + "/members/" + user);
+        return encryption.rotation(group, List.of(), user).thenCompose(rotation ->
+                rest.deleteAsync("/api/v1/groups/" + group + "/members/" + user, rotation))
+                .thenCompose(ignored -> prepareGroup(group)).thenAccept(ready -> {});
+    }
+
+    public CompletableFuture<MessageDto> sendGroup(SendMessageRequest draft) {
+        return encryption.encrypt(draft).thenCompose(this::send).whenComplete((message, error) -> {
+            Throwable cause = error;
+            while (cause instanceof CompletionException && cause.getCause() != null) cause = cause.getCause();
+            if (error == null || cause instanceof ApiClientException api && api.apiError().map(value -> value.code() == ErrorCode.E2EE_EPOCH_STALE).orElse(false)) encryption.forgetOutgoing(draft.messageId());
+        });
     }
 
     public CompletableFuture<MessageDto> send(SendMessageRequest request) {
@@ -150,7 +198,7 @@ public final class UserChatService implements AutoCloseable {
             var ack=mapper.treeToValue(event.payload(),SendMessageAckDto.class);
             var request=item.request();
             item.future().complete(new MessageDto(ack.messageId(),ack.conversationId(),
-                    session.sessionInfo().orElseThrow().user().id(),ack.createdAt(),request.contentPlain(),null,null,
+                    session.sessionInfo().orElseThrow().user().id(),ack.createdAt(),request.contentPlain(),request.contentCipher(),request.cryptoMetadata(),
                     null,MessageDeliveryState.STORED));
         }
         if (item!=null && event.eventType()==SocketEventType.SYSTEM_ERROR) {
@@ -158,10 +206,32 @@ public final class UserChatService implements AutoCloseable {
             item.future().completeExceptionally(new ApiClientException(error,error.status()));
         }
         if (event.eventType()==SocketEventType.SESSION_REVOKED) {
+            clearEncryption();
             session.clear();
             failPending(new IllegalStateException("Phiên đăng nhập đã bị thu hồi."));
         }
-        listeners.forEach(listener -> listener.accept(event));
+        var type = event.eventType();
+        if (type == SocketEventType.SYSTEM_CONNECTED && encryption != null && session.isAuthenticated()) refreshGroupKeys(null);
+        if (encryption != null && type == SocketEventType.MESSAGE_DELETED_FOR_SELF) {
+            var ids = new ArrayList<UUID>();
+            event.payload().path("messageIds").forEach(id -> ids.add(UUID.fromString(id.asText())));
+            encryption.forgetMessages(UUID.fromString(event.payload().path("conversationId").asText()), ids);
+        }
+        if (encryption != null && type == SocketEventType.CONVERSATION_CLEARED)
+            encryption.clearPlaintext(UUID.fromString(event.payload().path("conversationId").asText()));
+        if (encryption != null && (type == SocketEventType.E2EE_KEYS_REQUESTED
+                || type == SocketEventType.E2EE_KEY_ENVELOPE_AVAILABLE || type == SocketEventType.GROUP_CREATED
+                || type == SocketEventType.GROUP_MEMBERS_CHANGED || type == SocketEventType.GROUP_ROLE_UPDATED)) {
+            var id = event.payload().path("conversationId").asText();
+            if (!id.isBlank()) prepareGroup(UUID.fromString(id)).whenComplete((ready, error) -> {
+                if (!closed) listeners.forEach(listener -> listener.accept(event));
+            });
+        } else listeners.forEach(listener -> listener.accept(event));
+    }
+
+    private void clearEncryption() {
+        var current = encryption;
+        if (current != null) current.close();
     }
 
     public void logout() {
@@ -172,6 +242,7 @@ public final class UserChatService implements AutoCloseable {
 
     @Override public void close() {
         closed=true;
+        clearEncryption();
         socket.close();
         session.clear();
         failPending(new CancellationException("Session closed"));

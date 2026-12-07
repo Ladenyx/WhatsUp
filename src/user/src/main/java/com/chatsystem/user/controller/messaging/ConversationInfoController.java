@@ -183,7 +183,7 @@ public final class ConversationInfoController implements ViewController {
         name.getStyleClass().add("chat-info-title");
         Label count = sectionLabel("Thành viên (" + group.members().size() + ")");
         count.setId("groupMembersHeading");
-        Label notice = new Label("Chat nhóm mã hóa chưa sẵn sàng.");
+        Label notice = new Label("Tin nhóm mã hóa đầu cuối bằng AES-GCM. Thêm/xóa thành viên sẽ đổi khóa nhóm.");
         notice.setWrapText(true);
         liveFeedback.setText("");
         Button rename = new Button("Đổi tên nhóm");

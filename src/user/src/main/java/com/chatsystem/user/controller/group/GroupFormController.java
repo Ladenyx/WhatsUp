@@ -311,7 +311,7 @@ public final class GroupFormController implements DialogViewController {
         searchSection.setVisible(mode == Mode.CREATE || mode == Mode.ADD);
         description.setText(mode == Mode.RENAME ? "Tên mới sẽ hiển thị với mọi thành viên." : "Chọn bạn bè đủ điều kiện tham gia nhóm.");
         description.setVisible(true);
-        footnote.setText("Nhóm mới chỉ gửi tin khi chat mã hóa sẵn sàng.");
+        footnote.setText("Tin nhóm dùng AES-GCM. Người chưa có khóa sẽ chờ thành viên online cấp khóa.");
         footnote.setVisible(true);
         loadLiveData();
     }

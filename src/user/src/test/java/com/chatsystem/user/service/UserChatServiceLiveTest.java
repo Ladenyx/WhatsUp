@@ -121,7 +121,19 @@ class UserChatServiceLiveTest {
                 return null;
             });
             awaitFx(() -> ((javafx.scene.control.Label) navigator.getRoot().lookup("#conversationTitle")).getText().startsWith(groupName));
-            assertTrue(fx(() -> ((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).isDisabled()));
+            awaitFx(() -> !((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).isDisabled());
+            String groupText = "Encrypted UI " + UUID.randomUUID();
+            fx(() -> {
+                ((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).setText(groupText);
+                ((javafx.scene.control.Button) navigator.getRoot().lookup("#sendMessage")).fire();
+                return null;
+            });
+            awaitFx(() -> navigator.getRoot().lookupAll(".label").stream().anyMatch(node ->
+                    node instanceof javafx.scene.control.Label label && groupText.equals(label.getText())));
+            awaitFx(() -> ((javafx.scene.layout.VBox) navigator.getRoot().lookup("#messageRows")).getChildren().stream()
+                    .anyMatch(row -> row.lookupAll(".label").stream().anyMatch(node -> node instanceof javafx.scene.control.Label label
+                            && groupText.equals(label.getText())) && row.lookupAll(".label").stream().anyMatch(node ->
+                            node instanceof javafx.scene.control.Label label && label.getText().contains("Đã lưu"))));
             fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#groupInfo")).fire(); return null; });
             awaitFx(() -> navigator.getRoot().lookup("#liveGroupName") != null);
             fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#renameConversationGroup")).fire(); return null; });
@@ -279,6 +291,64 @@ class UserChatServiceLiveTest {
                     assertEquals(List.of(fresh.id()), loggedInAgain.history(conversation, null).get(10, TimeUnit.SECONDS)
                             .items().stream().map(MessageDto::id).toList());
                 }
+            }
+        }
+    }
+
+    @Test
+    void encryptedGroupSharesHistoryToNewDeviceAndRotatesWhenRemovingMember(@org.junit.jupiter.api.io.TempDir java.nio.file.Path keys) throws Exception {
+        var config = ClientConfig.fromSystemPropertiesOrDefaults();
+        try (var a = new UserChatService(config, keys.resolve("a")); var b = new UserChatService(config, keys.resolve("b"))) {
+            a.login("user01", "User@123").get(10, TimeUnit.SECONDS);
+            b.login("user02", "User@123").get(10, TimeUnit.SECONDS);
+            a.connect().get(10, TimeUnit.SECONDS); b.connect().get(10, TimeUnit.SECONDS);
+            UUID userB = b.session().sessionInfo().orElseThrow().user().id();
+            UUID userC = a.groupCandidates(null).get(10, TimeUnit.SECONDS).stream()
+                    .filter(user -> user.username().equals("user03")).findFirst().orElseThrow().userId();
+            UUID group = UUID.randomUUID();
+            a.createGroup(group, "Encrypted live group", List.of(userB)).get(10, TimeUnit.SECONDS);
+            var received = new CompletableFuture<Void>();
+            UUID message = UUID.randomUUID();
+            b.addListener(event -> {
+                if (event.eventType() == SocketEventType.MESSAGE_CREATED && message.toString().equals(event.payload().path("id").asText()))
+                    received.complete(null);
+            });
+            var stored = a.sendGroup(new SendMessageRequest(message, group, "Encrypted hello", null, null)).get(10, TimeUnit.SECONDS);
+            received.get(10, TimeUnit.SECONDS);
+            assertNull(stored.contentPlain()); assertNotNull(stored.contentCipher());
+            var first = b.history(group, null).get(10, TimeUnit.SECONDS).items().getFirst();
+            assertEquals("Encrypted hello", b.messageText(first));
+            assertEquals(stored.id(), a.send(new SendMessageRequest(stored.id(), group, null, stored.contentCipher(), stored.cryptoMetadata()))
+                    .get(10, TimeUnit.SECONDS).id());
+            b.close();
+            a.addGroupMembers(group, List.of(userC)).get(10, TimeUnit.SECONDS);
+            var afterAdd = a.sendGroup(new SendMessageRequest(UUID.randomUUID(), group, "After add", null, null)).get(10, TimeUnit.SECONDS);
+            assertNotEquals(stored.cryptoMetadata().get("epochId"), afterAdd.cryptoMetadata().get("epochId"));
+            try (var c = new UserChatService(config, keys.resolve("new-c")); var restarted = new UserChatService(config, keys.resolve("b"))) {
+                c.login("user03", "User@123").get(10, TimeUnit.SECONDS); c.connect().get(10, TimeUnit.SECONDS);
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (!c.prepareGroup(group).get(10, TimeUnit.SECONDS) && System.nanoTime() < deadline) Thread.sleep(50);
+                assertTrue(c.groupReady(group), "Online member shares envelopes when the new device registers");
+                var history = c.history(group, null).get(10, TimeUnit.SECONDS);
+                assertEquals(List.of("Encrypted hello", "After add"), history.items().stream().map(c::messageText).toList());
+                restarted.login("user02", "User@123").get(10, TimeUnit.SECONDS);
+                restarted.connect().get(10, TimeUnit.SECONDS);
+                assertEquals(b.session().deviceId(), restarted.session().deviceId());
+                assertEquals(List.of("Encrypted hello", "After add"), restarted.history(group, null).get(10, TimeUnit.SECONDS)
+                        .items().stream().map(restarted::messageText).toList());
+                a.removeGroupMember(group, userB).get(10, TimeUnit.SECONDS);
+                var afterRemove = a.sendGroup(new SendMessageRequest(UUID.randomUUID(), group, "After remove", null, null)).get(10, TimeUnit.SECONDS);
+                assertNotEquals(afterAdd.cryptoMetadata().get("epochId"), afterRemove.cryptoMetadata().get("epochId"));
+                assertThrows(ExecutionException.class, () -> restarted.history(group, null).get(10, TimeUnit.SECONDS));
+                assertEquals("After remove", c.messageText(c.history(group, null).get(10, TimeUnit.SECONDS).items().getLast()));
+                c.deleteForSelf(group, List.of(stored.id())).get(10, TimeUnit.SECONDS);
+                assertFalse(c.history(group, null).get(10, TimeUnit.SECONDS).items().stream().anyMatch(m -> m.id().equals(stored.id())));
+                assertTrue(a.history(group, null).get(10, TimeUnit.SECONDS).items().stream().anyMatch(m -> m.id().equals(stored.id())));
+                c.clearHistory(group, afterRemove.id()).get(10, TimeUnit.SECONDS);
+                assertTrue(c.groupReady(group), "Clearing history keeps the current sending key");
+                assertTrue(c.history(group, null).get(10, TimeUnit.SECONDS).items().isEmpty());
+                var fresh = c.sendGroup(new SendMessageRequest(UUID.randomUUID(), group, "New after clear", null, null)).get(10, TimeUnit.SECONDS);
+                assertEquals(List.of(fresh.id()), c.history(group, null).get(10, TimeUnit.SECONDS).items().stream().map(MessageDto::id).toList());
             }
         }
     }
