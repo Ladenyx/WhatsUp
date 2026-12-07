@@ -1,5 +1,11 @@
 package com.chatsystem.user.controller.profile;
 
+import com.chatsystem.common.domain.Gender;
+import com.chatsystem.common.dto.profile.ProfileData;
+import com.chatsystem.common.dto.profile.ProfileUpdateRequest;
+import com.chatsystem.desktop.async.SubmitActionGuard;
+import com.chatsystem.desktop.async.LoadFailure;
+import com.chatsystem.user.UserApplication;
 import com.chatsystem.desktop.navigation.View;
 import com.chatsystem.desktop.navigation.ViewController;
 import com.chatsystem.desktop.navigation.ViewNavigator;
@@ -36,7 +42,7 @@ import javafx.stage.StageStyle;
 import javafx.util.StringConverter;
 import org.kordamp.ikonli.javafx.FontIcon;
 
-/** Offline profile & security preview controller; manages profile, password change and E2EE keys. */
+/** Basic live profile editing, with offline previews for profile, security and E2EE controls. */
 public final class ProfileController implements ViewController {
     private static final String CURRENT_EMAIL = ProfileController.class.getName() + ".email";
     private static final PseudoClass RULE_MET = PseudoClass.getPseudoClass("met");
@@ -70,6 +76,9 @@ public final class ProfileController implements ViewController {
     @FXML private Label addressError;
     @FXML private Label dateError;
     @FXML private Label profileNotice;
+    @FXML private Button profileSave;
+    @FXML private Button profileRetry;
+    @FXML private Button clearGenderButton;
 
     @FXML private PasswordField currentPassword;
     @FXML private PasswordField newPassword;
@@ -103,6 +112,13 @@ public final class ProfileController implements ViewController {
     private final List<PasswordField> keyConfirmation = new ArrayList<>();
     private boolean pastingKey;
     private ViewNavigator navigator;
+    private boolean profileLoaded;
+    private boolean liveProfile;
+    private boolean profileActive;
+    private boolean profileBusy;
+    private Object loadedProfileSession;
+    private ProfileUpdateRequest savedProfile;
+    private SubmitActionGuard profileGuard;
 
     @FXML
     private void initialize() {
@@ -144,11 +160,15 @@ public final class ProfileController implements ViewController {
         confirmPassword.textProperty().addListener((observable, old, value) -> updateConfirmation());
 
         setupDatePicker();
+        profileGuard = new SubmitActionGuard(this::profileSessionMarker, busy -> {
+            profileBusy = busy;
+            updateProfileControls();
+        });
     }
 
     private void showIdentity(String name) {
         accountName.setText(name);
-        accountInitials.setText(ConversationAvatar.initials(name));
+        accountInitials.setText(name.isBlank() ? "" : ConversationAvatar.initials(name));
     }
 
     private void setupDatePicker() {
@@ -166,7 +186,10 @@ public final class ProfileController implements ViewController {
                         return LocalDate.parse(string.trim(),
                                 DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT));
                     } catch (Exception ignored) {
-                        return null;
+                        // A blur commits the converter result. Keep the last value so an invalid
+                        // draft is not silently converted to a request that clears the birthday.
+                        dateError.setText("Ngày sinh không hợp lệ");
+                        return birthDate.getValue();
                     }
                 }
                 return null;
@@ -177,20 +200,170 @@ public final class ProfileController implements ViewController {
     @Override
     public void onEnter(ViewNavigator navigator, View view) {
         this.navigator = navigator;
-        if (navigator != null
+        profileGuard.cancel();
+        profileActive = true;
+        liveProfile = UserApplication.getAuthService(navigator).isPresent();
+        changeEmailButton.setVisible(!liveProfile);
+        changeEmailButton.setManaged(!liveProfile);
+        clearProfileErrors();
+        profileNotice.setText("");
+        showProfileRetry(false);
+        if (liveProfile) {
+            reloadProfile();
+        } else if (navigator != null
                 && navigator.getRoot().getProperties().get(CURRENT_EMAIL) instanceof String value) {
             email.setText(value);
         }
+        updateProfileControls();
+    }
+
+    @FXML
+    private void reloadProfile() {
+        if (!profileActive || !liveProfile || profileGuard.isSubmitting()) {
+            return;
+        }
+        clearProfileFields();
+        clearProfileErrors();
+        profileLoaded = false;
+        loadedProfileSession = null;
+        showProfileRetry(false);
+        profileNotice.setText("Đang tải hồ sơ...");
+        Object expectedSession = profileSessionMarker();
+        var service = UserApplication.getAuthService(navigator).orElseThrow();
+        profileGuard.submit(service::getProfile, profile -> {
+            fillProfile(profile);
+            profileLoaded = true;
+            loadedProfileSession = expectedSession;
+            profileNotice.setText("");
+            updateProfileControls();
+        }, failure -> {
+            profileNotice.setText(failure.message());
+            showProfileRetry(!failure.isPermissionOrSessionLoss());
+            updateProfileControls();
+        });
+    }
+
+    private Object profileSessionMarker() {
+        return navigator == null ? null : UserApplication.getAuthService(navigator)
+                .flatMap(service -> service.sessionStore().sessionToken()).orElse(null);
+    }
+
+    private void updateProfileControls() {
+        boolean unavailable = liveProfile && (!profileLoaded
+                || !Objects.equals(loadedProfileSession, profileSessionMarker()));
+        boolean disabled = !profileActive || profileBusy || unavailable;
+        fullName.setDisable(disabled);
+        address.setDisable(disabled);
+        birthDate.setDisable(disabled);
+        genderMale.setDisable(disabled);
+        genderFemale.setDisable(disabled);
+        genderOther.setDisable(disabled);
+        clearGenderButton.setDisable(disabled);
+        profileSave.setDisable(disabled);
+        profileSave.setText(profileBusy && profileLoaded ? "Đang lưu..." : "Lưu thay đổi");
+        profileRetry.setDisable(profileBusy);
+    }
+
+    private void clearProfileFields() {
+        savedProfile = null;
+        username.clear();
+        fullName.clear();
+        email.clear();
+        address.clear();
+        birthDate.setValue(null);
+        birthDate.getEditor().clear();
+        gender.selectToggle(null);
+        showIdentity("");
+        emailChangeForm.setVisible(false);
+        emailChangeForm.setManaged(false);
+        newEmail.clear();
+        emailPassword.clear();
+    }
+
+    private void clearProfileErrors() {
+        nameError.setText("");
+        addressError.setText("");
+        dateError.setText("");
+        emailError.setText("");
+        emailPasswordError.setText("");
+    }
+
+    private void showProfileRetry(boolean shown) {
+        profileRetry.setVisible(shown);
+        profileRetry.setManaged(shown);
+    }
+
+    private void fillProfile(ProfileData profile) {
+        savedProfile = new ProfileUpdateRequest(stripNameWhitespace(profile.fullName()),
+                normalizeAddress(profile.address()), profile.dateOfBirth(), profile.gender());
+        username.setText(profile.username());
+        email.setText(profile.email());
+        fullName.setText(profile.fullName());
+        address.setText(profile.address() == null ? "" : profile.address());
+        birthDate.setValue(profile.dateOfBirth());
+        gender.selectToggle(profile.gender() == null ? null : switch (profile.gender()) {
+            case MALE -> genderMale;
+            case FEMALE -> genderFemale;
+            case OTHER -> genderOther;
+        });
+        showIdentity(profile.fullName());
     }
 
     @FXML
     private void saveProfile() {
+        if (!profileActive || profileGuard.isSubmitting()) {
+            return;
+        }
+        profileNotice.setText("");
+        if (liveProfile && (!profileLoaded
+                || !Objects.equals(loadedProfileSession, profileSessionMarker()))) {
+            clearProfileFields();
+            profileLoaded = false;
+            profileNotice.setText("Không thể lưu khi chưa tải được hồ sơ cho phiên hiện tại.");
+            updateProfileControls();
+            return;
+        }
         String name = stripNameWhitespace(fullName.getText());
-        if (validateProfile(name)) {
+        if (!validateProfile(name)) {
+            return;
+        }
+        var service = UserApplication.getAuthService(navigator);
+        if (!liveProfile) {
             fullName.setText(name);
             showIdentity(name);
             profileNotice.setText("Đã lưu thay đổi hồ sơ");
+            return;
         }
+        String raw = birthDate.getEditor().getText().trim();
+        LocalDate date = raw.isEmpty() ? null : LocalDate.parse(raw,
+                DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT));
+        Gender selected = gender.getSelectedToggle() == genderMale ? Gender.MALE
+                : gender.getSelectedToggle() == genderFemale ? Gender.FEMALE
+                : gender.getSelectedToggle() == genderOther ? Gender.OTHER : null;
+        var update = new ProfileUpdateRequest(name, normalizeAddress(address.getText()), date, selected);
+        if (update.equals(savedProfile)) {
+            profileNotice.setText("Chưa có thay đổi để lưu");
+            return;
+        }
+        profileGuard.submit(() -> service.orElseThrow().updateProfile(update), profile -> {
+            fillProfile(profile);
+            profileNotice.setText("Đã lưu thay đổi hồ sơ");
+        }, this::onProfileSaveFailure);
+    }
+
+    private void onProfileSaveFailure(LoadFailure failure) {
+        if (failure.isPermissionOrSessionLoss()) {
+            clearProfileFields();
+            profileLoaded = false;
+            loadedProfileSession = null;
+        }
+        profileNotice.setText(failure.message());
+        updateProfileControls();
+    }
+
+    private static String normalizeAddress(String value) {
+        String normalized = value == null ? "" : stripNameWhitespace(value);
+        return normalized.isEmpty() ? null : normalized;
     }
 
     private static String stripNameWhitespace(String name) {
@@ -210,18 +383,21 @@ public final class ProfileController implements ViewController {
     }
 
     private boolean validateProfile(String name) {
-        String addr = address.getText().trim();
+        String addr = stripNameWhitespace(address.getText());
         nameError.setText(name.isEmpty() ? "Nhập họ tên"
+                : name.indexOf('\0') >= 0 ? "Họ tên chứa ký tự không hợp lệ"
                 : name.codePointCount(0, name.length()) > 100 ? "Họ tên tối đa 100 ký tự" : "");
-        addressError.setText(addr.codePointCount(0, addr.length()) > 255 ? "Địa chỉ tối đa 255 ký tự" : "");
+        addressError.setText(addr.indexOf('\0') >= 0 ? "Địa chỉ chứa ký tự không hợp lệ"
+                : addr.codePointCount(0, addr.length()) > 255 ? "Địa chỉ tối đa 255 ký tự" : "");
         try {
             String raw = birthDate.getEditor().getText().trim();
             LocalDate date = raw.isEmpty() ? null : LocalDate.parse(raw,
                     DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT));
-            dateError.setText(date != null && date.isAfter(LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")))
-                    ? "Ngày sinh phải là hôm nay hoặc trước đó" : "");
+            dateError.setText(date != null && (date.getYear() < 1
+                    || date.isAfter(LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"))))
+                    ? "Ngày sinh không hợp lệ" : "");
         } catch (Exception ex) {
-            dateError.setText("Nhập ngày sinh theo dạng dd/mm/yyyy");
+            dateError.setText("Ngày sinh không hợp lệ");
         }
         return nameError.getText().isEmpty() && addressError.getText().isEmpty() && dateError.getText().isEmpty();
     }
@@ -233,6 +409,9 @@ public final class ProfileController implements ViewController {
 
     @FXML
     private void changeEmail() {
+        if (liveProfile) {
+            return;
+        }
         emailChangeForm.setManaged(true);
         emailChangeForm.setVisible(true);
         profileNotice.setText("");
@@ -252,6 +431,9 @@ public final class ProfileController implements ViewController {
 
     @FXML
     private void requestEmailVerification() {
+        if (liveProfile) {
+            return;
+        }
         String proposed = newEmail.getText().trim();
         String current = emailPassword.getText();
         validateNewEmail();
@@ -523,6 +705,14 @@ public final class ProfileController implements ViewController {
 
     @Override
     public void onLeave() {
+        profileActive = false;
+        profileGuard.cancel();
+        profileLoaded = false;
+        loadedProfileSession = null;
+        if (liveProfile) {
+            clearProfileFields();
+        }
+        updateProfileControls();
         clearKey();
         if (emailPassword != null) emailPassword.clear();
         if (currentPassword != null) currentPassword.clear();

@@ -1,0 +1,16 @@
+$kind: http-request
+name: 05-unchanged-after-rejection
+order: 5000
+url: '{{baseUrl}}/profile'
+method: GET
+headers:
+  Content-Type: application/json
+  Authorization: 'Bearer {{userToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('invalid request did not overwrite profile', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().fullName).to.eql('U03 Smoke');
+      });

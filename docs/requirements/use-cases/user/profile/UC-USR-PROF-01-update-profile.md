@@ -84,7 +84,7 @@
 
 - **Business Rules (BR)**:
   - **BR-01**: Tên đăng nhập (`username`) là thông tin định danh cố định, chỉ hiển thị ở chế độ đọc và không được phép chỉnh sửa tại giao diện này theo [DEC-07](../../../../decisions/account-lifecycle.md).
-  - **BR-02**: Ràng buộc dữ liệu hồ sơ cá nhân: Họ tên bắt buộc (1–100 ký tự sau khi cắt khoảng trắng thừa); ngày sinh hợp lệ và không ở tương lai; giới tính bắt buộc (Nam/Nữ/Khác); địa chỉ là tùy chọn (tối đa 255 ký tự sau khi cắt khoảng trắng thừa) theo [DEC-07](../../../../decisions/account-lifecycle.md).
+  - **BR-02**: Ràng buộc dữ liệu hồ sơ cá nhân: Họ tên bắt buộc (1–100 ký tự sau khi cắt khoảng trắng thừa); ngày sinh nếu có phải hợp lệ và không ở tương lai; giới tính tùy chọn (Nam/Nữ/Khác), không tự gán mặc định; địa chỉ là tùy chọn (tối đa 255 ký tự sau khi cắt khoảng trắng thừa) theo [DEC-07](../../../../decisions/account-lifecycle.md).
   - **BR-03**: Cập nhật thông tin cá nhân và đổi địa chỉ email là hai quy trình nghiệp vụ độc lập. Thao tác đổi email bắt buộc phải xác thực mật khẩu hiện tại và hoàn tất xác minh mã 6 chữ số gửi tới email mới theo [DEC-06](../../../../decisions/password-reset-and-email.md).
   - **BR-04**: Địa chỉ email của tài khoản phải là duy nhất trên toàn hệ thống (không phân biệt chữ hoa, chữ thường sau khi cắt khoảng trắng thừa). Email cũ chỉ bị thay thế sau khi máy chủ xác nhận email mới đã được xác minh thành công.
 - **Non-Functional Requirements (NFR)**:
