@@ -628,7 +628,7 @@ paths:
         '410':
           $ref: '#/components/responses/ApiErrorResponse'
 
-  # Relationship endpoints are specified here first; runtime wiring follows in PR-2..PR-5.
+  # Relationship management U-06..U-11 on the Contacts screen.
   # All relationship writes lock the normalized pair before checking or changing its state (DEC-03).
   /friends:
     get:
@@ -660,6 +660,28 @@ paths:
                   $ref: '#/components/schemas/FriendDto'
         '400':
           $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /friends/online:
+    get:
+      tags: [Relationships]
+      summary: Bạn bè đang online của phiên User Client (U-11)
+      description: Tương đương GET /friends?onlineOnly=true, cùng bộ lọc tên và nguồn presence trong bộ nhớ Server.
+      operationId: listOnlineFriends
+      parameters:
+        - $ref: '#/components/parameters/RelationshipName'
+      responses:
+        '200':
+          description: Bạn bè ONLINE; [] khi không có kết quả
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FriendDto'
         '401':
           $ref: '#/components/responses/ApiErrorResponse'
         '403':
