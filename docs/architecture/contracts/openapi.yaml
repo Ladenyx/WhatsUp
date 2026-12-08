@@ -42,6 +42,7 @@ paths:
     post:
       tags: [Auth]
       summary: Đăng nhập vào User Client hoặc Admin App
+      description: Chỉ USER_CLIENT nhận quyền chuyển tiếp. EMAIL_VERIFICATION_REQUIRED có maskedEmail và resendAvailableAt. Mật khẩu tạm không bao giờ cấp phiên ứng dụng; mật khẩu tạm đã hết hạn trả RESOURCE_EXPIRED. 429 kèm Retry-After.
       operationId: login
       security: []
       requestBody:
@@ -61,8 +62,12 @@ paths:
           $ref: '#/components/responses/ApiErrorResponse'
         '403':
           $ref: '#/components/responses/ApiErrorResponse'
-        '429':
+        '400':
           $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
 
   /auth/logout:
     post:
@@ -88,6 +93,221 @@ paths:
               schema:
                 $ref: '#/components/schemas/SessionInfo'
         '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations:
+    post:
+      tags: [Auth]
+      summary: Tạo yêu cầu đăng ký tạm và gửi mã OTP 6 chữ số qua email (U-01, U-SCR-02)
+      operationId: createRegistration
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRegistrationRequest'
+      responses:
+        '201':
+          description: Đã tạo yêu cầu đăng ký tạm (hạn 30 phút) và gửi OTP (hạn 10 phút)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationChallengeResponse'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations/username-availability:
+    get:
+      tags: [Auth]
+      operationId: checkRegistrationUsername
+      summary: Kiểm tra username đúng định dạng và chưa thuộc users (không giữ chỗ bởi yêu cầu tạm)
+      security: []
+      parameters:
+        - name: username
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Kết quả kiểm tra tại thời điểm yêu cầu; Server kiểm tra lại khi hoàn tất
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsernameAvailabilityResponse'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations/{registrationId}/email:
+    patch:
+      tags: [Auth]
+      operationId: changeRegistrationEmail
+      summary: Đổi email yêu cầu tạm, vô hiệu mã cũ và gửi mã mới; không gia hạn 30 phút
+      description: Email khác chờ 30 giây từ lần phát hành gần nhất; cùng email chờ 60 giây. Tối đa 5 mã/giờ theo yêu cầu và email đích. Lỗi 429 kèm Retry-After.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeRegistrationEmailRequest'
+      responses:
+        '200':
+          description: Mã mới đã được gửi tới email, hạn yêu cầu gốc không đổi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationChallengeResponse'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations/{registrationId}/verify:
+    post:
+      tags: [Auth]
+      summary: Xác minh mã OTP 6 chữ số cho yêu cầu đăng ký tạm (U-01, U-SCR-03)
+      operationId: verifyRegistrationCode
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailCodeRequest'
+      responses:
+        '200':
+          description: Đã xác minh email, cấp completionToken để hoàn tất Bước 4
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyRegistrationResponse'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations/{registrationId}/resend-code:
+    post:
+      tags: [Auth]
+      summary: Gửi lại mã OTP mới cho yêu cầu đăng ký còn hạn (cooldown 60s, tối đa 5 lần/giờ)
+      operationId: resendRegistrationCode
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      responses:
+        '200':
+          description: Đã vô hiệu mã cũ và gửi mã OTP 10 phút mới (không kéo dài hạn 30 phút của yêu cầu)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationChallengeResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations/{registrationId}/complete:
+    post:
+      tags: [Auth]
+      summary: Hoàn tất thông tin cá nhân và tạo tài khoản chính thức (U-01 Bước 4)
+      operationId: completeRegistration
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteRegistrationRequest'
+      responses:
+        '201':
+          description: Đã tạo tài khoản người dùng ACTIVE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticatedUserSummary'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations/{registrationId}:
+    delete:
+      tags: [Auth]
+      summary: Chủ động hủy yêu cầu đăng ký tạm trước khi hoàn tất (DEC-06)
+      operationId: cancelRegistration
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      responses:
+        '204':
+          description: Đã đánh dấu hủy yêu cầu tạm và vô hiệu hóa mã OTP liên quan
+
+  /auth/verify-account-email:
+    post:
+      tags: [Auth]
+      summary: Xác minh email tài khoản theo quyền EMAIL_VERIFICATION_REQUIRED
+      operationId: verifyAccountEmail
+      description: "Yêu cầu `Authorization: Bearer <transitionToken>` với quyền `EMAIL_VERIFICATION_REQUIRED`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailCodeRequest'
+      responses:
+        '204':
+          description: Đã xác minh email cho tài khoản
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/resend-account-email:
+    post:
+      tags: [Auth]
+      operationId: resendAccountEmail
+      summary: Gửi lại mã ACCOUNT_EMAIL bằng Bearer transitionToken
+      description: Kiểm tra lại ACTIVE và email đích; chờ 60 giây, tối đa 5 mã/giờ/tài khoản. Không gia hạn quyền chuyển tiếp gốc. 429 kèm Retry-After.
+      responses:
+        '200':
+          description: Mã mới đã gửi; token và hạn quyền chuyển tiếp gốc không đổi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
           $ref: '#/components/responses/ApiErrorResponse'
 
   /auth/password-resets:
@@ -119,7 +339,7 @@ paths:
         '400':
           $ref: '#/components/responses/ApiErrorResponse'
         '429':
-          $ref: '#/components/responses/ApiErrorResponse'
+          $ref: '#/components/responses/RateLimitedResponse'
         '502':
           $ref: '#/components/responses/ApiErrorResponse'
         '503':
@@ -1007,7 +1227,28 @@ components:
         minimum: 2000
         maximum: 2100
 
+    RegistrationId:
+      name: registrationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
   responses:
+    RateLimitedResponse:
+      description: Bị giới hạn; chờ đủ số giây trong Retry-After trước khi thử lại, không tự gửi lặp
+      headers:
+        Retry-After:
+          description: Số giây còn phải chờ do Server tính, làm tròn lên
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+
     ApiErrorResponse:
       description: Phản hồi lỗi chuẩn ApiError
       content:
@@ -1160,9 +1401,115 @@ components:
             - type: 'null'
         transitionToken:
           type: [string, 'null']
+        maskedEmail:
+          type: [string, 'null']
+          description: Có khi EMAIL_VERIFICATION_REQUIRED
+        resendAvailableAt:
+          type: [string, 'null']
+          format: date-time
+          description: Có khi EMAIL_VERIFICATION_REQUIRED; mốc Server cho phép gửi lại
         transitionExpiresAt:
           type: [string, 'null']
           format: date-time
+
+    UsernameAvailabilityResponse:
+      type: object
+      required: [available]
+      properties:
+        available:
+          type: boolean
+
+    ChangeRegistrationEmailRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+
+    CreateRegistrationRequest:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          minLength: 6
+          maxLength: 30
+          pattern: '^[A-Za-z0-9_-]{6,30}$'
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          description: Giữ nguyên hoa thường/khoảng trắng; đủ chữ hoa, chữ thường, chữ số và ký hiệu ASCII in được, không tính khoảng trắng (DEC-07)
+          minLength: 8
+          maxLength: 128
+
+    RegistrationChallengeResponse:
+      type: object
+      required: [registrationId, maskedEmail, registrationExpiresAt, codeExpiresAt, resendAvailableAt]
+      properties:
+        registrationId:
+          type: string
+          format: uuid
+        maskedEmail:
+          type: string
+          minLength: 1
+        registrationExpiresAt:
+          type: string
+          format: date-time
+        codeExpiresAt:
+          type: string
+          format: date-time
+        resendAvailableAt:
+          type: string
+          format: date-time
+
+    VerifyEmailCodeRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+
+    VerifyRegistrationResponse:
+      type: object
+      required: [registrationId, completionToken, registrationExpiresAt]
+      properties:
+        registrationId:
+          type: string
+          format: uuid
+        completionToken:
+          type: string
+          minLength: 1
+        registrationExpiresAt:
+          type: string
+          format: date-time
+
+    CompleteRegistrationRequest:
+      type: object
+      required: [completionToken, fullName]
+      properties:
+        completionToken:
+          type: string
+          minLength: 1
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        address:
+          type: [string, 'null']
+          maxLength: 255
+        dateOfBirth:
+          type: [string, 'null']
+          format: date
+        gender:
+          oneOf:
+            - $ref: '#/components/schemas/Gender'
+            - type: 'null'
 
     ForcePasswordChangeRequest:
       type: object
@@ -1170,6 +1517,7 @@ components:
       properties:
         newPassword:
           type: string
+          description: Giữ nguyên hoa thường/khoảng trắng; phải có chữ hoa ASCII, chữ thường ASCII, chữ số và ký hiệu ASCII in được (không tính khoảng trắng), theo DEC-07
           minLength: 8
           maxLength: 128
 

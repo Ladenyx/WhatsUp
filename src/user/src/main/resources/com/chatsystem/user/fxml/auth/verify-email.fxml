@@ -38,7 +38,7 @@
                             <Label fx:id="feedback" visible="false" managed="false" wrapText="true"
                                    styleClass="auth-inline-error,auth-error"/>
                             <HBox alignment="CENTER">
-                                <Button fx:id="authVerifyResend" text="Gửi lại mã" disable="true"
+                                <Button fx:id="authVerifyResend" text="Gửi lại mã" onAction="#resend" disable="true"
                                         styleClass="auth-link"/>
                             </HBox>
                             <Button fx:id="authVerifySubmit" text="Xác minh" onAction="#verify"

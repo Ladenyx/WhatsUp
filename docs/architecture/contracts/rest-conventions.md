@@ -55,7 +55,20 @@ Theo [DEC-06](../../decisions/password-reset-and-email.md) và [DEC-07](../../de
 | `EMAIL_VERIFICATION_REQUIRED` | Tài khoản đã có mật khẩu thường hợp lệ (`password_hash IS NOT NULL`) nhưng `email_verified_at IS NULL` (ví dụ sau khi Admin đổi `email` tại `PATCH /api/v1/admin/users/{userId}`) | `transitionToken` (ngắn hạn, không lưu `user_sessions`) | Chỉ gọi xác minh/gửi lại mã email (`U-SCR-03`), không cấp phiên ứng dụng |
 | `FORCE_PASSWORD_CHANGE_REQUIRED` | Đăng nhập bằng mật khẩu tạm còn hạn 15 phút (`INITIAL_SETUP`, `USER_RESET`, `ADMIN_RESET`) | `transitionToken` dùng chung mốc `expiresAt` của `password_reset_tokens` | Chỉ gọi `POST /api/v1/auth/force-password-change` (`U-SCR-05`), không gia hạn khi thao tác; khi lưu mật khẩu mới thành công, Server cập nhật đồng thời `password_hash` và `email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP)` (không gửi thêm OTP thứ hai cho `INITIAL_SETUP` / `ADMIN_RESET`) |
 
-### 2.4. Ghi nhận lượt mở ứng dụng (`launchId`)
+### 2.4. Đăng ký tạm và xác minh email (`U-01`, `U-02`)
+
+- `GET /auth/registrations/username-availability?username=...` kiểm tra định dạng và duy nhất trong `users`, không giữ chỗ bởi `pending_registrations`. Server kiểm tra lại khi tạo và hoàn tất; trùng tài khoản trả `409 CONFLICT` với `details[].field = username|email`.
+- Request DTO chỉ mang dữ liệu và che `toString()`; Service trả lỗi tiếng Việt `400 VALIDATION_ERROR`, chi tiết trường có `code = VALIDATION_FAILED`. JSON sai cấu trúc vẫn trả lỗi định dạng.
+- Điều hướng giữa các bước và lịch sử không tự gửi DELETE. Hủy chủ động chờ Server xác nhận; đóng cửa sổ chỉ gửi yêu cầu hủy best-effort, không khẳng định thành công nếu chưa có phản hồi. Sau khi hoàn tất, Client bỏ ID yêu cầu để không gửi DELETE thừa.
+- Mỗi yêu cầu đăng ký có hạn riêng 30 phút. Yêu cầu mới cùng email/username đang tạm không hủy yêu cầu cũ. Chỉ khi tạo `users` thành công mới hủy các yêu cầu tạm khác cùng email; hủy sau hoàn tất không xóa tài khoản.
+- `PATCH /auth/registrations/{id}/email` cho đổi địa chỉ sau ít nhất **30 giây** từ lần phát hành mã gần nhất; cùng địa chỉ hoặc `/resend-code` chờ **60 giây**. Tối đa **5 mã/giờ** theo yêu cầu và email đích, đổi qua nhiều địa chỉ không bỏ qua hạn mức. Mã cũ bị vô hiệu; `expires_at` yêu cầu gốc không đổi.
+- DDL giữ hạn lưu của mã bằng `issued_at + 10 phút`; hạn sử dụng thực tế là `min(code.expires_at, pending.expires_at)`, và `codeExpiresAt` phản ánh hạn thực tế này. Không sửa DDL để cắt ngắn mã.
+- Nhánh `EMAIL_VERIFICATION_REQUIRED` chỉ cấp cho `USER_CLIENT`, kèm `maskedEmail`, `resendAvailableAt`, `transitionExpiresAt` (10 phút). `POST /auth/verify-account-email` và `POST /auth/resend-account-email` xác thực bằng **Bearer transitionToken**, không chấp nhận phiên ứng dụng thay quyền này. Gửi lại mã `ACCOUNT_EMAIL` chờ 60 giây, tối đa 5 mã/giờ/tài khoản, kiểm tra lại trạng thái/email và không gia hạn quyền gốc.
+- Mật khẩu tạm chỉ đối chiếu lần phát hành mới nhất, không PBKDF2 toàn bộ lịch sử đã hoàn tất/thu hồi. Hạn 15 phút được kiểm tra lại khi lưu mật khẩu mới.
+- `429 RATE_LIMITED` luôn kèm `Retry-After` là số giây **làm tròn lên**. Client đếm ngược theo Server, không tự retry. Login thử sai mặc định 5 lượt/180s, các đợt sau 3 lượt/360s rồi 900s; cấu hình qua `chatsystem.auth.login-*`. Thành công hợp lệ đặt lại bộ đếm; entry không hoạt động 24 giờ được dọn (`login-reset-after-seconds`), không dọn khóa đang hiệu lực.
+- Mật khẩu mới được lưu cùng xác minh email và hoàn tất reset token trong một transaction; sau đó tất cả phiên `USER_CLIENT` và `ADMIN_APP` của tài khoản bị thu hồi, người dùng tự đăng nhập lại. `POST /auth/password-resets` công khai thuộc U-05, **chưa nằm trong triển khai này**.
+
+### 2.5. Ghi nhận lượt mở ứng dụng (`launchId`)
 
 - Khi tiến trình `User Client` khởi động, ứng dụng sinh một `launchId` (`UUID`) lưu trong bộ nhớ suốt vòng đời tiến trình.
 - Khi gọi `POST /api/v1/auth/login` với `scope = USER_CLIENT`, client gửi kèm `launchId`. Sau khi cấp phiên thành công, Server gọi `public.record_app_open(user_id, launch_id, 'USER_CLIENT')` trong cùng transaction cấp phiên.
@@ -261,10 +274,15 @@ Chi tiết schema request/response cho Đợt 1 nằm tại [openapi.yaml](opena
 | Auth | `POST /api/v1/auth/login` | Public | `U-02`, `A-SCR-01` | Bảo |
 | Auth | `POST /api/v1/auth/logout` | `USER_CLIENT` \| `ADMIN_APP` | `U-02`, `A-SCR-01` | Bảo |
 | Auth | `GET /api/v1/auth/me` | `USER_CLIENT` \| `ADMIN_APP` | `U-02`, `A-SCR-01` | Bảo |
+| Auth | `GET /api/v1/auth/registrations/username-availability` | Public | `U-01` | Bảo |
+| Auth | `PATCH /api/v1/auth/registrations/{registrationId}/email` | Public | `U-01` | Bảo |
 | Auth | `POST /api/v1/auth/registrations` | Public | `U-01` | Bảo |
 | Auth | `POST /api/v1/auth/registrations/{registrationId}/verify` | Public | `U-01` | Bảo |
 | Auth | `POST /api/v1/auth/registrations/{registrationId}/resend-code` | Public | `U-01` | Bảo |
+| Auth | `POST /api/v1/auth/registrations/{registrationId}/complete` | Public (Completion token) | `U-01` | Bảo |
 | Auth | `DELETE /api/v1/auth/registrations/{registrationId}` | Public | `U-01` | Bảo |
+| Auth | `POST /api/v1/auth/resend-account-email` | Transition token | `U-02` | Bảo |
+| Auth | `POST /api/v1/auth/verify-account-email` | Transition token | `U-02` | Bảo |
 | Auth | `POST /api/v1/auth/password-resets` | Public | `U-05` | Bảo |
 | Auth | `POST /api/v1/auth/force-password-change` | Transition token | `U-05`, `A-04` | Bảo |
 | Messaging | `GET /api/v1/conversations` | `USER_CLIENT` | `U-14`, `U-SCR-07` | Kiệt |

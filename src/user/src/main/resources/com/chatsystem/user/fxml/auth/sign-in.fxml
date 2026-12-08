@@ -55,8 +55,14 @@
                                            styleClass="auth-error,auth-inline-error"/>
                                 </VBox>
                             </VBox>
+                            <Label fx:id="authSignInSuccess" visible="false" managed="false" wrapText="true"
+                                   focusTraversable="false" styleClass="auth-success"/>
                             <Label fx:id="authSignInFeedback" visible="false" managed="false" wrapText="true"
-                                   focusTraversable="false" styleClass="auth-error"/>
+                                   focusTraversable="true" styleClass="auth-error"/>
+                            <HBox fx:id="authSignInVerifyActions" visible="false" managed="false" spacing="12">
+                                <Button fx:id="authSignInVerifyEmail" text="Xác minh email" onAction="#verifyEmail" styleClass="auth-link"/>
+                                <Button fx:id="authSignInBackToLogin" text="Quay lại đăng nhập" onAction="#backToLogin" styleClass="auth-link"/>
+                            </HBox>
                             <Button fx:id="authSignInSubmit" text="Đăng nhập" onAction="#submit" defaultButton="true"
                                     maxWidth="Infinity" styleClass="auth-primary"/>
                             <HBox alignment="CENTER" spacing="4">

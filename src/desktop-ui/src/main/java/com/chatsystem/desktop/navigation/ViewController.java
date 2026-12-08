@@ -12,4 +12,9 @@ public interface ViewController {
 
     default void onLeave() {
     }
+
+    /** Window disposal, distinct from moving between cached steps of a flow. */
+    default void onClose() {
+        onLeave();
+    }
 }
