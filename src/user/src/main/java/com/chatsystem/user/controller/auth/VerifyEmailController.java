@@ -2,6 +2,7 @@ package com.chatsystem.user.controller.auth;
 
 import com.chatsystem.common.api.ErrorCode;
 import com.chatsystem.common.dto.auth.LoginResponse;
+import com.chatsystem.common.dto.profile.ProfileData;
 import com.chatsystem.common.dto.auth.RegistrationChallengeResponse;
 import com.chatsystem.common.dto.auth.VerifyRegistrationResponse;
 import com.chatsystem.desktop.async.LoadFailure;
@@ -35,6 +36,7 @@ public final class VerifyEmailController extends AuthFormController {
     private RegistrationChallengeResponse challenge;
     private LoginResponse accountChallenge;
     private UserViewInputs.ProfileEmailVerification profileFlow;
+    private ProfileData previewProfile;
     private SubmitActionGuard guard;
     private final Timeline timer = new Timeline();
     private Instant resendAt;
@@ -113,6 +115,7 @@ public final class VerifyEmailController extends AuthFormController {
         challenge = null;
         accountChallenge = null;
         profileFlow = null;
+        previewProfile = null;
         codeInvalid = false;
         if (input instanceof UserViewInputs.ProfileEmailVerification profile) {
             profileFlow = profile;
@@ -133,13 +136,20 @@ public final class VerifyEmailController extends AuthFormController {
         updateControls();
     }
 
+    /** Offline profile preview only; never grants credentials or calls SMTP. */
+    public void setPreviewProfile(ProfileData profile) { previewProfile = profile; }
+
     @FXML private void verify() {
         if (authVerifySubmit.isDisabled()) { return; }
         resending = false;
         showMessage(feedback, "");
         var auth = UserApplication.getAuthService(navigator);
         String submitted = code();
-        if (profileFlow != null && auth.isPresent()) {
+        if (profileFlow != null && auth.isEmpty() && previewProfile != null) {
+            var completed = profileFlow;
+            profileFlow = null;
+            completed.onVerified().accept(previewProfile);
+        } else if (profileFlow != null && auth.isPresent()) {
             guard.submit(() -> auth.orElseThrow().verifyEmailChange(submitted), profile -> {
                 var completed = profileFlow;
                 profileFlow = null;
@@ -263,7 +273,8 @@ public final class VerifyEmailController extends AuthFormController {
         long seconds = secondsUntil(resendAt);
         authVerifyResend.setDisable(busy || seconds > 0 || (flow == null && accountChallenge == null && profileFlow == null)
                 || UserApplication.getAuthService(navigator).isEmpty());
-        authVerifyResend.setText(busy && resending ? "Đang gửi..." : seconds > 0 ? "Gửi lại mã (" + seconds + "s)" : "Gửi lại mã");
+        authVerifyResend.setText(busy && resending ? "Đang gửi..." : seconds > 0
+                ? profileFlow != null ? "Gửi lại sau " + seconds + " giây" : "Gửi lại mã (" + seconds + "s)" : "Gửi lại mã");
     }
 
     @Override public void onClose() {

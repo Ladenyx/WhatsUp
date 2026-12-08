@@ -404,3 +404,113 @@
     -fx-font-size: 13px;
     -fx-text-fill: -cs-muted;
 }
+
+/* U-DLG-01 email edit/OTP steps, Figma 149:5956 and 149:5994. */
+.profile-email-page {
+    -fx-padding: 40px 32px 32px;
+    -fx-min-height: 540px;
+}
+.profile-email-page .profile-field-label,
+.profile-email-page .profile-note {
+    -fx-font-size: 12px;
+}
+.profile-email-help {
+    -fx-font-size: 14px;
+    -fx-text-fill: -cs-muted;
+}
+.profile-email-target {
+    -fx-font-size: 14px;
+    -fx-font-weight: 600;
+    -fx-text-fill: -cs-text;
+}
+.profile-email-page .text-field {
+    -fx-min-height: 40px;
+    -fx-pref-height: 40px;
+    -fx-background-color: -cs-surface;
+    -fx-border-color: -cs-border-strong;
+    -fx-background-radius: 4px;
+    -fx-border-radius: 4px;
+    -fx-padding: 0 8px;
+}
+.profile-email-page .profile-secret .text-field {
+    -fx-padding: 0 44px 0 8px;
+}
+.profile-email-page .profile-button,
+.profile-email-page .profile-dialog-cancel {
+    -fx-min-height: 40px;
+    -fx-pref-height: 40px;
+    -fx-background-radius: 4px;
+    -fx-border-radius: 4px;
+    -fx-font-size: 14px;
+    -fx-font-weight: 600;
+}
+.profile-email-page .profile-email-digits .text-field {
+    -fx-min-width: 45px;
+    -fx-pref-width: 45px;
+    -fx-max-width: 45px;
+    -fx-min-height: 56px;
+    -fx-pref-height: 56px;
+    -fx-max-height: 56px;
+    -fx-alignment: center;
+    -fx-font-size: 20px;
+    -fx-font-weight: 600;
+}
+.profile-email-resend {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+    -fx-font-size: 12px;
+    -fx-text-fill: -cs-brand-text;
+    -fx-cursor: hand;
+}
+.profile-email-resend:disabled {
+    -fx-opacity: 1;
+    -fx-text-fill: -cs-muted;
+}
+.profile-notice:error {
+    -fx-text-fill: -cs-danger;
+}
+.profile-email-page .profile-dialog-cancel {
+    -fx-background-color: -cs-surface;
+    -fx-border-color: -cs-border-strong;
+    -fx-text-fill: -cs-text;
+}
+.profile-email-page .profile-dialog-cancel:hover,
+.profile-email-page .profile-dialog-cancel:focused {
+    -fx-background-color: -cs-hover;
+    -fx-border-color: -cs-focus;
+}
+.profile-email-page .profile-button.accent:disabled {
+    -fx-opacity: 1;
+    -fx-border-color: transparent;
+    -fx-background-color: -cs-surface-subtle;
+    -fx-text-fill: -cs-muted;
+}
+.dialog-pane.profile-email-dialog {
+    -fx-padding: 0;
+}
+.profile-email-dialog > .content,
+.profile-email-dialog > .header-panel {
+    -fx-padding: 0;
+    -fx-background-color: -cs-surface;
+}
+.profile-email-dialog-header {
+    -fx-padding: 20px 24px 16px 32px;
+    -fx-border-color: transparent transparent -cs-border transparent;
+    -fx-border-width: 0 0 1px;
+}
+.profile-email-dialog-title {
+    -fx-font-size: 20px;
+    -fx-font-weight: 600;
+    -fx-text-fill: -cs-text;
+}
+.profile-email-dialog-close {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+    -fx-min-width: 24px;
+    -fx-font-size: 20px;
+    -fx-text-fill: -cs-muted;
+}
+.profile-email-dialog-close:hover {
+    -fx-background-color: -cs-hover;
+}

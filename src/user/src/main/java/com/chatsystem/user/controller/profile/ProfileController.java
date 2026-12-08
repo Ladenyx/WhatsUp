@@ -6,12 +6,17 @@ import com.chatsystem.desktop.client.ApiClientException;
 import com.chatsystem.desktop.navigation.ViewInput;
 import com.chatsystem.user.navigation.UserViewInputs;
 import com.chatsystem.common.dto.profile.ProfileData;
+import com.chatsystem.common.dto.profile.EmailChangeChallengeResponse;
+import com.chatsystem.user.controller.auth.VerifyEmailController;
+import javafx.scene.Node;
+import javafx.scene.control.TabPane;
+import java.time.Instant;
 import com.chatsystem.common.dto.profile.ProfileUpdateRequest;
 import com.chatsystem.desktop.async.SubmitActionGuard;
 import com.chatsystem.desktop.async.LoadFailure;
 import com.chatsystem.user.UserApplication;
 import com.chatsystem.desktop.navigation.View;
-import com.chatsystem.desktop.navigation.ViewController;
+import com.chatsystem.desktop.navigation.DialogViewController;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.user.UserViews;
 import com.chatsystem.user.control.ConversationAvatar;
@@ -47,11 +52,21 @@ import javafx.util.StringConverter;
 import org.kordamp.ikonli.javafx.FontIcon;
 
 /** Live profile/security flows; E2EE controls and offline previews remain independent. */
-public final class ProfileController implements ViewController {
+public final class ProfileController implements DialogViewController {
     private static final String CURRENT_EMAIL = ProfileController.class.getName() + ".email";
     private static final PseudoClass RULE_MET = PseudoClass.getPseudoClass("met");
     private static final PseudoClass RULE_PROGRESS_FILLED = PseudoClass.getPseudoClass("filled");
     private static final PseudoClass RULE_PROGRESS_COMPLETE = PseudoClass.getPseudoClass("complete");
+
+    @FXML private TabPane profileTabs;
+    @FXML private VBox profileDetails, emailVerification;
+    @FXML private VerifyEmailController emailVerificationController;
+    @FXML private TextField emailPasswordVisible;
+    @FXML private Button showEmailPassword;
+    @FXML private Label emailRequestNotice;
+    private boolean emailChallengeActive;
+    private boolean emailVerificationEntered;
+    private Dialog<ButtonType> profileDialog;
 
     @FXML private TextField username;
     @FXML private Label accountName;
@@ -135,7 +150,7 @@ public final class ProfileController implements ViewController {
         genderOther.setToggleGroup(gender);
 
         for (Label feedback : List.of(nameError, addressError, dateError, emailError, emailPasswordError,
-                currentPasswordError, newPasswordError, confirmPasswordError, keyError, profileNotice, passwordNotice)) {
+                currentPasswordError, newPasswordError, confirmPasswordError, keyError, profileNotice, passwordNotice, emailRequestNotice)) {
             feedback.visibleProperty().bind(feedback.textProperty().isNotEmpty());
             feedback.managedProperty().bind(feedback.visibleProperty());
         }
@@ -144,6 +159,7 @@ public final class ProfileController implements ViewController {
         initKeyDigits(keyConfirmDigits, keyConfirmation, "profileKeyConfirm", "Mã khôi phục nhập lại");
         updateKeySubmit();
 
+        bridge(emailPassword, emailPasswordVisible, showEmailPassword);
         bridge(currentPassword, currentPasswordVisible, showCurrentPassword);
         bridge(newPassword, newPasswordVisible, showNewPassword);
         bridge(confirmPassword, confirmPasswordVisible, showConfirmPassword);
@@ -181,6 +197,8 @@ public final class ProfileController implements ViewController {
         cancelEmailChange.setDisable(securityBusy);
         newEmail.setDisable(unavailable);
         emailPassword.setDisable(unavailable);
+        emailPasswordVisible.setDisable(unavailable);
+        showEmailPassword.setDisable(unavailable);
         passwordSave.setDisable(unavailable);
         for (var field : List.of(currentPassword, newPassword, confirmPassword, currentPasswordVisible, newPasswordVisible, confirmPasswordVisible)) {
             field.setDisable(unavailable);
@@ -225,10 +243,12 @@ public final class ProfileController implements ViewController {
         profileGuard.cancel();
         profileActive = true;
         liveProfile = UserApplication.getAuthService(navigator).isPresent();
+        showProfilePage(profileDetails);
         changeEmailButton.setVisible(true);
         changeEmailButton.setManaged(true);
         clearProfileErrors();
         profileNotice.setText("");
+        profileNotice.pseudoClassStateChanged(PseudoClass.getPseudoClass("error"), false);
         showProfileRetry(false);
         if (liveProfile) {
             reloadProfile();
@@ -317,6 +337,7 @@ public final class ProfileController implements ViewController {
         dateError.setText("");
         emailError.setText("");
         emailPasswordError.setText("");
+        emailRequestNotice.setText("");
     }
 
     private void showProfileRetry(boolean shown) {
@@ -441,8 +462,8 @@ public final class ProfileController implements ViewController {
     @FXML
     private void changeEmail() {
         if (!profileActive || securityBusy || (liveProfile && !profileLoaded)) { return; }
-        emailChangeForm.setManaged(true);
-        emailChangeForm.setVisible(true);
+        showProfilePage(emailChangeForm);
+        emailRequestNotice.setText("");
         profileNotice.setText("");
         newEmail.requestFocus();
     }
@@ -453,8 +474,8 @@ public final class ProfileController implements ViewController {
         newEmail.clear();
         emailError.setText("");
         emailPasswordError.setText("");
-        emailChangeForm.setVisible(false);
-        emailChangeForm.setManaged(false);
+        emailRequestNotice.setText("");
+        showProfilePage(profileDetails);
         changeEmailButton.requestFocus();
     }
 
@@ -471,29 +492,80 @@ public final class ProfileController implements ViewController {
         if (liveProfile) {
             var auth = UserApplication.getAuthService(navigator).orElseThrow();
             securityGuard.submit(() -> auth.requestEmailChange(proposed, current), challenge -> {
-                emailPassword.clear();
-                closeDialog();
-                navigator.navigate(UserViews.VERIFY_EMAIL, new UserViewInputs.ProfileEmailVerification(challenge,
-                        profile -> {
-                            auth.acceptProfileEmail(profile);
-                            returnToProfile("Đã cập nhật email");
-                        }, () -> returnToProfile(""), this::returnToProfile));
+                showEmailVerification(challenge, null);
             }, failure -> {
                 if (sessionLost(failure)) { return; }
                 String field = failure.cause() instanceof ApiClientException error
                         ? error.apiError().flatMap(api -> api.details().stream().findFirst()).map(detail -> detail.field()).orElse("") : "";
                 if (field.equals("currentPassword")) { emailPasswordError.setText(failure.message()); }
                 else if (field.equals("newEmail") || failure.httpStatus() == 409) { emailError.setText(failure.message()); }
-                else { profileNotice.setText(failure.message()); }
+                else { emailRequestNotice.setText(failure.message()); }
             });
             return;
         }
-        email.setText(proposed);
-        if (navigator != null) {
-            navigator.getRoot().getProperties().put(CURRENT_EMAIL, proposed);
+        var preview = new ProfileData(username.getText(), proposed, fullName.getText(), address.getText(),
+                birthDate.getValue(), gender.getSelectedToggle() == genderMale ? Gender.MALE
+                : gender.getSelectedToggle() == genderFemale ? Gender.FEMALE
+                : gender.getSelectedToggle() == genderOther ? Gender.OTHER : null);
+        Instant now = Instant.now();
+        String masked = proposed.substring(0, 1) + "***" + proposed.substring(proposed.indexOf('@'));
+        showEmailVerification(new EmailChangeChallengeResponse(masked, now.plusSeconds(600), now.plusSeconds(60)), preview);
+    }
+
+    private void showEmailVerification(EmailChangeChallengeResponse challenge, ProfileData preview) {
+        emailPassword.clear();
+        emailChallengeActive = true;
+        showProfilePage(emailVerification);
+        emailVerificationEntered = true;
+        emailVerificationController.onEnter(navigator, UserViews.VERIFY_EMAIL,
+                new UserViewInputs.ProfileEmailVerification(challenge, profile -> {
+                    UserApplication.getAuthService(navigator).ifPresent(auth -> auth.acceptProfileEmail(profile));
+                    if (!liveProfile) { navigator.getRoot().getProperties().put(CURRENT_EMAIL, profile.email()); }
+                    fillProfile(profile);
+                    returnToProfile("Đã cập nhật email", false);
+                }, () -> returnToProfile("", false), message -> returnToProfile(message, true)));
+        emailVerificationController.setPreviewProfile(preview);
+        emailVerification.lookup("#authVerifyDigit1").requestFocus();
+    }
+
+    private void showProfilePage(Node page) {
+        for (Node candidate : List.of(profileDetails, emailChangeForm, emailVerification)) {
+            candidate.setVisible(candidate == page);
+            candidate.setManaged(candidate == page);
         }
-        cancelEmailChange();
-        profileNotice.setText("Đã cập nhật email");
+        profileTabs.setPrefWidth(page == profileDetails ? 640 : 720);
+        profileTabs.setPrefHeight(page == profileDetails ? 448 : 650);
+        if (profileDialog != null) {
+            boolean emailStep = page != profileDetails;
+            var pane = profileDialog.getDialogPane();
+            pane.getStyleClass().remove("profile-email-dialog");
+            if (emailStep) { pane.getStyleClass().add("profile-email-dialog"); }
+            if (emailStep) {
+                Label title = new Label("Hồ sơ & Bảo mật");
+                title.getStyleClass().add("profile-email-dialog-title");
+                HBox.setHgrow(title, javafx.scene.layout.Priority.ALWAYS);
+                title.setMaxWidth(Double.MAX_VALUE);
+                Button close = new Button("×");
+                close.setAccessibleText("Đóng Hồ sơ & Bảo mật");
+                close.getStyleClass().add("profile-email-dialog-close");
+                close.setOnAction(event -> profileDialog.close());
+                HBox header = new HBox(12, title, close);
+                header.getStyleClass().add("profile-email-dialog-header");
+                header.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                pane.setHeader(header);
+            } else { pane.setHeader(null); }
+            Node buttons = pane.lookup(".button-bar");
+            if (buttons != null) { buttons.setVisible(!emailStep); buttons.setManaged(!emailStep); }
+            profileDialog.setWidth(emailStep ? 720 : 640);
+            profileDialog.setHeight(emailStep ? Math.min(790, javafx.stage.Screen.getPrimary().getVisualBounds().getHeight() - 48) : 520);
+        }
+    }
+
+    @Override
+    public void configureDialog(Dialog<ButtonType> dialog) {
+        profileDialog = dialog;
+        dialog.getDialogPane().getStylesheets().add(Objects.requireNonNull(
+                getClass().getResource("/com/chatsystem/user/css/profile.css")).toExternalForm());
     }
 
     private void validateNewEmail() {
@@ -533,9 +605,12 @@ public final class ProfileController implements ViewController {
         confirmPassword.clear();
     }
 
-    private void returnToProfile(String notice) {
-        if (!navigator.goBack()) { navigator.reset(UserViews.CONVERSATIONS); }
-        navigator.showModal(UserViews.PROFILE, new UserViewInputs.ProfileNotice(notice));
+    private void returnToProfile(String notice, boolean error) {
+        emailChallengeActive = false;
+        emailVerificationController.onLeave();
+        cancelEmailChange();
+        profileNotice.pseudoClassStateChanged(PseudoClass.getPseudoClass("error"), error);
+        profileNotice.setText(notice);
     }
 
     private boolean sessionLost(LoadFailure failure) {
@@ -762,7 +837,10 @@ public final class ProfileController implements ViewController {
     }
 
     private static void bridge(PasswordField masked, TextField visible, Button button) {
-        FontIcon icon = (FontIcon) button.getGraphic();
+        Node hiddenIcon = button.getGraphic();
+        FontIcon shownIcon = new FontIcon("fth-eye");
+        shownIcon.setIconSize(hiddenIcon instanceof FontIcon icon ? icon.getIconSize() : 20);
+        shownIcon.setMouseTransparent(true);
         String fieldName = masked.getAccessibleText().toLowerCase(Locale.ROOT);
         visible.textProperty().bindBidirectional(masked.textProperty());
         button.setOnAction(event -> {
@@ -776,7 +854,7 @@ public final class ProfileController implements ViewController {
             masked.setManaged(!reveal);
             button.setText(reveal ? "Ẩn" : "Hiện");
             button.setAccessibleText((reveal ? "Ẩn " : "Hiện ") + fieldName);
-            icon.setIconLiteral(reveal ? "fth-eye" : "fth-eye-off");
+            button.setGraphic(reveal ? shownIcon : hiddenIcon);
             TextField next = reveal ? visible : masked;
             next.requestFocus();
             next.selectRange(anchor, caret);
@@ -788,6 +866,11 @@ public final class ProfileController implements ViewController {
         profileActive = false;
         profileGuard.cancel();
         securityGuard.cancel();
+        if (emailVerificationEntered) {
+            if (emailChallengeActive) { emailVerificationController.onClose(); }
+            else { emailVerificationController.onLeave(); }
+        }
+        emailChallengeActive = false;
         profileLoaded = false;
         loadedProfileSession = null;
         if (liveProfile) {
