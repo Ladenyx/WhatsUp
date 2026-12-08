@@ -68,6 +68,7 @@ public final class ChatHistoryController {
     @FXML private Label selectionBarNote;
     @FXML private Button deleteSelectedButton;
     @FXML private Button aiAssistantButton;
+    @FXML private Button aiRefineButton;
 
     private ViewNavigator navigator;
     private ConversationCatalog catalog;
@@ -81,6 +82,8 @@ public final class ChatHistoryController {
 
     @FXML
     private void initialize() {
+        aiRefineButton.setDisable(draftField.getText().isBlank());
+        draftField.textProperty().addListener((obs, old, value) -> aiRefineButton.setDisable(value.isBlank()));
         for (Node node : List.of(normalHeader, selectionHeader, composer, selectionActionBar,
                 historyScroll, emptyHistory)) {
             node.managedProperty().bind(node.visibleProperty());
@@ -98,10 +101,18 @@ public final class ChatHistoryController {
 
     @FXML
     private void openAssistant() {
+        openAssistant(UserViewInputs.AiMode.RECOMMEND, aiAssistantButton);
+    }
+
+    @FXML
+    private void refineDraft() {
+        openAssistant(UserViewInputs.AiMode.REFINE, aiRefineButton);
+    }
+
+    private void openAssistant(UserViewInputs.AiMode mode, Button anchor) {
         closeMessageMenu();
         String conversationId = conversation.id();
         String draft = draftField.getText();
-        var mode = draft.isBlank() ? UserViewInputs.AiMode.RECOMMEND : UserViewInputs.AiMode.REFINE;
         var input = new UserViewInputs.AiAssistant(conversationId, mode, draft, suggestion -> {
             if (conversation.id().equals(conversationId) && draftField.getText().equals(draft)) {
                 draftField.setText(suggestion);
@@ -109,7 +120,7 @@ public final class ChatHistoryController {
                 draftField.positionCaret(suggestion.length());
             }
         });
-        var popup = navigator.showPopover(UserViews.AI_ASSISTANT, aiAssistantButton, input, assistant -> {
+        var popup = navigator.showPopover(UserViews.AI_ASSISTANT, anchor, input, assistant -> {
             assistant.setArrowLocation(Popover.ArrowLocation.BOTTOM_RIGHT);
             assistant.setArrowSize(0);
             assistant.setCornerRadius(12);
@@ -123,7 +134,7 @@ public final class ChatHistoryController {
             pane.setPrefWidth(Math.min(pane.getPrefWidth(), availableWidth));
             assistant.getRoot().getStylesheets().addAll(pane.getStylesheets());
             assistant.showingProperty().addListener((observable, wasShowing, showing) ->
-                    aiAssistantButton.pseudoClassStateChanged(ASSISTANT_OPEN, showing));
+                    anchor.pseudoClassStateChanged(ASSISTANT_OPEN, showing));
         });
 
         positionAssistant(popup);

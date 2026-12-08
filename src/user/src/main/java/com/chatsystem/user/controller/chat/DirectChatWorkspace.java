@@ -8,6 +8,11 @@ import com.chatsystem.common.dto.group.GroupDetailDto;
 import com.chatsystem.user.controller.group.GroupFormController;
 import com.chatsystem.user.navigation.UserViewInputs;
 import com.chatsystem.common.dto.messaging.*;
+import com.chatsystem.common.dto.ai.*;
+import com.chatsystem.common.domain.AiAssistMode;
+import javafx.scene.layout.Region;
+import javafx.stage.PopupWindow.AnchorLocation;
+import atlantafx.base.controls.Popover;
 import com.chatsystem.common.socket.*;
 import com.chatsystem.desktop.async.*;
 import com.chatsystem.desktop.navigation.ViewNavigator;
@@ -66,6 +71,8 @@ public final class DirectChatWorkspace {
     private final Label title;
     private final Label feedback = new Label();
     private final Button send;
+    private final Button aiRefine;
+    private final Button aiRecommend;
     private final Button older = new Button("Tải tin cũ");
     private final Button newer = new Button("Tải tin mới hơn");
     private final Button latest = new Button("Tin mới nhất");
@@ -103,6 +110,7 @@ public final class DirectChatWorkspace {
     private boolean active;
     private boolean historyBusy;
     private boolean mutating;
+    private boolean permissionDenied;
     private boolean viewingSearchResults;
     private boolean refreshingList;
     private boolean updatingConversations;
@@ -126,6 +134,8 @@ public final class DirectChatWorkspace {
         status = node(chat, "conversationStatus", Label.class);
         avatar = node(chat, "conversationAvatar", ConversationAvatar.class);
         send = node(chat, "sendMessage", Button.class);
+        aiRefine = node(chat, "aiRefineButton", Button.class);
+        aiRecommend = node(chat, "aiAssistantButton", Button.class);
         infoButton = node(chat, "conversationInfo", Button.class);
         historyArea = (VBox) chat.getCenter();
         var historyStack = (StackPane) scroll.getParent();
@@ -233,6 +243,7 @@ public final class DirectChatWorkspace {
 
     public void leave() {
         active = false;
+        navigator.closePopover();
         service.removeListener(listener);
         if (peerDialog != null) peerDialog.close();
         tasks.cancelAll();
@@ -347,12 +358,16 @@ public final class DirectChatWorkspace {
         historyPane.setOnRetry(() -> loadLatest());
         historyPane.apply(ViewLoadState.empty());
         draft.setDisable(true);
-        draft.textProperty().addListener((obs, old, value) -> updateActions());
+        draft.textProperty().addListener((obs, old, value) -> {
+            navigator.closePopover();
+            updateActions();
+        });
         draft.setOnKeyPressed(event -> {
             if (event.getCode() == KeyCode.ENTER && !event.isShiftDown()) { event.consume(); sendDraft(); }
         });
         send.setOnAction(event -> sendDraft());
-        var ai = node(chat, "aiAssistantButton", Button.class); ai.setVisible(false); ai.setManaged(false);
+        aiRefine.setOnAction(event -> openAssistant(AiAssistMode.REFINE, aiRefine));
+        aiRecommend.setOnAction(event -> openAssistant(AiAssistMode.RECOMMEND, aiRecommend));
         infoButton.setOnAction(event -> showConversationInfo());
 
         newer.setId("loadNewerMessages"); latest.setId("loadLatestMessages");
@@ -373,6 +388,58 @@ public final class DirectChatWorkspace {
         });
         updateActions();
         showConversation();
+    }
+
+    private List<AiAssistContextMessageDto> aiContext() {
+        UUID user = service.session().sessionInfo().map(info -> info.user().id()).orElse(null);
+        return messages.values().stream()
+                .filter(message -> message.conversationId().equals(selected) && message.recalledAt() == null
+                        && message.state().isAcceptedByServer())
+                .sorted(Comparator.comparing(MessageDto::createdAt).thenComparing(message -> message.id().toString()).reversed())
+                .flatMap(message -> service.searchableText(message).filter(text -> !text.isBlank())
+                        .map(text -> new AiAssistContextMessageDto(Objects.equals(user, message.senderUserId()) ? "Bạn"
+                                : groupMemberNames.getOrDefault(message.senderUserId(), title.getText()), message.createdAt(), text)).stream())
+                .limit(50).toList().reversed();
+    }
+
+    private void openAssistant(AiAssistMode mode, Button anchor) {
+        if (!active || selected == null || draft.isDisabled()) return;
+        UUID conversation = selected;
+        String originalDraft = draft.getText();
+        var context = aiContext();
+        if (mode == AiAssistMode.REFINE && originalDraft.isBlank()) { showError("Nhập bản nháp để viết lại."); return; }
+        if (mode == AiAssistMode.RECOMMEND && context.isEmpty()) { showError("Chưa có ngữ cảnh hợp lệ để gợi ý."); return; }
+        var request = new AiAssistRequest(conversation, mode, originalDraft, context);
+        var session = service.session().sessionToken().orElse(null);
+        java.util.function.BooleanSupplier current = () -> active && conversation.equals(selected)
+                && originalDraft.equals(draft.getText()) && Objects.equals(session, service.session().sessionToken().orElse(null))
+                && !draft.isDisabled();
+        var input = new UserViewInputs.AiAssistant(conversation.toString(), UserViewInputs.AiMode.valueOf(mode.name()),
+                originalDraft, suggestion -> {
+                    if (!current.getAsBoolean()) return;
+                    draft.setText(suggestion); draft.requestFocus(); draft.positionCaret(suggestion.length());
+                }, () -> tasks.track(service.aiAssist(request)).whenComplete((value, error) -> Platform.runLater(() -> {
+                    if (error == null || !current.getAsBoolean()) return;
+                    var failure = LoadFailure.fromThrowable(error);
+                    if (failure.isSessionExpired() || failure.isPermissionDenied()) showFailure(error);
+                })), current);
+        var popup = navigator.showPopover(UserViews.AI_ASSISTANT, anchor, input, assistant -> {
+            assistant.setArrowLocation(Popover.ArrowLocation.BOTTOM_RIGHT);
+            assistant.setArrowSize(0); assistant.setCornerRadius(12);
+            assistant.setHeaderAlwaysVisible(false); assistant.setCloseButtonEnabled(false);
+            assistant.getStyleClass().add("chat-ai-popup");
+            var pane = (Region) assistant.getContentNode();
+            navigator.getRoot().layout();
+            var insets = composer.getInsets();
+            pane.setPrefWidth(Math.min(pane.getPrefWidth(), composer.getWidth() - insets.getLeft() - insets.getRight()));
+            assistant.getRoot().getStylesheets().addAll(pane.getStylesheets());
+        });
+        popup.getRoot().applyCss(); popup.getRoot().layout();
+        var bounds = composer.localToScreen(composer.getLayoutBounds());
+        double right = bounds.getMaxX() - composer.getInsets().getRight();
+        popup.setAnchorLocation(AnchorLocation.WINDOW_BOTTOM_RIGHT);
+        popup.setAnchorY(bounds.getMinY() - 8); popup.setAnchorX(right);
+        Platform.runLater(() -> { if (popup.isShowing()) popup.setAnchorX(right); });
     }
 
     private void showConversationInfo() {
@@ -462,12 +529,14 @@ public final class DirectChatWorkspace {
 
     private void select(UUID conversation) {
         selected = conversation;
+        permissionDenied = false;
         var summary = summaries.get(conversation);
         selectedGroup = summary != null && summary.type() == ConversationType.GROUP;
         groupMemberNames.clear();
         groupLoader.reset();
         historyLoader.reset();
         navigator.closeDrawer();
+        navigator.closePopover();
         title.setText(summary == null ? "Hội thoại " + conversation : summary.title());
         messages.clear();
         selectedMessageIds.clear(); selectionMode = false;
@@ -488,14 +557,18 @@ public final class DirectChatWorkspace {
         viewingSearchResults = false;
         highlightedMessage = null;
         if (selectedGroup) {
-            groupStatus.setText("Đang tải thông tin nhóm...");
-            UUID id = selected;
-            groupLoader.load(id, () -> service.groupDetail(id).thenCompose(group ->
-                    service.prepareGroup(id).thenApply(ready -> group)));
-            updateActions();
+            refreshGroupDetails();
             return;
         }
         loadLatestHistory();
+    }
+
+    private void refreshGroupDetails() {
+        groupStatus.setText("Đang tải thông tin nhóm...");
+        UUID id = selected;
+        groupLoader.load(id, () -> service.groupDetail(id).thenCompose(group ->
+                service.prepareGroup(id).thenApply(ready -> group)));
+        updateActions();
     }
 
     private void loadLatestHistory() {
@@ -689,6 +762,7 @@ public final class DirectChatWorkspace {
     private void applySelfChange(JsonNode payload, boolean clear) {
         UUID conversation = UUID.fromString(payload.get("conversationId").asString());
         if (conversation.equals(selected)) {
+            navigator.closePopover();
             if (!clear) {
                 payload.get("messageIds").forEach(value -> {
                     UUID id = UUID.fromString(value.asString());
@@ -804,8 +878,10 @@ public final class DirectChatWorkspace {
         latest.setDisable(selected == null || historyBusy);
         updateLatestVisibility();
         groupInfo.setDisable(selected == null);
-        draft.setDisable(selected == null || (selectedGroup && !service.groupReady(selected)));
+        draft.setDisable(selected == null || permissionDenied || (selectedGroup && !service.groupReady(selected)));
         send.setDisable(draft.isDisabled() || draft.getText().isBlank());
+        aiRefine.setDisable(draft.isDisabled() || draft.getText().isBlank());
+        aiRecommend.setDisable(draft.isDisabled() || aiContext().isEmpty());
         deleteSelected.setText("Xóa phía mình (" + selectedMessageIds.size() + ")");
         deleteSelected.setDisable(mutating || selectedMessageIds.isEmpty());
     }
@@ -836,11 +912,11 @@ public final class DirectChatWorkspace {
             summaries.remove(id);
             renderConversations();
             refreshConversations(null);
-            if (id.equals(selected) && selectedGroup) loadLatest();
+            if (id.equals(selected) && selectedGroup) refreshGroupDetails();
         }
         if (event.eventType() == SocketEventType.E2EE_KEYS_REQUESTED
                 || event.eventType() == SocketEventType.E2EE_KEY_ENVELOPE_AVAILABLE) {
-            if (selectedGroup && selected != null && selected.toString().equals(event.payload().path("conversationId").asText())) loadLatest();
+            if (selectedGroup && selected != null && selected.toString().equals(event.payload().path("conversationId").asText())) refreshGroupDetails();
         }
         if (event.eventType() == SocketEventType.MESSAGE_CREATED) {
             UUID conversation = UUID.fromString(event.payload().get("conversationId").asString());
@@ -878,6 +954,7 @@ public final class DirectChatWorkspace {
                 selectedGroup = false;
                 title.setText("Bạn không còn truy cập được nhóm này");
                 navigator.closeDrawer();
+                navigator.closePopover();
                 renderConversations();
                 updateActions();
             }
@@ -891,7 +968,7 @@ public final class DirectChatWorkspace {
         title.setText(state.data().name());
         groupStatus.setText(service.groupReady(selected) ? state.data().members().size() + " thành viên · Mã hóa đầu cuối"
                 : "Đang chờ thành viên có khóa online để cấp khóa. Chưa thể gửi tin.");
-        loadLatestHistory();
+        if (viewingSearchResults) { renderMessages(false); revealHighlighted(); } else loadLatestHistory();
         renderConversations();
         updateActions();
     }
@@ -900,10 +977,13 @@ public final class DirectChatWorkspace {
         var failure = LoadFailure.fromThrowable(error);
         showError(failure.message());
         if (failure.isSessionExpired()) {
+            navigator.closePopover();
             UserApplication.closeChatSession(); navigator.reset(UserViews.SIGN_IN);
         } else if (failure.isPermissionDenied()) {
+            navigator.closePopover();
+            permissionDenied = true;
             messages.clear(); rows.getChildren().clear(); selectedMessageIds.clear();
-            draft.setDisable(true); send.setDisable(true); updateActions();
+            updateActions();
         }
     }
 

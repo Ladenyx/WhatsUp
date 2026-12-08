@@ -19,5 +19,7 @@
             <tooltip><Tooltip text="Đóng (Esc)"/></tooltip>
         </Button>
     </HBox>
+    <Label fx:id="privacy" id="aiPrivacy" styleClass="chat-caption" wrapText="true" visible="false" managed="false"
+           text="Nháp và tối đa 50 tin đọc được sẽ được gửi qua máy chủ tới nhà cung cấp AI, kể cả tin nhóm đã giải mã. Với chế độ Meta Contributor, dữ liệu có thể được dùng để huấn luyện."/>
     <VBox fx:id="suggestions" id="aiSuggestions" styleClass="chat-ai-suggestions" minWidth="0" spacing="8"/>
 </VBox>

@@ -612,6 +612,13 @@ class UserApplicationTest {
                 navigator.themes().toggle();
                 root.applyCss();
                 root.layout();
+                stage.requestFocus();
+                return null;
+            });
+            long focusDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!onFx(() -> stageRef.get().isFocused()) && System.nanoTime() < focusDeadline) Thread.sleep(25);
+            onFx(() -> {
+                var root = navRef.get().getRoot();
                 ((Button) root.lookup("#aiAssistantButton")).fire();
                 return null;
             });
@@ -633,7 +640,7 @@ class UserApplicationTest {
                 draft.setText("mai mình gửi bản tổng hợp các màn hình. Bạn xem giúp mình phần Hội thoại trước nhé.");
                 root.applyCss();
                 root.layout();
-                ((Button) root.lookup("#aiAssistantButton")).fire();
+                ((Button) root.lookup("#aiRefineButton")).fire();
                 return null;
             });
 
