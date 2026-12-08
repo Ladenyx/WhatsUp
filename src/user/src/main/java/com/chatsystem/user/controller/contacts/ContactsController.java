@@ -293,7 +293,7 @@ public final class ContactsController implements ViewController {
     }
 
     private void loaded(ViewLoadState<List<ContactItem>> state) {
-        if (navigator == null) return;
+        if (navigator == null || state.refreshing()) return;
         if (state.status() == ViewLoadStatus.LOADING) {
             contactsCount.setText("Đang tải…");
             contactsList.getChildren().setAll(new ContactListSkeleton());
@@ -316,7 +316,15 @@ public final class ContactsController implements ViewController {
             contactsStatus.setVisible(false);
             loadFailed = false;
         }
-        render();
+        if (state.failure() != null && state.data() == null) {
+            contactsCount.setText("Chưa tải được dữ liệu");
+            tabCountLabels.values().forEach(label -> label.setText("—"));
+            Label title = new Label("Không tải được danh sách");
+            title.getStyleClass().add("contacts-empty-title");
+            contactsList.getChildren().setAll(title);
+        } else {
+            render();
+        }
         if (state.failure() != null) {
             contactsStatus.setText(state.failure().message());
             contactsStatus.setVisible(true);
@@ -335,7 +343,8 @@ public final class ContactsController implements ViewController {
                 .filter(user -> matchesTab(user, query))
                 .filter(user -> matchesQuery(user, query))
                 .toList();
-        contactsCount.setText(visible.size() + " " + tab.countUnit);
+        contactsCount.setText(service != null && tab == Tab.ONLINE && !service.presenceKnown()
+                ? "Đang đồng bộ…" : visible.size() + " " + tab.countUnit);
         if (visible.isEmpty()) {
             renderEmptyState(query);
             if (service != null && tab == Tab.ONLINE && !service.presenceKnown()) {
@@ -600,6 +609,8 @@ public final class ContactsController implements ViewController {
                 contactsStatus.setText(error.message() + " Danh sách sẽ được đối chiếu lại; không tự gửi lặp thao tác.");
             }
             contactsStatus.setVisible(true);
+            // A write may revoke visibility, even if its response was lost. Do not retain the old snapshot.
+            loader.reset();
             reload();
         }));
     }

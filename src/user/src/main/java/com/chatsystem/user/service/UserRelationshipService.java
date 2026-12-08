@@ -193,6 +193,7 @@ public final class UserRelationshipService implements AutoCloseable {
             presenceKnown = true;
             notifyListeners();
         } else if (event.type().startsWith("friend") || event.eventType() == SocketEventType.BLOCK_UPDATED) {
+            presence.clear(); // Changed eligibility invalidates old per-user overrides; REST supplies current presence.
             notifyListeners();
         }
     }
@@ -204,6 +205,8 @@ public final class UserRelationshipService implements AutoCloseable {
         if (closed) return;
         closed = true;
         socket.close();
+        presence.clear();
+        presenceKnown = false;
         timer.shutdownNow();
         listeners.clear();
         cleanup.run();

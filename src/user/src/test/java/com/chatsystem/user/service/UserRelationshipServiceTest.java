@@ -9,6 +9,16 @@ import org.junit.jupiter.api.Test;
 
 class UserRelationshipServiceTest {
     @Test
+    void searchRowKeepsPendingRequestIdentityWithoutInventingPresence() {
+        UUID user=UUID.randomUUID(), request=UUID.randomUUID();
+        var row=ContactItem.search(new com.chatsystem.common.dto.relationship.UserSearchResultDto(user,"alice01","Alice",
+                com.chatsystem.common.dto.relationship.UserSearchResultDto.Relationship.OUTGOING,request));
+        assertEquals(ContactItem.Relationship.OUTGOING,row.relationship());
+        assertEquals(request,row.requestId());
+        assertNull(row.presence());
+    }
+
+    @Test
     void nameAndUsernameFilterHandlesCaseAtPrefixAndLiteralCharacters() {
         var row = new ContactItem("user", "Alice01", "Nguyễn Mi%_nh", PresenceStatus.ONLINE, ContactItem.Relationship.FRIEND, null);
         assertTrue(row.matches("  @ALICE  ", true));
