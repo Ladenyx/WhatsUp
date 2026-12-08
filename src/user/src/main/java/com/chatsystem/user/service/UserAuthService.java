@@ -1,9 +1,8 @@
 package com.chatsystem.user.service;
 
 import com.chatsystem.common.api.ApiHeaders;
-import com.chatsystem.common.dto.profile.ChangePasswordRequest;
-import com.chatsystem.common.dto.profile.ProfileData;
-import com.chatsystem.common.dto.profile.ProfileUpdateRequest;
+import com.chatsystem.common.dto.profile.*;
+import com.chatsystem.common.dto.auth.SessionInfo;
 import com.chatsystem.common.domain.SessionScope;
 import com.chatsystem.common.dto.auth.AuthNextAction;
 import com.chatsystem.common.dto.auth.UsernameAvailabilityResponse;
@@ -109,6 +108,31 @@ public final class UserAuthService {
 
     public CompletableFuture<Void> changePassword(String current, String next) {
         return restApiClient.postAsync(ApiHeaders.API_V1_PREFIX + "/profile/password", new ChangePasswordRequest(current, next), Void.class);
+    }
+
+    public CompletableFuture<EmailChangeChallengeResponse> requestEmailChange(String email, String current) {
+        return restApiClient.postAsync(ApiHeaders.API_V1_PREFIX + "/profile/email-change", new ChangeEmailRequest(email, current), EmailChangeChallengeResponse.class);
+    }
+
+    public CompletableFuture<EmailChangeChallengeResponse> resendEmailChange() {
+        return restApiClient.postAsync(ApiHeaders.API_V1_PREFIX + "/profile/email-change/resend", null, EmailChangeChallengeResponse.class);
+    }
+
+    public CompletableFuture<ProfileData> verifyEmailChange(String code) {
+        return restApiClient.postAsync(ApiHeaders.API_V1_PREFIX + "/profile/email-change/verify", new VerifyEmailCodeRequest(code), ProfileData.class);
+    }
+
+    public CompletableFuture<Void> cancelEmailChange() {
+        return restApiClient.deleteAsync(ApiHeaders.API_V1_PREFIX + "/profile/email-change");
+    }
+
+    /** Called only by a current, accepted profile verification response. */
+    public void acceptProfileEmail(ProfileData profile) {
+        sessionStore.sessionInfo().ifPresent(session -> sessionStore.sessionToken().ifPresent(token -> {
+            var user = session.user();
+            sessionStore.updateSession(token, new SessionInfo(session.sessionId(), session.scope(), session.createdAt(),
+                    new AuthenticatedUserSummary(user.id(), user.username(), user.fullName(), profile.email(), user.role(), user.status(), true)));
+        }));
     }
 
     public CompletableFuture<Void> logout() {

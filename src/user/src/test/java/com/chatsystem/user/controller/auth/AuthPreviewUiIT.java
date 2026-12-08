@@ -729,6 +729,121 @@ class AuthPreviewUiIT {
         } finally { server.stop(0); }
     }
 
+    @Test
+    void profileEmailOtpReturnsToWorkspaceAndReopensProfileWithNewEmailOrCancellation() throws Exception {
+        for (boolean cancel : List.of(false, true)) {
+            try (var fixture = new EmailFixture()) {
+                withAuthWindow(PREVIEWS.getFirst(), fixture.auth, (stage, navigator) -> {
+                    openEmailChallenge(navigator);
+                    var root = navigator.getRoot();
+                    assertFalse(requireNode(root, "authVerifyChangeEmail").isVisible());
+                    assertEquals("n***@example.test", labelText(root, "maskedEmail"));
+                    captureAuth(stage, "U-SCR-03-profile-email");
+                    if (cancel) {
+                        click(root, "authVerifyCancel");
+                    } else {
+                        click(root, "authVerifyResend");
+                        awaitFx(() -> fixture.resends.get() == 1 && !requireNode(root, "authVerifyCancel").isDisabled());
+                        assertTrue(requireNode(root, "authVerifyResend").isDisabled());
+                        authField(root, "authVerifyDigit1").setText("123456");
+                        click(root, "authVerifySubmit");
+                    }
+                    awaitFx(() -> UserViews.CONVERSATIONS.equals(navigator.currentViewProperty().get()) && profileDialogRoot() != null);
+                    var profile = profileDialogRoot();
+                    String expected = cancel ? "alice@example.test" : "new@example.test";
+                    awaitFx(() -> ((TextInputControl) profile.lookup("#email")).getText().equals(expected));
+                    assertEquals(expected, fixture.auth.sessionStore().sessionInfo().orElseThrow().user().email());
+                    if (cancel) assertEquals(1, fixture.cancels.get());
+                    else {
+                        assertEquals("Đã cập nhật email", ((Label) profile.lookup("#profileNotice")).getText());
+                        captureAuth((Stage) profile.getScene().getWindow(), "U-DLG-01-email-updated");
+                    }
+                });
+            }
+        }
+    }
+
+    @Test
+    void profileEmailConflictExpiryAndSessionLossNeverClaimSuccess() throws Exception {
+        for (int status : List.of(409, 410, 401, 403)) {
+            try (var fixture = new EmailFixture()) {
+                fixture.verifyStatus.set(status);
+                withAuthWindow(PREVIEWS.getFirst(), fixture.auth, (stage, navigator) -> {
+                    openEmailChallenge(navigator);
+                    authField(navigator.getRoot(), "authVerifyDigit1").setText("123456");
+                    click(navigator.getRoot(), "authVerifySubmit");
+                    if (status == 401 || status == 403) {
+                        awaitFx(() -> UserViews.SIGN_IN.equals(navigator.currentViewProperty().get()));
+                        assertFalse(fixture.auth.sessionStore().isAuthenticated());
+                        assertTrue(labelText(navigator.getRoot(), "authSignInFeedback").contains("Phiên"));
+                    } else {
+                        awaitFx(() -> UserViews.CONVERSATIONS.equals(navigator.currentViewProperty().get()) && profileDialogRoot() != null);
+                        var profile = profileDialogRoot();
+                        awaitFx(() -> ((TextInputControl) profile.lookup("#email")).getText().equals("alice@example.test"));
+                        assertEquals(status == 409 ? "Không thể sử dụng email này" : "Yêu cầu đã hết hạn", ((Label) profile.lookup("#profileNotice")).getText());
+                        assertTrue(fixture.auth.sessionStore().isAuthenticated());
+                    }
+                });
+            }
+        }
+    }
+
+    private static void openEmailChallenge(ViewNavigator navigator) {
+        navigator.reset(UserViews.CONVERSATIONS);
+        var dialog = navigator.showModal(UserViews.PROFILE);
+        var profile = dialog.getDialogPane();
+        awaitFx(() -> ((TextInputControl) profile.lookup("#email")).getText().equals("alice@example.test"));
+        click(profile, "changeEmailButton");
+        authField(profile, "newEmail").setText("new@example.test");
+        authField(profile, "emailPassword").setText("Current@123");
+        click(profile, "updateEmail");
+        awaitFx(() -> UserViews.VERIFY_EMAIL.equals(navigator.currentViewProperty().get()));
+    }
+
+    private static Parent profileDialogRoot() {
+        return javafx.stage.Window.getWindows().stream().filter(javafx.stage.Window::isShowing)
+                .map(window -> window.getScene().getRoot()).filter(root -> root.lookup("#profileSave") != null).findFirst().orElse(null);
+    }
+
+    private static final class EmailFixture implements AutoCloseable {
+        final HttpServer server;
+        final UserAuthService auth;
+        final java.util.concurrent.atomic.AtomicInteger verifyStatus = new java.util.concurrent.atomic.AtomicInteger(200);
+        final java.util.concurrent.atomic.AtomicInteger resends = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger cancels = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicReference<String> email = new java.util.concurrent.atomic.AtomicReference<>("alice@example.test");
+        final tools.jackson.databind.json.JsonMapper json = JsonMapper.builder().build();
+        EmailFixture() throws Exception {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/api/v1/profile", exchange -> respond(exchange, 200, json.writeValueAsBytes(profile())));
+            server.createContext("/api/v1/profile/email-change", exchange -> {
+                var path = exchange.getRequestURI().getPath();
+                if (exchange.getRequestMethod().equals("DELETE")) {
+                    cancels.incrementAndGet(); exchange.sendResponseHeaders(204, -1); exchange.close();
+                } else if (path.endsWith("/verify")) {
+                    int status = verifyStatus.get();
+                    if (status == 200) { email.set("new@example.test"); respond(exchange, 200, json.writeValueAsBytes(profile())); }
+                    else { respond(exchange, status, json.writeValueAsBytes(ApiError.of(
+                            status == 409 ? ErrorCode.EMAIL_ALREADY_EXISTS : status == 410 ? ErrorCode.RESOURCE_EXPIRED : status == 401 ? ErrorCode.UNAUTHORIZED : ErrorCode.ACCOUNT_LOCKED,
+                            "Phiên hoặc yêu cầu không còn hợp lệ", Instant.now(), path, "test"))); }
+                } else {
+                    boolean resend = path.endsWith("/resend");
+                    if (resend) resends.incrementAndGet();
+                    respond(exchange, 200, json.writeValueAsBytes(new com.chatsystem.common.dto.profile.EmailChangeChallengeResponse(
+                            "n***@example.test", Instant.now().plusSeconds(600), Instant.now().plusSeconds(resend ? 60 : -1))));
+                }
+            });
+            server.start();
+            auth = new UserAuthService(new ClientConfig(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(5), null, null));
+            auth.sessionStore().updateSession("profile-session", new SessionInfo(UUID.randomUUID(), SessionScope.USER_CLIENT, Instant.now(),
+                    new AuthenticatedUserSummary(UUID.randomUUID(), "alice01", "Alice", email.get(), UserRole.USER, AccountStatus.ACTIVE, true)));
+        }
+        private com.chatsystem.common.dto.profile.ProfileData profile() {
+            return new com.chatsystem.common.dto.profile.ProfileData("alice01", email.get(), "Alice", null, null, null);
+        }
+        @Override public void close() { server.stop(0); }
+    }
+
     private static void digitsClear(Parent root) {
         for (int i = 1; i <= 6; i++) { authField(root, "authVerifyDigit" + i).clear(); }
     }

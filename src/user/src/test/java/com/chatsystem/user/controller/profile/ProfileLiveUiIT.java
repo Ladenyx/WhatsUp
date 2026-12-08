@@ -66,6 +66,8 @@ class ProfileLiveUiIT {
             fx(() -> {
                 assertTrue(view.save().isDisabled(), "Save must be disabled until initial profile is loaded");
                 assertEquals("", view.text("#fullName").getText());
+                assertTrue(view.root.lookup("#changeEmailButton").isVisible());
+                assertTrue(view.root.lookup("#changeEmailButton").isDisabled());
                 return null;
             });
             server.loadRelease.countDown();
@@ -360,11 +362,8 @@ class ProfileLiveUiIT {
                 if (body.contains("Wrong@123")) {
                     byte[] error = ("{\"code\":\"VALIDATION_ERROR\",\"status\":400,\"message\":\"Mật khẩu hiện tại không đúng.\",\"timestamp\":\"2026-12-08T00:00:00Z\",\"path\":\"/profile/password\",\"requestId\":\"test\",\"retryable\":false,\"details\":[{\"field\":\"currentPassword\",\"code\":\"INVALID_PASSWORD\",\"message\":\"Mật khẩu hiện tại không đúng.\"}]}").getBytes(StandardCharsets.UTF_8);
                     exchange.getResponseHeaders().set("Content-Type", "application/json");
-                    exchange.sendResponseHeaders(400, error.length);
-                    exchange.getResponseBody().write(error);
-                } else {
-                    exchange.sendResponseHeaders(204, -1);
-                }
+                    exchange.sendResponseHeaders(400, error.length); exchange.getResponseBody().write(error);
+                } else { exchange.sendResponseHeaders(204, -1); }
                 exchange.close();
             });
             server.start();

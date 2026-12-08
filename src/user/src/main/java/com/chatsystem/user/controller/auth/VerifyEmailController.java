@@ -34,6 +34,7 @@ public final class VerifyEmailController extends AuthFormController {
     private UserViewInputs.RegistrationVerification flow;
     private RegistrationChallengeResponse challenge;
     private LoginResponse accountChallenge;
+    private UserViewInputs.ProfileEmailVerification profileFlow;
     private SubmitActionGuard guard;
     private final Timeline timer = new Timeline();
     private Instant resendAt;
@@ -43,7 +44,8 @@ public final class VerifyEmailController extends AuthFormController {
     @FXML private void initialize() {
         digits = List.of(authVerifyDigit1, authVerifyDigit2, authVerifyDigit3, authVerifyDigit4, authVerifyDigit5, authVerifyDigit6);
         for (int i = 0; i < digits.size(); i++) { configureDigit(i); }
-        guard = new SubmitActionGuard(() -> navigator, value -> {
+        guard = new SubmitActionGuard(() -> profileFlow == null ? navigator : UserApplication.getAuthService(navigator)
+                .flatMap(auth -> auth.sessionStore().sessionToken()).orElse(null), value -> {
             busy = value;
             digits.forEach(field -> field.setDisable(value));
             authVerifyCancel.setDisable(value);
@@ -110,8 +112,13 @@ public final class VerifyEmailController extends AuthFormController {
         flow = null;
         challenge = null;
         accountChallenge = null;
+        profileFlow = null;
         codeInvalid = false;
-        if (input instanceof UserViewInputs.RegistrationVerification registration) {
+        if (input instanceof UserViewInputs.ProfileEmailVerification profile) {
+            profileFlow = profile;
+            maskedEmail.setText(profile.challenge().maskedEmail());
+            resendAt = profile.challenge().resendAvailableAt();
+        } else if (input instanceof UserViewInputs.RegistrationVerification registration) {
             flow = registration;
             challenge = registration.challenge();
             maskedEmail.setText(challenge.maskedEmail());
@@ -132,7 +139,13 @@ public final class VerifyEmailController extends AuthFormController {
         showMessage(feedback, "");
         var auth = UserApplication.getAuthService(navigator);
         String submitted = code();
-        if (accountChallenge != null && auth.isPresent()) {
+        if (profileFlow != null && auth.isPresent()) {
+            guard.submit(() -> auth.orElseThrow().verifyEmailChange(submitted), profile -> {
+                var completed = profileFlow;
+                profileFlow = null;
+                completed.onVerified().accept(profile);
+            }, this::failed);
+        } else if (accountChallenge != null && auth.isPresent()) {
             String token = accountChallenge.transitionToken();
             guard.submit(() -> auth.orElseThrow().verifyAccountEmail(token, submitted),
                     ignored -> navigator.reset(UserViews.SIGN_IN, UserViewInputs.SignInNotice.EMAIL_VERIFIED), this::failed);
@@ -148,7 +161,13 @@ public final class VerifyEmailController extends AuthFormController {
         var auth = UserApplication.getAuthService(navigator);
         if (authVerifyResend.isDisabled() || auth.isEmpty()) { return; }
         resending = true;
-        if (flow != null) {
+        if (profileFlow != null) {
+            guard.submit(() -> auth.orElseThrow().resendEmailChange(), response -> {
+                maskedEmail.setText(response.maskedEmail());
+                resendAt = response.resendAvailableAt();
+                resent();
+            }, this::failed);
+        } else if (flow != null) {
             var id = challenge.registrationId();
             guard.submit(() -> auth.orElseThrow().resendRegistration(id), response -> {
                 challenge = response;
@@ -174,6 +193,20 @@ public final class VerifyEmailController extends AuthFormController {
     }
 
     private void failed(LoadFailure failure) {
+        if (profileFlow != null) {
+            if (failure.isPermissionOrSessionLoss()) {
+                profileFlow = null;
+                UserApplication.getAuthService(navigator).ifPresent(auth -> auth.sessionStore().clear());
+                navigator.reset(UserViews.SIGN_IN, new UserViewInputs.SignInReason(failure.message()));
+                return;
+            }
+            if (failure.httpStatus() == 409 || failure.httpStatus() == 410) {
+                var previous = profileFlow;
+                profileFlow = null;
+                previous.onFailure().accept(failure.httpStatus() == 409 ? "Không thể sử dụng email này" : "Yêu cầu đã hết hạn");
+                return;
+            }
+        }
         if (failure.errorCode() == ErrorCode.TRANSITION_TOKEN_EXPIRED || failure.errorCode() == ErrorCode.UNAUTHORIZED
                 || (failure.errorCode() == ErrorCode.RESOURCE_EXPIRED && failure.message().equals("Yêu cầu đã hết hạn"))) {
             if (flow != null) { navigator.reset(UserViews.SIGN_UP, UserViewInputs.RegistrationStep.EXPIRED); }
@@ -197,6 +230,22 @@ public final class VerifyEmailController extends AuthFormController {
 
     @FXML private void cancel() {
         if (busy) { return; }
+        if (profileFlow != null) {
+            resending = false;
+            var auth = UserApplication.getAuthService(navigator);
+            if (auth.isEmpty()) {
+                var previous = profileFlow;
+                profileFlow = null;
+                previous.onCancel().run();
+                return;
+            }
+            guard.submit(() -> auth.orElseThrow().cancelEmailChange(), ignored -> {
+                var previous = profileFlow;
+                profileFlow = null;
+                previous.onCancel().run();
+            }, this::failed);
+            return;
+        }
         if (flow == null) { go(UserViews.SIGN_IN); return; }
         var auth = UserApplication.getAuthService(navigator);
         if (auth.isEmpty()) { flow.cancel().run(); return; }
@@ -209,15 +258,19 @@ public final class VerifyEmailController extends AuthFormController {
     private String code() { return digits.stream().map(TextField::getText).collect(java.util.stream.Collectors.joining()); }
 
     private void updateControls() {
-        authVerifySubmit.setDisable(busy || codeInvalid || (flow == null && accountChallenge == null) || !code().matches("[0-9]{6}"));
+        authVerifySubmit.setDisable(busy || codeInvalid || (flow == null && accountChallenge == null && profileFlow == null) || !code().matches("[0-9]{6}"));
         authVerifySubmit.setText(busy && !resending ? "Đang xác minh" : "Xác minh");
         long seconds = secondsUntil(resendAt);
-        authVerifyResend.setDisable(busy || seconds > 0 || (flow == null && accountChallenge == null)
+        authVerifyResend.setDisable(busy || seconds > 0 || (flow == null && accountChallenge == null && profileFlow == null)
                 || UserApplication.getAuthService(navigator).isEmpty());
         authVerifyResend.setText(busy && resending ? "Đang gửi..." : seconds > 0 ? "Gửi lại mã (" + seconds + "s)" : "Gửi lại mã");
     }
 
     @Override public void onClose() {
+        if (profileFlow != null) {
+            profileFlow = null;
+            UserApplication.getAuthService(navigator).ifPresent(auth -> auth.cancelEmailChange().exceptionally(failure -> null));
+        }
         var id = flow == null || challenge == null ? null : challenge.registrationId();
         flow = null;
         challenge = null;

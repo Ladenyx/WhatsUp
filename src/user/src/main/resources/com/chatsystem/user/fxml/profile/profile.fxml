@@ -57,9 +57,9 @@
                         <Label fx:id="emailPasswordError" wrapText="true" styleClass="profile-field-error"/>
                     </VBox>
                     <HBox spacing="8" alignment="CENTER_RIGHT">
-                        <Button id="cancelEmailChange" text="Hủy" onAction="#cancelEmailChange"
+                        <Button fx:id="cancelEmailChange" text="Hủy" onAction="#cancelEmailChange"
                                 styleClass="profile-dialog-cancel"/>
-                        <Button id="updateEmail" text="Cập nhật email" onAction="#requestEmailVerification"
+                        <Button fx:id="updateEmail" text="Cập nhật email" onAction="#requestEmailVerification"
                                 styleClass="profile-button,accent"/>
                     </HBox>
                 </VBox>
