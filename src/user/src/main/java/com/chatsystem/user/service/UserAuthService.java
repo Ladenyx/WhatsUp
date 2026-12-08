@@ -2,7 +2,11 @@ package com.chatsystem.user.service;
 
 import com.chatsystem.common.api.ApiHeaders;
 import com.chatsystem.common.dto.profile.*;
+import com.chatsystem.common.dto.auth.PasswordResetRequest;
+import com.chatsystem.common.dto.auth.PasswordResetAcceptedResponse;
+import com.chatsystem.common.dto.auth.VerifyTemporaryPasswordRequest;
 import com.chatsystem.common.dto.auth.SessionInfo;
+import com.chatsystem.common.dto.profile.ProfileUpdateRequest;
 import com.chatsystem.common.domain.SessionScope;
 import com.chatsystem.common.dto.auth.AuthNextAction;
 import com.chatsystem.common.dto.auth.UsernameAvailabilityResponse;
@@ -124,6 +128,14 @@ public final class UserAuthService {
 
     public CompletableFuture<Void> cancelEmailChange() {
         return restApiClient.deleteAsync(ApiHeaders.API_V1_PREFIX + "/profile/email-change");
+    }
+
+    public CompletableFuture<PasswordResetAcceptedResponse> requestPasswordReset(String username, String email) {
+        return restApiClient.postAsync(AUTH_PATH + "/password-resets", new PasswordResetRequest(username, email), PasswordResetAcceptedResponse.class);
+    }
+
+    public CompletableFuture<LoginResponse> verifyTemporaryPassword(String username, String password) {
+        return restApiClient.postAsync(AUTH_PATH + "/password-resets/verify", new VerifyTemporaryPasswordRequest(username, password), LoginResponse.class);
     }
 
     /** Called only by a current, accepted profile verification response. */
