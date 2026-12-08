@@ -94,7 +94,7 @@ public final class VerifyEmailController extends AuthFormController {
 
     private void edited() {
         String code = code();
-        showMessage(feedback, !code.isEmpty() && code.length() < 6 ? "Nhập đủ 6 chữ số" : "");
+        setFeedback(!code.isEmpty() && code.length() < 6 ? "Nhập đủ 6 chữ số" : "", false);
         updateControls();
     }
 
@@ -107,7 +107,7 @@ public final class VerifyEmailController extends AuthFormController {
         }
     }
 
-    @Override void enter() { showMessage(feedback, ""); }
+    @Override void enter() { setFeedback("", false); }
 
     @Override public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
         onEnter(navigator, view);
@@ -132,6 +132,7 @@ public final class VerifyEmailController extends AuthFormController {
             resendAt = accountChallenge.resendAvailableAt();
         }
         show(authVerifyChangeEmail, flow != null);
+        setFeedback("", false);
         timer.play();
         updateControls();
     }
@@ -142,7 +143,7 @@ public final class VerifyEmailController extends AuthFormController {
     @FXML private void verify() {
         if (authVerifySubmit.isDisabled()) { return; }
         resending = false;
-        showMessage(feedback, "");
+        setFeedback("", false);
         var auth = UserApplication.getAuthService(navigator);
         String submitted = code();
         if (profileFlow != null && auth.isEmpty() && previewProfile != null) {
@@ -198,8 +199,16 @@ public final class VerifyEmailController extends AuthFormController {
     private void resent() {
         codeInvalid = false;
         digits.forEach(TextField::clear);
-        showMessage(feedback, "Đã gửi mã mới. Vui lòng kiểm tra email và dùng mã mới.");
+        setFeedback("Đã gửi mã mới. Vui lòng kiểm tra email và dùng mã mới.", true);
         updateControls();
+    }
+
+    private void setFeedback(String message, boolean success) {
+        if (profileFlow != null) {
+            feedback.getStyleClass().removeAll("profile-field-error", "profile-notice");
+            feedback.getStyleClass().add(success ? "profile-notice" : "profile-field-error");
+        }
+        showMessage(feedback, message);
     }
 
     private void failed(LoadFailure failure) {
@@ -225,13 +234,13 @@ public final class VerifyEmailController extends AuthFormController {
         }
         if (failure.errorCode() == ErrorCode.RATE_LIMITED) {
             resendAt = retryAt(failure);
-            showMessage(feedback, "Chưa thể gửi mã. Vui lòng thử lại sau");
+            setFeedback("Chưa thể gửi mã. Vui lòng thử lại sau", false);
         } else if (failure.errorCode() == ErrorCode.RESOURCE_EXPIRED || failure.message().equals("Mã không còn hiệu lực")) {
             codeInvalid = true;
-            showMessage(feedback, failure.message());
+            setFeedback(failure.message(), false);
         } else {
-            showMessage(feedback, failure.httpStatus() == 0 || failure.httpStatus() >= 500
-                    ? "Đã có lỗi xảy ra. Vui lòng thử lại" : failure.message());
+            setFeedback(failure.httpStatus() == 0 || failure.httpStatus() >= 500
+                    ? "Đã có lỗi xảy ra. Vui lòng thử lại" : failure.message(), false);
         }
         updateControls();
     }

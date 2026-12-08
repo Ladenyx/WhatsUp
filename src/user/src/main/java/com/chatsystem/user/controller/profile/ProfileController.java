@@ -134,6 +134,7 @@ public final class ProfileController implements DialogViewController {
     private ProfileUpdateRequest savedProfile;
     private SubmitActionGuard profileGuard;
     private SubmitActionGuard securityGuard;
+    private Runnable resetEmailPasswordVisibility = () -> {};
     private boolean securityBusy;
     private String returnNotice = "";
 
@@ -159,7 +160,7 @@ public final class ProfileController implements DialogViewController {
         initKeyDigits(keyConfirmDigits, keyConfirmation, "profileKeyConfirm", "Mã khôi phục nhập lại");
         updateKeySubmit();
 
-        bridge(emailPassword, emailPasswordVisible, showEmailPassword);
+        resetEmailPasswordVisibility = bridge(emailPassword, emailPasswordVisible, showEmailPassword);
         bridge(currentPassword, currentPasswordVisible, showCurrentPassword);
         bridge(newPassword, newPasswordVisible, showNewPassword);
         bridge(confirmPassword, confirmPasswordVisible, showConfirmPassword);
@@ -470,6 +471,7 @@ public final class ProfileController implements DialogViewController {
 
     @FXML
     private void cancelEmailChange() {
+        resetEmailPasswordVisibility.run();
         emailPassword.clear();
         newEmail.clear();
         emailError.setText("");
@@ -513,6 +515,7 @@ public final class ProfileController implements DialogViewController {
     }
 
     private void showEmailVerification(EmailChangeChallengeResponse challenge, ProfileData preview) {
+        resetEmailPasswordVisibility.run();
         emailPassword.clear();
         emailChallengeActive = true;
         showProfilePage(emailVerification);
@@ -836,29 +839,43 @@ public final class ProfileController implements DialogViewController {
         return matches ? 1 : 0;
     }
 
-    private static void bridge(PasswordField masked, TextField visible, Button button) {
+    private static Runnable bridge(PasswordField masked, TextField visible, Button button) {
         Node hiddenIcon = button.getGraphic();
         FontIcon shownIcon = new FontIcon("fth-eye");
-        shownIcon.setIconSize(hiddenIcon instanceof FontIcon icon ? icon.getIconSize() : 20);
+        shownIcon.setIconSize(hiddenIcon instanceof FontIcon icon ? icon.getIconSize() : 16);
         shownIcon.setMouseTransparent(true);
         String fieldName = masked.getAccessibleText().toLowerCase(Locale.ROOT);
         visible.textProperty().bindBidirectional(masked.textProperty());
+        Runnable reset = () -> {
+            visible.setVisible(false);
+            visible.setManaged(false);
+            masked.setVisible(true);
+            masked.setManaged(true);
+            button.setText("Hiện");
+            button.setAccessibleText("Hiện " + fieldName);
+            button.setGraphic(hiddenIcon);
+        };
         button.setOnAction(event -> {
             boolean reveal = !visible.isVisible();
             TextField previous = reveal ? masked : visible;
             int anchor = previous.getAnchor();
             int caret = previous.getCaretPosition();
-            visible.setVisible(reveal);
-            visible.setManaged(reveal);
-            masked.setVisible(!reveal);
-            masked.setManaged(!reveal);
-            button.setText(reveal ? "Ẩn" : "Hiện");
-            button.setAccessibleText((reveal ? "Ẩn " : "Hiện ") + fieldName);
-            button.setGraphic(reveal ? shownIcon : hiddenIcon);
+            if (reveal) {
+                visible.setVisible(true);
+                visible.setManaged(true);
+                masked.setVisible(false);
+                masked.setManaged(false);
+                button.setText("Ẩn");
+                button.setAccessibleText("Ẩn " + fieldName);
+                button.setGraphic(shownIcon);
+            } else {
+                reset.run();
+            }
             TextField next = reveal ? visible : masked;
             next.requestFocus();
             next.selectRange(anchor, caret);
         });
+        return reset;
     }
 
     @Override
@@ -878,6 +895,7 @@ public final class ProfileController implements DialogViewController {
         }
         updateProfileControls();
         clearKey();
+        resetEmailPasswordVisibility.run();
         if (emailPassword != null) emailPassword.clear();
         if (currentPassword != null) currentPassword.clear();
         if (newPassword != null) newPassword.clear();
