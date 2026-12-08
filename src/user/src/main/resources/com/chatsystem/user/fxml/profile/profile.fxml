@@ -19,11 +19,13 @@
 <?import org.kordamp.ikonli.javafx.FontIcon?>
 <TabPane xmlns="http://javafx.com/javafx/25" xmlns:fx="http://javafx.com/fxml/1"
          fx:controller="com.chatsystem.user.controller.profile.ProfileController"
+         fx:id="profileTabs"
          id="profileDialog" styleClass="profile-pane" stylesheets="@../../css/profile.css"
          tabClosingPolicy="UNAVAILABLE" minWidth="480" prefWidth="640" minHeight="336" prefHeight="448">
     <Tab id="profileTab" text="Hồ sơ">
         <ScrollPane styleClass="profile-scroll" fitToWidth="true" hbarPolicy="NEVER" focusTraversable="false">
-            <VBox spacing="16" styleClass="profile-body">
+            <StackPane alignment="TOP_LEFT">
+            <VBox fx:id="profileDetails" spacing="16" styleClass="profile-body">
                 <HBox alignment="CENTER_LEFT" spacing="12" fillHeight="false" styleClass="profile-identity">
                     <Label fx:id="accountInitials" styleClass="profile-avatar"/>
                     <VBox spacing="4" minWidth="0" HBox.hgrow="ALWAYS">
@@ -45,24 +47,6 @@
                     </HBox>
                 </VBox>
 
-                <VBox fx:id="emailChangeForm" spacing="12" visible="false" managed="false" styleClass="profile-inset">
-                    <VBox spacing="4">
-                        <Label text="Email mới" styleClass="profile-field-label"/>
-                        <TextField fx:id="newEmail" accessibleText="Email mới" promptText="ten@example.test"/>
-                        <Label fx:id="emailError" wrapText="true" styleClass="profile-field-error"/>
-                    </VBox>
-                    <VBox spacing="4">
-                        <Label text="Mật khẩu hiện tại" styleClass="profile-field-label"/>
-                        <PasswordField fx:id="emailPassword" accessibleText="Mật khẩu hiện tại"/>
-                        <Label fx:id="emailPasswordError" wrapText="true" styleClass="profile-field-error"/>
-                    </VBox>
-                    <HBox spacing="8" alignment="CENTER_RIGHT">
-                        <Button fx:id="cancelEmailChange" text="Hủy" onAction="#cancelEmailChange"
-                                styleClass="profile-dialog-cancel"/>
-                        <Button fx:id="updateEmail" text="Cập nhật email" onAction="#requestEmailVerification"
-                                styleClass="profile-button,accent"/>
-                    </HBox>
-                </VBox>
 
                 <GridPane hgap="16" vgap="12">
                     <columnConstraints>
@@ -105,6 +89,42 @@
                             styleClass="profile-button,accent"/>
                 </HBox>
             </VBox>
+            <VBox fx:id="emailChangeForm" visible="false" managed="false" styleClass="profile-body,profile-email-page">
+                <Label text="Đổi email" styleClass="profile-section-title"/>
+                <Label text="Nhập email mới và mật khẩu hiện tại." styleClass="profile-email-help" wrapText="true">
+                    <VBox.margin><Insets top="16"/></VBox.margin>
+                </Label>
+                <VBox spacing="8" maxWidth="510">
+                    <VBox.margin><Insets top="36"/></VBox.margin>
+                    <Label text="Email mới *" styleClass="profile-field-label"/>
+                    <TextField fx:id="newEmail" accessibleText="Email mới" promptText="Nhập email mới" onAction="#requestEmailVerification"/>
+                    <Label fx:id="emailError" wrapText="true" styleClass="profile-field-error"/>
+                </VBox>
+                <VBox spacing="8" maxWidth="510">
+                    <VBox.margin><Insets top="32"/></VBox.margin>
+                    <Label text="Mật khẩu hiện tại *" styleClass="profile-field-label"/>
+                    <StackPane styleClass="profile-secret">
+                        <PasswordField fx:id="emailPassword" accessibleText="Mật khẩu hiện tại" promptText="Nhập mật khẩu hiện tại" onAction="#requestEmailVerification"/>
+                        <TextField fx:id="emailPasswordVisible" accessibleText="Mật khẩu hiện tại" promptText="Nhập mật khẩu hiện tại" visible="false" managed="false" onAction="#requestEmailVerification"/>
+                        <Button fx:id="showEmailPassword" text="Hiện" accessibleText="Hiện mật khẩu hiện tại" styleClass="profile-eye" contentDisplay="GRAPHIC_ONLY" StackPane.alignment="CENTER_RIGHT">
+                            <StackPane.margin><Insets right="8"/></StackPane.margin>
+                            <graphic><FontIcon iconLiteral="fth-eye-off" iconSize="16" mouseTransparent="true"/></graphic>
+                        </Button>
+                    </StackPane>
+                    <Label fx:id="emailPasswordError" wrapText="true" styleClass="profile-field-error"/>
+                </VBox>
+                <Label fx:id="emailRequestNotice" wrapText="true" styleClass="profile-field-error"/>
+                <HBox spacing="24" alignment="CENTER_LEFT">
+                    <VBox.margin><Insets top="60"/></VBox.margin>
+                    <Button fx:id="cancelEmailChange" text="Hủy" onAction="#cancelEmailChange" prefWidth="130" styleClass="profile-dialog-cancel"/>
+                    <Button fx:id="updateEmail" text="Gửi mã xác minh" onAction="#requestEmailVerification" prefWidth="190" styleClass="profile-button,accent"/>
+                </HBox>
+                <Label text="Email cũ vẫn được sử dụng trong lúc chờ xác minh." wrapText="true" styleClass="profile-note">
+                    <VBox.margin><Insets top="36"/></VBox.margin>
+                </Label>
+            </VBox>
+            <fx:include fx:id="emailVerification" source="email-verification.fxml"/>
+            </StackPane>
         </ScrollPane>
     </Tab>
 

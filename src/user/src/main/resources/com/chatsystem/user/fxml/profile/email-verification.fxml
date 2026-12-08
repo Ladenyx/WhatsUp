@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+<VBox xmlns="http://javafx.com/javafx/25" xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="com.chatsystem.user.controller.auth.VerifyEmailController"
+      id="emailVerification" visible="false" managed="false" styleClass="profile-body,profile-email-page">
+    <Label text="Xác minh email mới" styleClass="profile-section-title"/>
+    <Label text="Nhập mã 6 số đã gửi đến email mới." styleClass="profile-email-help" wrapText="true">
+        <VBox.margin><Insets top="16"/></VBox.margin>
+    </Label>
+    <Label fx:id="maskedEmail" styleClass="profile-email-target" wrapText="true">
+        <VBox.margin><Insets top="8"/></VBox.margin>
+    </Label>
+    <HBox spacing="10" styleClass="profile-email-digits">
+        <VBox.margin><Insets top="38"/></VBox.margin>
+        <TextField fx:id="authVerifyDigit1" accessibleText="Mã xác minh, chữ số 1" onAction="#verify"/>
+        <TextField fx:id="authVerifyDigit2" accessibleText="Mã xác minh, chữ số 2" onAction="#verify"/>
+        <TextField fx:id="authVerifyDigit3" accessibleText="Mã xác minh, chữ số 3" onAction="#verify"/>
+        <TextField fx:id="authVerifyDigit4" accessibleText="Mã xác minh, chữ số 4" onAction="#verify"/>
+        <TextField fx:id="authVerifyDigit5" accessibleText="Mã xác minh, chữ số 5" onAction="#verify"/>
+        <TextField fx:id="authVerifyDigit6" accessibleText="Mã xác minh, chữ số 6" onAction="#verify"/>
+    </HBox>
+    <Label fx:id="feedback" visible="false" managed="false" styleClass="profile-field-error" wrapText="true">
+        <VBox.margin><Insets top="8"/></VBox.margin>
+    </Label>
+    <HBox spacing="4" alignment="CENTER_LEFT">
+        <VBox.margin><Insets top="22"/></VBox.margin>
+        <Label text="Chưa nhận được mã?" styleClass="profile-note"/>
+        <Button fx:id="authVerifyResend" text="Gửi lại mã" onAction="#resend" styleClass="profile-email-resend"/>
+    </HBox>
+    <HBox spacing="24" alignment="CENTER_LEFT">
+        <VBox.margin><Insets top="76"/></VBox.margin>
+        <Button fx:id="authVerifyCancel" text="Quay lại" onAction="#cancel" prefWidth="130" styleClass="profile-dialog-cancel"/>
+        <Button fx:id="authVerifySubmit" text="Xác minh" onAction="#verify" prefWidth="180" disable="true" styleClass="profile-button,accent"/>
+    </HBox>
+    <Label text="Email cũ chỉ thay khi cập nhật thành công." styleClass="profile-note" wrapText="true">
+        <VBox.margin><Insets top="36"/></VBox.margin>
+    </Label>
+    <Button fx:id="authVerifyChangeEmail" visible="false" managed="false" onAction="#changeEmail"/>
+</VBox>
