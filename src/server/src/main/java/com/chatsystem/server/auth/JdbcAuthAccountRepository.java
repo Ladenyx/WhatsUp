@@ -26,25 +26,6 @@ public class JdbcAuthAccountRepository implements AuthAccountRepository {
     }
 
     @Override
-    public boolean insertRegisteredUser(RegistrationProfile profile, String passwordHash) {
-        return jdbcTemplate.update(
-                """
-                INSERT INTO users (username, email, full_name, address, date_of_birth, gender,
-                                   role, status, password_hash)
-                VALUES (?, ?, ?, ?, ?, ?, 'USER', 'ACTIVE', ?)
-                ON CONFLICT DO NOTHING
-                """,
-                profile.username(),
-                profile.email(),
-                profile.fullName(),
-                profile.address(),
-                profile.dateOfBirth(),
-                profile.gender() == null ? null : profile.gender().databaseValue(),
-                passwordHash
-        ) == 1;
-    }
-
-    @Override
     public Optional<AuthAccountRecord> findByUsernameIgnoreCase(String username) {
         Objects.requireNonNull(username, "username");
         List<AuthAccountRecord> rows = jdbcTemplate.query(

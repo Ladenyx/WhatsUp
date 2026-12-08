@@ -121,6 +121,19 @@ class RestApiClientTest {
     }
 
     @Test
+    void preservesRetryAfterForClientCountdown() {
+        server.createContext("/api/v1/limited", exchange -> {
+            byte[] bytes = jsonMapper.writeValueAsBytes(ApiError.of(ErrorCode.RATE_LIMITED, "Chờ", Instant.now(), "/api/v1/limited", "test"));
+            exchange.getResponseHeaders().add("Retry-After", "17");
+            exchange.sendResponseHeaders(429, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        var failure = assertThrows(CompletionException.class, () -> client.getAsync("/api/v1/limited", SessionInfo.class).join());
+        assertEquals(Duration.ofSeconds(17), ((ApiClientException) failure.getCause()).retryAfter().orElseThrow());
+    }
+
+    @Test
     void deserializesParameterizedTypesViaTypeReference() {
         OffsetPage<AdminUserListItemDto> expectedPage = OffsetPage.of(
                 List.of(new AdminUserListItemDto(

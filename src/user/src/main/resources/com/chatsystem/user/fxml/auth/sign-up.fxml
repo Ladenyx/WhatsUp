@@ -155,7 +155,7 @@
                                 </VBox>
                                 <VBox spacing="4">
                                     <Label text="Ngày sinh (tùy chọn)" styleClass="auth-field-label"/>
-                                    <DatePicker fx:id="dateOfBirth" id="authSignUpBirthDate"
+                                    <TextField fx:id="dateOfBirth" id="authSignUpBirthDate"
                                                 promptText="DD/MM/YYYY" accessibleText="Ngày sinh"
                                                 maxWidth="Infinity"/>
                                     <Label fx:id="authSignUpBirthDateError" labelFor="$dateOfBirth"

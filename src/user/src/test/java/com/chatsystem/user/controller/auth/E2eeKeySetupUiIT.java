@@ -304,6 +304,8 @@ class E2eeKeySetupUiIT {
             var stage = new Stage();
             stage.setScene(new Scene(navigator.getRoot(), width, height));
             stage.show();
+            ((javafx.scene.control.TextInputControl) navigator.getRoot().lookup("#authSignInUsername")).setText("demo_user");
+            ((javafx.scene.control.TextInputControl) navigator.getRoot().lookup("#authSignInPassword")).setText("Preview@123");
             button(navigator.getRoot(), "authSignInSubmit").fire();
             assertEquals(UserViews.CONVERSATIONS, navigator.currentViewProperty().get());
             return new TestWindow(navigator, stage);

@@ -93,6 +93,15 @@ public final class ViewNavigator implements AutoCloseable {
         activate(entry, next);
     }
 
+    /** Starts the next step of a flow without stale history, retaining cached form controllers. */
+    public void replace(View view, ViewInput input) {
+        ThemeManager.requireFxThread();
+        LoadedView next = page(view);
+        NavigationEntry entry = new NavigationEntry(view, input);
+        history.clear();
+        activate(entry, next);
+    }
+
     public boolean goBack() {
         ThemeManager.requireFxThread();
         if (history.isEmpty()) {
@@ -378,7 +387,9 @@ public final class ViewNavigator implements AutoCloseable {
     public void close() {
         ThemeManager.requireFxThread();
         closeTransientUi();
-        leave(currentPage);
+        if (currentPage != null && currentPage.controller() instanceof ViewController controller) {
+            controller.onClose();
+        }
         currentEntry = null;
         currentPage = null;
         outlet.getChildren().clear();

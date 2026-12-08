@@ -7,8 +7,6 @@ import java.util.UUID;
 
 /** Persistence port for account registration, lookup, and login writes. */
 public interface AuthAccountRepository {
-    boolean insertRegisteredUser(RegistrationProfile profile, String passwordHash);
-
     Optional<AuthAccountRecord> findByUsernameIgnoreCase(String username);
 
     UUID insertSession(UUID userId, SessionScope scope, String tokenHash, Instant createdAt);

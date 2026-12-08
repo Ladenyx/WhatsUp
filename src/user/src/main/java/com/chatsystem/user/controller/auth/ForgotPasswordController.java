@@ -1,6 +1,10 @@
 package com.chatsystem.user.controller.auth;
 
 import com.chatsystem.user.UserViews;
+import com.chatsystem.user.UserApplication;
+import com.chatsystem.user.navigation.UserViewInputs;
+import com.chatsystem.desktop.navigation.*;
+import javafx.scene.control.TextField;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -14,6 +18,8 @@ public final class ForgotPasswordController extends AuthFormController {
     @FXML private HBox stepProgress;
     @FXML private VBox usernameStep, emailStep, checkEmailStep;
     @FXML private Button authForgotContinue;
+    @FXML private TextField authForgotUsername;
+    @FXML private Label formError;
     private Step step;
 
     @Override
@@ -22,8 +28,18 @@ public final class ForgotPasswordController extends AuthFormController {
         render();
     }
 
+    @Override
+    public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
+        onEnter(navigator, view);
+        if (input instanceof UserViewInputs.ForgotUsername hint) { authForgotUsername.setText(hint.username()); }
+    }
+
     @FXML
     private void submit() {
+        if (step == Step.EMAIL && UserApplication.getAuthService(navigator).isPresent()) {
+            showMessage(formError, "Yêu cầu khôi phục mật khẩu chưa khả dụng. Chưa có email nào được gửi.");
+            return;
+        }
         switch (step) {
             case USERNAME -> step = Step.EMAIL;
             case EMAIL -> step = Step.CHECK_EMAIL;
@@ -53,7 +69,9 @@ public final class ForgotPasswordController extends AuthFormController {
             }
             case EMAIL -> {
                 stepTitle.setText("Xác nhận email");
-                authForgotMaskedEmail.setText("Email liên kết: a***@example.test");
+                boolean mock = UserApplication.getAuthService(navigator).isEmpty();
+                show(authForgotMaskedEmail, mock);
+                authForgotMaskedEmail.setText(mock ? "Email liên kết: a***@example.test" : "");
                 authForgotContinue.setText("Gửi mật khẩu tạm");
             }
             case CHECK_EMAIL -> {

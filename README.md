@@ -60,7 +60,7 @@ Full requirement status and acceptance criteria are tracked in [ROADMAP.md](ROAD
     <tr>
       <td><b>User Client: Authentication and profile</b></td>
       <td><code>U-01</code> to <code>U-05</code><br/><code>U-SCR-01</code> to <code>05</code><br/><code>U-DLG-01</code></td>
-      <td>Direct registration and sign-in with a server session (`U-01`, `U-02`); profile editing, password change, and SMTP password recovery are separate work (`U-03`–`U-05`). Registration does not send an OTP or verify email ownership.</td>
+      <td>Registration with email OTP before profile completion and account creation (`U-01`), and verified sign-in with a server session (`U-02`). Profile editing, password change, and password recovery are separate work (`U-03`–`U-05`). Live registration requires configured SMTP; offline preview does not send mail.</td>
     </tr>
     <tr>
       <td><b>User Client: Friends and blocking</b></td>
@@ -267,11 +267,47 @@ Sign-in uses the Chat Server by default. Start it with PostgreSQL first; see the
 
 On Windows PowerShell, use `.\mvnw.cmd install`, `.\mvnw.cmd -pl src/user javafx:run`, and `.\mvnw.cmd -pl src/admin javafx:run`.
 
+### Authentication flow and current integration limits
+
+Live sign-up follows username → password → email → emailed OTP → profile → account creation → sign-in.
+The pending request lasts 30 minutes; OTP lasts up to 10 minutes. Resending waits at least 60 seconds and
+never extends the pending request. Successful registration does not grant a session.
+
+Login transition tokens are not chat sessions. Account-email verification returns to sign-in after success.
+Temporary-password login goes directly to the new-password step. Saving through
+`POST /api/v1/auth/force-password-change` enforces the original 15-minute deadline, verifies email,
+consumes the temporary credential and revokes all User/Admin sessions atomically. PR #90 implements
+receiving the temporary credential and completing the forced save, not the Admin A-04 issuer itself.
+
+Username availability checks only created accounts. Pending registrations may reuse an email/username;
+only successful account creation cancels other attempts with that email. Changing a pending email waits
+30 seconds from the last issuance; resending to the same address waits 60 seconds, with at most five
+codes/hour per request and target email. Neither action extends the original 30-minute deadline.
+Account-email login transitions include a masked address and server-provided resend time, and support
+`POST /api/v1/auth/resend-account-email` with the transition bearer token (60s / five codes per hour).
+
+Public forgotten-password issuance (`POST /api/v1/auth/password-resets`, U-05) is still out of scope;
+its screen opens with the current username hint but does not automatically send email. Offline mock
+preview remains server/SMTP-free, including the two-step U-SCR-04 → U-SCR-05 preview.
+
+For opt-in PostgreSQL acceptance, use a disposable database loaded from `script/schema.sql`, with a local
+role named `pr90test`, and run (SMTP is captured by the tests, not delivered):
+
+```sh
+CHATSYSTEM_TEST_JDBC_URL=jdbc:postgresql://127.0.0.1:55590/pr90_test \
+  ./mvnw -pl src/server -am -Dtest=RegistrationPostgresTest,AuthApiPostgresTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+The tests create synthetic users; do not point them at a shared or production database. Pre-session
+capabilities are held only in server memory and expire at their original deadline; a server restart
+invalidates them. They are never stored as `user_sessions` or persisted by the desktop client.
+
 ### Offline preview mode (Version 1)
 
 Pass `-Dchatsystem.mock=true` before `-jar` to preview either packaged desktop app without a server. Preview data comes from `MockData.create()` in `desktop-ui`.
 
-- **User Client** opens on the Sign In view (`U-SCR-01`); clicking **Đăng nhập** opens the mock chat workspace. The registration and password-recovery previews do not send mail or create persistent accounts.
+- **User Client** opens on the Sign In view (`U-SCR-01`); entering non-empty preview credentials and clicking **Đăng nhập** opens the mock chat workspace. The registration and password-recovery previews do not send mail or create persistent accounts.
 - Within the User Client workspace, use the left icon rail to switch pages or press **Alt + Left** to go back. The **Cài đặt** menu toggles **Chế độ tối** (`Primer Dark`), opens **Hồ sơ & Bảo mật** (`U-DLG-01`), and opens the mock data preview. Clicking the info button on any conversation opens the right-hand info drawer (`U-SCR-09`).
 - **Admin App** opens its shell after preview sign-in, with sidebar navigation across `A-SCR-01` through `A-SCR-09` and modal dialogs `A-DLG-01` and `A-DLG-02`.
 

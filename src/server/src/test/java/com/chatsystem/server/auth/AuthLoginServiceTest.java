@@ -35,17 +35,23 @@ class AuthLoginServiceTest {
     private SessionRepository sessionRepository;
     private Pbkdf2PasswordHasher passwordHasher;
     private AuthLoginService service;
+    private LoginChallengeService challenges;
+    private LoginAttemptLimiter limiter;
+    private SessionRevocationService revocations;
 
     @BeforeEach
     void setUp() {
         accountRepository = mock(AuthAccountRepository.class);
         sessionRepository = mock(SessionRepository.class);
         passwordHasher = new Pbkdf2PasswordHasher();
+        challenges = mock(LoginChallengeService.class);
+        limiter = new LoginAttemptLimiter(Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
+        revocations = mock(SessionRevocationService.class);
         service = new AuthLoginService(
                 accountRepository,
                 sessionRepository,
                 passwordHasher,
-                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC), challenges, limiter, revocations
         );
     }
 
@@ -74,13 +80,13 @@ class AuthLoginServiceTest {
     }
 
     @Test
-    void userLoginWithoutVerifiedEmailRecordsAppOpenWithoutRevokingAdminSessions() {
+    void verifiedUserLoginRecordsAppOpenWithoutRevokingOtherSessions() {
         UUID userId = UUID.randomUUID();
         UUID launchId = UUID.randomUUID();
         UUID sessionId = UUID.randomUUID();
         AuthAccountRecord user = new AuthAccountRecord(
                 userId, "user01", "Nguyễn Minh An", "minhan@whatsup.local",
-                UserRole.USER, AccountStatus.ACTIVE, passwordHasher.hash("User@123"), false
+                UserRole.USER, AccountStatus.ACTIVE, passwordHasher.hash("User@123"), true
         );
         when(accountRepository.findByUsernameIgnoreCase("user01")).thenReturn(Optional.of(user));
         when(accountRepository.insertSession(eq(userId), eq(SessionScope.USER_CLIENT), any(), eq(FIXED_NOW)))
@@ -89,27 +95,76 @@ class AuthLoginServiceTest {
         LoginResponse response = service.login(new LoginRequest("user01", "User@123", SessionScope.USER_CLIENT, launchId));
 
         assertThat(response.nextAction()).isEqualTo(AuthNextAction.SESSION_GRANTED);
-        assertThat(response.session().user().emailVerified()).isFalse();
+        assertThat(response.session().user().emailVerified()).isTrue();
         verify(sessionRepository, never()).revokeActiveAdminSessions(any(), any(), any());
         verify(accountRepository).insertLoginLog(userId, SessionScope.USER_CLIENT, FIXED_NOW);
         verify(accountRepository).recordAppOpen(userId, launchId, SessionScope.USER_CLIENT);
     }
 
-    @ParameterizedTest
-    @EnumSource(SessionScope.class)
-    void adminWithoutVerifiedEmailCannotLoginInEitherScope(SessionScope scope) {
-        AuthAccountRecord admin = new AuthAccountRecord(
-                UUID.randomUUID(), "sysadmin", "Quản Trị Hệ Thống", "sysadmin@whatsup.local",
-                UserRole.ADMIN, AccountStatus.ACTIVE, passwordHasher.hash("Admin@123"), false
-        );
-        when(accountRepository.findByUsernameIgnoreCase("sysadmin")).thenReturn(Optional.of(admin));
-        UUID launchId = scope == SessionScope.USER_CLIENT ? UUID.randomUUID() : null;
-
-        assertThatThrownBy(() -> service.login(new LoginRequest("sysadmin", "Admin@123", scope, launchId)))
-                .isInstanceOf(ApiException.class)
-                .extracting(ex -> ((ApiException) ex).getErrorCode())
-                .isEqualTo(ErrorCode.EMAIL_NOT_VERIFIED);
+    @Test
+    void unverifiedUserReceivesOnlyEmailVerificationRights() {
+        var account = new AuthAccountRecord(UUID.randomUUID(), "user01", "Test User", "test@example.test",
+                UserRole.USER, AccountStatus.ACTIVE, passwordHasher.hash("User@123"), false);
+        when(accountRepository.findByUsernameIgnoreCase("user01")).thenReturn(Optional.of(account));
+        var expected = LoginResponse.emailVerificationRequired("transition-only", FIXED_NOW.plusSeconds(600));
+        when(challenges.emailRequired(account)).thenReturn(expected);
+        var result = service.login(new LoginRequest("user01", "User@123", SessionScope.USER_CLIENT, UUID.randomUUID()));
+        assertThat(result).isEqualTo(expected);
         verify(accountRepository, never()).insertSession(any(), any(), any(), any());
+        verify(accountRepository, never()).insertLoginLog(any(), any(), any());
+    }
+
+    @Test
+    void temporaryPasswordCannotGrantAFullSessionEvenIfItMatchesTheStoredAccountHash() {
+        var account = new AuthAccountRecord(UUID.randomUUID(), "user01", "Test User", "test@example.test",
+                UserRole.USER, AccountStatus.ACTIVE, passwordHasher.hash("Temp@123"), true);
+        when(accountRepository.findByUsernameIgnoreCase("user01")).thenReturn(Optional.of(account));
+        var temporary = new LoginChallengeRepository.Temporary(UUID.randomUUID(), account.passwordHash(), FIXED_NOW.plusSeconds(300), null, null);
+        when(challenges.findTemporary(account.id(), "Temp@123")).thenReturn(Optional.of(temporary));
+        var expected = LoginResponse.forcePasswordChangeRequired("change-only", temporary.expiresAt());
+        when(challenges.passwordChangeRequired(account, temporary)).thenReturn(expected);
+        assertThat(service.login(new LoginRequest("user01", "Temp@123", SessionScope.USER_CLIENT, UUID.randomUUID())))
+                .isEqualTo(expected);
+        verify(accountRepository, never()).insertSession(any(), any(), any(), any());
+    }
+
+    @Test
+    void expiredTemporaryPasswordDoesNotResetFailureCounter() {
+        var account = new AuthAccountRecord(UUID.randomUUID(), "user01", "User", "test@example.test",
+                UserRole.USER, AccountStatus.ACTIVE, passwordHasher.hash("Temp@123"), true);
+        when(accountRepository.findByUsernameIgnoreCase("user01")).thenReturn(Optional.of(account));
+        var temporary = new LoginChallengeRepository.Temporary(UUID.randomUUID(), account.passwordHash(), FIXED_NOW, null, null);
+        when(challenges.findTemporary(account.id(), "Temp@123")).thenReturn(Optional.of(temporary));
+        for (int i = 0; i < 4; i++) { limiter.failed("user01"); }
+        assertThatThrownBy(() -> service.login(new LoginRequest("user01", "Temp@123", SessionScope.USER_CLIENT, UUID.randomUUID())))
+                .isInstanceOf(ApiException.class).extracting(error -> ((ApiException) error).getErrorCode()).isEqualTo(ErrorCode.RATE_LIMITED);
+        verify(challenges, never()).passwordChangeRequired(any(), any());
+    }
+
+    @Test
+    void adminScopeCannotObtainAPasswordChangeTransition() {
+        var account = new AuthAccountRecord(UUID.randomUUID(), "sysadmin", "Admin", "test@example.test",
+                UserRole.ADMIN, AccountStatus.ACTIVE, passwordHasher.hash("Temp@123"), false);
+        when(accountRepository.findByUsernameIgnoreCase("sysadmin")).thenReturn(Optional.of(account));
+        when(challenges.findTemporary(account.id(), "Temp@123")).thenReturn(Optional.of(
+                new LoginChallengeRepository.Temporary(UUID.randomUUID(), account.passwordHash(), FIXED_NOW.plusSeconds(600), null, null)));
+        assertThatThrownBy(() -> service.login(new LoginRequest("sysadmin", "Temp@123", SessionScope.ADMIN_APP, null)))
+                .isInstanceOf(ApiException.class).extracting(error -> ((ApiException) error).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
+        verify(challenges, never()).passwordChangeRequired(any(), any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountStatus.class, names = {"LOCKED", "DELETED"})
+    void blockedAccountRevokesAllSessionsAndCannotUseCorrectTemporaryPassword(AccountStatus status) {
+        UUID id = UUID.randomUUID();
+        var account = new AuthAccountRecord(id, "user01", "User", "test@example.test", UserRole.USER, status, "hash", false);
+        when(accountRepository.findByUsernameIgnoreCase("user01")).thenReturn(Optional.of(account));
+        when(challenges.findTemporary(id, "Temp@123")).thenReturn(Optional.of(
+                new LoginChallengeRepository.Temporary(UUID.randomUUID(), "hash", FIXED_NOW.plusSeconds(600), null, null)));
+        assertThatThrownBy(() -> service.login(new LoginRequest("user01", "Temp@123", SessionScope.USER_CLIENT, UUID.randomUUID())))
+                .isInstanceOf(ApiException.class);
+        verify(revocations).revokeAllForUser(eq(id), any(), any(), eq(null));
+        verify(challenges, never()).passwordChangeRequired(any(), any());
     }
 
     @Test

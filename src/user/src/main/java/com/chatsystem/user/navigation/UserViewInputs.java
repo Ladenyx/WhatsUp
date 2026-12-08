@@ -76,6 +76,27 @@ public final class UserViewInputs {
         }
     }
 
+    public record AuthTransition(com.chatsystem.common.dto.auth.LoginResponse response, String username) implements ViewInput {
+        @Override public String toString() { return "AuthTransition[redacted]"; }
+    }
+
+    public enum SignInNotice implements ViewInput { EMAIL_VERIFIED, PASSWORD_CHANGED, REQUEST_EXPIRED }
+    public record ForgotUsername(String username) implements ViewInput {}
+
+    public enum RegistrationStep implements ViewInput { EMAIL, PROFILE, EXPIRED }
+
+    public record RegistrationVerification(
+            com.chatsystem.common.dto.auth.RegistrationChallengeResponse challenge,
+            Consumer<com.chatsystem.common.dto.auth.VerifyRegistrationResponse> onVerified,
+            Runnable changeEmail, Runnable cancel,
+            Consumer<com.chatsystem.common.dto.auth.RegistrationChallengeResponse> onChallengeChanged) implements ViewInput {
+        public RegistrationVerification(com.chatsystem.common.dto.auth.RegistrationChallengeResponse challenge,
+                Consumer<com.chatsystem.common.dto.auth.VerifyRegistrationResponse> onVerified, Runnable changeEmail, Runnable cancel) {
+            this(challenge, onVerified, changeEmail, cancel, ignored -> {});
+        }
+        @Override public String toString() { return "RegistrationVerification[redacted]"; }
+    }
+
     public enum VerifyEmail implements ViewInput {
         SIGN_UP, ADMIN_CREATED_ACCOUNT, CHANGE_EMAIL
     }

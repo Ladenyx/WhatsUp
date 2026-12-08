@@ -42,6 +42,24 @@ class ViewNavigatorTest {
     }
 
     @Test
+    void replaceKeepsDraftButRemovesStaleAuthHistory() throws Exception {
+        onFx(() -> {
+            try (Fixture fixture = new Fixture()) {
+                var nav = fixture.nav;
+                var field = (TextField) nav.getRoot().lookup("#draft");
+                field.setText("draft");
+                nav.replace(SECOND, ViewInput.NONE);
+                assertFalse(nav.goBack());
+                nav.replace(FIRST, ViewInput.NONE);
+                assertSame(field, nav.getRoot().lookup("#draft"));
+                assertEquals("draft", field.getText());
+                assertFalse(nav.goBack());
+            }
+            return null;
+        });
+    }
+
+    @Test
     void backRestoresCachedPageAndDoesNotDuplicateCurrentRoute() throws Exception {
         onFx(() -> {
             try (Fixture fixture = new Fixture()) {

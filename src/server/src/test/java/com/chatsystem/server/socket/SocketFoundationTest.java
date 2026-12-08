@@ -36,8 +36,6 @@ import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -111,14 +109,32 @@ class SocketFoundationTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void connectsHandlesPingSyncErrorAndSessionRevocation(boolean emailVerified) throws Exception {
+    @Test
+    void rejectsAnUnverifiedAccountBeforeOpeningTheSocketSession() throws Exception {
+        String token = "unverified-socket-token";
+        var session = new AuthenticatedSession(UUID.randomUUID(), UUID.randomUUID(), "unverified", "Test User",
+                "test@example.test", UserRole.USER, AccountStatus.ACTIVE, false,
+                SessionScope.USER_CLIENT, Instant.now(), null, null);
+        when(sessionRepository.findByTokenHash(SessionTokenHasher.sha256Hex(token))).thenReturn(Optional.of(session));
+        try (TestClient client = TestClient.connect(chatSocketServer.boundPort(), objectMapper)) {
+            client.send(SocketCommand.of(SocketEventType.SYSTEM_AUTH, UUID.randomUUID(), Instant.now(),
+                    new SocketAuthPayload(token, null)));
+            SocketEvent<JsonNode> event = client.readEvent();
+            assertThat(event.eventType()).isEqualTo(SocketEventType.SYSTEM_ERROR);
+            assertThat(objectMapper.treeToValue(event.payload(), ApiError.class).code())
+                    .isEqualTo(ErrorCode.EMAIL_NOT_VERIFIED);
+            assertThat(client.readEvent().eventType()).isEqualTo(SocketEventType.SYSTEM_CLOSE);
+            assertThat(client.readRaw()).isNull();
+        }
+    }
+
+    @Test
+    void connectsHandlesPingSyncErrorAndSessionRevocation() throws Exception {
         String userToken = "socket-user-token";
         AuthenticatedSession userSession = new AuthenticatedSession(
                 UUID.randomUUID(), UUID.randomUUID(), "alice", "Alice",
                 "alice@example.test", UserRole.USER, AccountStatus.ACTIVE,
-                emailVerified, SessionScope.USER_CLIENT, Instant.now(), null, null
+                true, SessionScope.USER_CLIENT, Instant.now(), null, null
         );
         when(sessionRepository.findByTokenHash(SessionTokenHasher.sha256Hex(userToken)))
                 .thenReturn(Optional.of(userSession));

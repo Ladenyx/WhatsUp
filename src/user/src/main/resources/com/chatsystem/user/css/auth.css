@@ -365,3 +365,11 @@
     -fx-font-weight: 600;
     -fx-alignment: CENTER;
 }
+
+.auth-rules .label:met {
+    -fx-text-fill: -cs-success;
+}
+
+.auth-rules .label:met .auth-rule-dot {
+    -fx-background-color: -cs-success;
+}

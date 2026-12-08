@@ -57,7 +57,7 @@ public record AuthenticatedSession(
 
     public boolean isActiveAccountAndSession() {
         return revokedAt == null && status == AccountStatus.ACTIVE
-                && SessionAuthorizationPolicy.acceptsEmailStatus(emailVerified, role, scope);
+                && emailVerified;
     }
 
     public SessionInfo toSessionInfo() {

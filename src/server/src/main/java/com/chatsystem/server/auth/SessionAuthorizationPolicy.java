@@ -20,11 +20,6 @@ public class SessionAuthorizationPolicy {
     private static final String FORCE_PASSWORD_CHANGE_PATH = ApiHeaders.API_V1_PREFIX + "/auth/force-password-change";
     private static final String ADMIN_PREFIX = ApiHeaders.API_V1_PREFIX + "/admin";
 
-    static boolean acceptsEmailStatus(boolean verified, UserRole role, SessionScope scope) {
-        // Direct sign-up permits a regular User Client session, but does not prove email ownership.
-        return verified || (role == UserRole.USER && scope == SessionScope.USER_CLIENT);
-    }
-
     public boolean isPublic(String method, String path) {
         if (path == null) {
             return false;
@@ -34,7 +29,9 @@ public class SessionAuthorizationPolicy {
         }
         if ("POST".equalsIgnoreCase(method) && (LOGIN_PATH.equals(path)
                 || PASSWORD_RESETS_PATH.equals(path)
-                || FORCE_PASSWORD_CHANGE_PATH.equals(path))) {
+                || FORCE_PASSWORD_CHANGE_PATH.equals(path)
+                || (ApiHeaders.API_V1_PREFIX + "/auth/verify-account-email").equals(path)
+                || (ApiHeaders.API_V1_PREFIX + "/auth/resend-account-email").equals(path))) {
             return true;
         }
         return path.equals(REGISTRATIONS_PREFIX) || path.startsWith(REGISTRATIONS_PREFIX + "/");

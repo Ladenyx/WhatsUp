@@ -3,11 +3,9 @@ package com.chatsystem.common.dto.auth;
 import com.chatsystem.common.domain.Gender;
 import java.time.LocalDate;
 
-/** Request payload for {@code POST /api/v1/auth/registrations}. */
-public record RegistrationRequest(
-        String username,
-        String password,
-        String email,
+/** Request payload for {@code POST /api/v1/auth/registrations/{registrationId}/complete} (U-01 Step 4). */
+public record CompleteRegistrationRequest(
+        String completionToken,
         String fullName,
         String address,
         LocalDate dateOfBirth,
@@ -15,6 +13,6 @@ public record RegistrationRequest(
 ) {
     @Override
     public String toString() {
-        return "RegistrationRequest[redacted]";
+        return "CompleteRegistrationRequest[redacted]";
     }
 }

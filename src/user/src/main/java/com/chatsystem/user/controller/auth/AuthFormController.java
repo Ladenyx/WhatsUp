@@ -53,6 +53,32 @@ abstract class AuthFormController implements ViewController {
         }
     }
 
+    static long secondsUntil(java.time.Instant deadline) {
+        return deadline == null ? 0 : Math.max(0, (long) Math.ceil(java.time.Duration.between(java.time.Instant.now(), deadline).toMillis() / 1000.0));
+    }
+
+    static java.time.Instant retryAt(com.chatsystem.desktop.async.LoadFailure failure) {
+        if (failure.cause() instanceof com.chatsystem.desktop.client.ApiClientException error) {
+            return error.retryAfter().map(wait -> java.time.Instant.now().plus(wait)).orElse(null);
+        }
+        return null;
+    }
+
+    static void passwordRules(String password, Label length, Label upper, Label lower, Label digit, Label symbol) {
+        rule(length, "8–128 ký tự", password.length() >= 8 && password.length() <= 128);
+        rule(upper, "Có chữ hoa", com.chatsystem.common.domain.AccountInputErrors.upper(password));
+        rule(lower, "Có chữ thường", com.chatsystem.common.domain.AccountInputErrors.lower(password));
+        rule(digit, "Có chữ số", com.chatsystem.common.domain.AccountInputErrors.digit(password));
+        rule(symbol, "Có ký tự đặc biệt", com.chatsystem.common.domain.AccountInputErrors.symbol(password));
+    }
+
+    private static void rule(Label label, String text, boolean met) {
+        label.setGraphic(null);
+        label.setText((met ? "✓ " : "○ ") + text);
+        label.setAccessibleText(text + (met ? ": đã đạt" : ": chưa đạt"));
+        label.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("met"), met);
+    }
+
     static void bridge(PasswordField password, TextField visible, Button toggle) {
         Node hiddenIcon = toggle.getGraphic();
         FontIcon shownIcon = new FontIcon(Feather.EYE);

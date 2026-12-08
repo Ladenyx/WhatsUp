@@ -43,7 +43,7 @@ public class GlobalApiExceptionHandler {
         );
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(body.status());
         if (ex.getRetryAfter() != null) {
-            builder.header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1L, ex.getRetryAfter().toSeconds())));
+            builder.header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1L, (long) Math.ceil(ex.getRetryAfter().toMillis() / 1000.0))));
         }
         return builder.body(body);
     }

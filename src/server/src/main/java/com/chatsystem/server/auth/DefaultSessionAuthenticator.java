@@ -32,7 +32,7 @@ public class DefaultSessionAuthenticator implements SessionAuthenticator {
         if (session.status() == AccountStatus.DELETED) {
             throw new ApiException(ErrorCode.ACCOUNT_DELETED, "Tài khoản này đã bị xóa hoặc đang chờ hủy.");
         }
-        if (!SessionAuthorizationPolicy.acceptsEmailStatus(session.emailVerified(), session.role(), session.scope())) {
+        if (!session.emailVerified()) {
             throw new ApiException(ErrorCode.EMAIL_NOT_VERIFIED, "Tài khoản chưa xác minh địa chỉ email.");
         }
         return session.withDeviceId(clientDeviceId);
