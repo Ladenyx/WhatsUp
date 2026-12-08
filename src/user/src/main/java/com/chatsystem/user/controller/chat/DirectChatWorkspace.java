@@ -103,7 +103,7 @@ public final class DirectChatWorkspace {
     private boolean active;
     private boolean historyBusy;
     private boolean mutating;
-    private boolean viewingAnchor;
+    private boolean viewingSearchResults;
     private boolean refreshingList;
     private boolean updatingConversations;
     private HistoryLoad historyLoad = HistoryLoad.LATEST;
@@ -179,7 +179,14 @@ public final class DirectChatWorkspace {
         peerDialog.initOwner(workspace.getScene().getWindow());
         var field = new TextField(); field.setId("directPeerUsername");
         field.setPromptText("Tên đăng nhập");
-        var body = new VBox(12, new Label("Bắt đầu trò chuyện"), field);
+        var errorLabel = new Label();
+        errorLabel.setId("directPeerError");
+        errorLabel.setWrapText(true);
+        errorLabel.getStyleClass().add("chat-selection-warning");
+        errorLabel.visibleProperty().bind(errorLabel.textProperty().isNotEmpty());
+        errorLabel.managedProperty().bind(errorLabel.visibleProperty());
+        field.textProperty().addListener((obs, old, value) -> errorLabel.setText(""));
+        var body = new VBox(12, new Label("Bắt đầu trò chuyện"), field, errorLabel);
         body.setPadding(new Insets(24));
         var pane = peerDialog.getDialogPane();
         navigator.themes().apply(pane);
@@ -192,7 +199,11 @@ public final class DirectChatWorkspace {
         var submit = (Button) pane.lookupButton(open); submit.setId("openDirectChat");
         submit.getStyleClass().add("chat-primary");
         submit.disableProperty().bind(field.textProperty().isEmpty());
-        submit.addEventFilter(javafx.event.ActionEvent.ACTION, event -> { event.consume(); openPeer(null, field.getText().strip()); });
+        submit.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+            event.consume();
+            errorLabel.setText("");
+            openPeer(null, field.getText().strip(), errorLabel::setText);
+        });
         field.setOnAction(event -> submit.fire());
         peerDialog.show(); field.requestFocus();
     }
@@ -325,9 +336,14 @@ public final class DirectChatWorkspace {
         feedback.visibleProperty().bind(feedback.textProperty().isNotEmpty());
         older.setId("loadOlderMessages"); older.getStyleClass().add("chat-outline"); older.setDisable(true);
         older.setOnAction(event -> loadPage(HistoryLoad.OLDER));
-        var paging = new FlowPane(8, 8, older , newer, latest);
+        var paging = new FlowPane(8, 8, older, newer);
         var notice = node(chat, "historyNotice", VBox.class);
         notice.getChildren().setAll(feedback, paging, olderStatus);
+        var historyStack = (StackPane) historyPane.getParent();
+        latest.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        StackPane.setAlignment(latest, Pos.BOTTOM_RIGHT);
+        StackPane.setMargin(latest, new Insets(0, 20, 12, 0));
+        historyStack.getChildren().add(latest);
         historyPane.setEmptyState("Chưa có tin nhắn", "Gửi lời chào để bắt đầu cuộc trò chuyện.");
         historyPane.setOnRetry(() -> loadLatest());
         historyPane.apply(ViewLoadState.empty());
@@ -356,7 +372,10 @@ public final class DirectChatWorkspace {
         newer.setOnAction(event -> loadPage(HistoryLoad.NEWER)); latest.setOnAction(event -> loadLatest());
         older.managedProperty().bind(older.visibleProperty()); older.visibleProperty().bind(older.disabledProperty().not());
         newer.managedProperty().bind(newer.visibleProperty()); newer.visibleProperty().bind(newer.disabledProperty().not());
-        latest.managedProperty().bind(latest.visibleProperty()); latest.visibleProperty().bind(latest.disabledProperty().not().and(newer.visibleProperty()));
+        latest.managedProperty().bind(latest.visibleProperty());
+        scroll.vvalueProperty().addListener((obs, old, value) -> updateLatestVisibility());
+        scroll.viewportBoundsProperty().addListener((obs, old, value) -> updateLatestVisibility());
+        rows.layoutBoundsProperty().addListener((obs, old, value) -> updateLatestVisibility());
         deleteSelected.setId("deleteSelectedMessages");
         deleteSelected.setOnAction(event -> confirmDelete(List.copyOf(selectedMessageIds)));
         clearHistory.setId("clearHistoryForSelf"); clearHistory.getStyleClass().add("chat-drawer-action");
@@ -371,10 +390,20 @@ public final class DirectChatWorkspace {
     }
 
     public void openPeer(UUID peerId, String username) {
-        if (peerId == null && (username == null || username.isBlank())) { showError("Nhập username người nhận."); return; }
+        openPeer(peerId, username, this::showError);
+    }
+
+    private void openPeer(UUID peerId, String username, Consumer<String> onError) {
+        if (peerId == null && (username == null || username.isBlank())) { onError.accept("Nhập username người nhận."); return; }
         tasks.track(service.openDirect(peerId, username)).whenComplete((id, error) -> Platform.runLater(() -> {
             if (!active) return;
-            if (error != null) { showFailure(error); return; }
+            if (error != null) {
+                var failure = LoadFailure.fromThrowable(error);
+                // Opening another peer does not revoke access to the selected conversation.
+                if (failure.isSessionExpired()) showFailure(error);
+                else onError.accept(failure.message());
+                return;
+            }
             if (peerDialog != null) peerDialog.close();
             selectAfterRefresh = id;
             refreshConversations(null);
@@ -444,6 +473,8 @@ public final class DirectChatWorkspace {
 
     private void loadLatest() {
         if (!active || selected == null) return;
+        viewingSearchResults = false;
+        highlightedMessage = null;
         if (selectedGroup) {
             groupStatus.setText("Đang tải thông tin nhóm...");
             UUID id = selected;
@@ -451,8 +482,6 @@ public final class DirectChatWorkspace {
             updateActions();
             return;
         }
-        viewingAnchor = false;
-        highlightedMessage = null;
         messages.entrySet().removeIf(entry -> entry.getValue().state().isAcceptedByServer());
         selectedMessageIds.clear();
         nextHistoryCursor = null;
@@ -499,7 +528,9 @@ public final class DirectChatWorkspace {
         olderStatus.showIdle();
         state.data().items().forEach(this::storeMessage);
         if (historyLoad != HistoryLoad.NEWER) nextHistoryCursor = state.data().nextCursor();
-        if (historyLoad != HistoryLoad.OLDER) newerHistoryCursor = state.data().newerCursor();
+        if (historyLoad != HistoryLoad.OLDER) {
+            newerHistoryCursor = state.data().newerCursor();
+        }
         updateActions();
         renderMessages(historyLoad == HistoryLoad.LATEST);
         if (historyLoad == HistoryLoad.OLDER) {
@@ -522,6 +553,8 @@ public final class DirectChatWorkspace {
         }
         searchedText = searchText.getText().strip();
         searchedConversation = searchScope.getSelectionModel().getSelectedIndex() == 0 ? selected : null;
+        viewingSearchResults = true;
+        updateActions();
         loadSearch(null);
     }
 
@@ -558,7 +591,7 @@ public final class DirectChatWorkspace {
         var hit = searchResults.getSelectionModel().getSelectedItem();
         if (hit == null || !active) return;
         if (!hit.conversationId().equals(selected)) select(hit.conversationId());
-        viewingAnchor = true;
+        viewingSearchResults = true;
         highlightedMessage = hit.messageId();
         messages.clear();
         selectedMessageIds.clear();
@@ -696,7 +729,7 @@ public final class DirectChatWorkspace {
                 }
                 showFailure(error);
             }
-            renderMessages(!viewingAnchor);
+            renderMessages(!viewingSearchResults);
         }));
     }
 
@@ -706,7 +739,12 @@ public final class DirectChatWorkspace {
         messages.values().stream().sorted(Comparator.comparing(MessageDto::createdAt).thenComparing(message -> message.id().toString()))
                 .forEach(message -> rows.getChildren().add(messageRow(message, user)));
         historyPane.apply(messages.isEmpty() ? ViewLoadState.empty() : ViewLoadState.content(messages));
-        if (bottom) Platform.runLater(() -> { if (active) scroll.setVvalue(1); });
+        if (bottom) Platform.runLater(() -> {
+            if (!active || viewingSearchResults) return;
+            workspace.applyCss();
+            workspace.layout();
+            scroll.setVvalue(scroll.getVmax());
+        });
     }
 
     private Node messageRow(MessageDto message, UUID user) {
@@ -745,11 +783,21 @@ public final class DirectChatWorkspace {
         older.setDisable(selected == null || selectedGroup || historyBusy || nextHistoryCursor == null);
         newer.setDisable(selected == null || selectedGroup || historyBusy || newerHistoryCursor == null);
         latest.setDisable(selected == null || selectedGroup || historyBusy);
+        updateLatestVisibility();
         clearHistory.setDisable(selected == null || selectedGroup || mutating);
         groupInfo.setDisable(selected == null);
         send.setDisable(selected == null || selectedGroup || draft.getText().isBlank());
         deleteSelected.setText("Xóa phía mình (" + selectedMessageIds.size() + ")");
         deleteSelected.setDisable(mutating || selectedMessageIds.isEmpty());
+    }
+
+    private boolean isHistoryScrolledUp() {
+        return rows.getLayoutBounds().getHeight() > scroll.getViewportBounds().getHeight() + 1
+                && scroll.getVvalue() < scroll.getVmax() - 0.01;
+    }
+
+    private void updateLatestVisibility() {
+        latest.setVisible(selected != null && !selectedGroup && (viewingSearchResults || highlightedMessage != null || isHistoryScrolledUp()));
     }
 
     private void onEvent(SocketEvent<JsonNode> event) {
@@ -774,7 +822,8 @@ public final class DirectChatWorkspace {
         if (event.eventType() == SocketEventType.MESSAGE_CREATED) {
             UUID conversation = UUID.fromString(event.payload().get("conversationId").asString());
             // Reload visible data from DB: delayed push events must never reintroduce self-deleted content.
-            if (conversation.equals(selected) && !viewingAnchor) {
+            // Keep the displayed search/history window until the user chooses Latest.
+            if (conversation.equals(selected) && !viewingSearchResults && !isHistoryScrolledUp()) {
                 requestHistory(HistoryLoad.LATEST, () -> service.history(conversation, null));
             }
             refreshConversations(null);
