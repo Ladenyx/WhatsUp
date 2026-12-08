@@ -49,6 +49,8 @@
             </VBox>
             <Region VBox.vgrow="ALWAYS"/>
             <VBox spacing="4" alignment="BOTTOM_CENTER" styleClass="chat-rail-footer">
+                <Label fx:id="signedInAccount" id="signedInAccount" visible="false" managed="false"
+                       maxWidth="64" styleClass="chat-caption" accessibleText="Tài khoản đang đăng nhập"/>
                 <Button fx:id="settingsButton" id="workspaceSettings" text="Cài đặt" styleClass="nav-item"
                         accessibleText="Cài đặt" onAction="#openSettings">
                     <graphic><FontIcon iconLiteral="fth-settings" iconSize="18"/></graphic>

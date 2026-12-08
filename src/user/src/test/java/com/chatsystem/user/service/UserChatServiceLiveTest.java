@@ -43,6 +43,8 @@ class UserChatServiceLiveTest {
                 return null;
             });
             awaitFx(() -> navigator.getRoot().lookup("#newDirectChat") != null);
+            assertEquals("@user01", fx(() -> ((javafx.scene.control.Label) navigator.getRoot().lookup("#signedInAccount")).getText()));
+            assertTrue(fx(() -> stage.getTitle().contains("@user01")));
             fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#newDirectChat")).fire(); return null; });
             awaitFx(() -> windowNode("#directPeerUsername") != null);
             fx(() -> {
@@ -157,29 +159,78 @@ class UserChatServiceLiveTest {
                     .anyMatch(row -> row.lookupAll(".label").stream().anyMatch(node -> node instanceof javafx.scene.control.Label label
                             && groupText.equals(label.getText())) && row.lookupAll(".label").stream().anyMatch(node ->
                             node instanceof javafx.scene.control.Label label && label.getText().contains("Đã lưu"))));
+            fx(() -> {
+                var list = (javafx.scene.control.ListView<com.chatsystem.common.dto.messaging.ConversationSummaryDto>) navigator.getRoot().lookup("#conversationItems");
+                list.getSelectionModel().select(list.getItems().stream().filter(row -> row.id().equals(conversation)).findFirst().orElseThrow());
+                ((javafx.scene.control.TitledPane) navigator.getRoot().lookup("#messageSearchPanel")).setExpanded(true);
+                ((javafx.scene.control.ComboBox<?>) navigator.getRoot().lookup("#messageSearchScope")).getSelectionModel().select(1);
+                ((javafx.scene.control.TextField) navigator.getRoot().lookup("#messageSearchQuery")).setText(groupText);
+                ((javafx.scene.control.Button) navigator.getRoot().lookup("#searchMessages")).fire(); return null;
+            });
+            awaitFx(() -> ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults")).getItems().size() == 1);
+            UUID groupMessage = fx(() -> {
+                var results = (javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults");
+                results.getSelectionModel().selectFirst();
+                UUID id = ((MessageSearchHitDto) results.getItems().getFirst()).messageId();
+                results.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", javafx.scene.input.KeyCode.ENTER, false, false, false, false));
+                return id;
+            });
+            awaitFx(() -> navigator.getRoot().lookup("#message-" + groupMessage) != null
+                    && navigator.getRoot().lookup("#message-" + groupMessage).getStyleClass().contains("chat-search-highlight"));
             UUID groupId = fx(() -> ((com.chatsystem.common.dto.messaging.ConversationSummaryDto)
                     ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#conversationItems"))
                             .getSelectionModel().getSelectedItem()).id());
-            UUID clearedMessage = client.history(groupId, null).get(10, TimeUnit.SECONDS).items().getLast().id();
             verifyAiButtons(navigator, stage, "encrypted-group");
-            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#conversationInfo")).fire(); return null; });
-            awaitFx(() -> navigator.getRoot().lookup("#liveGroupName") != null);
-            awaitFx(() -> navigator.getRoot().lookup("#drawer").getTranslateX() == 0);
-            var groupClear = fx(() -> (javafx.scene.control.Button) navigator.getRoot().lookup("#clearConversationHistory"));
-            assertNotNull(groupClear, "Reuse the Version 1 clear-history action inside the group drawer");
-            assertTrue(fx(() -> groupClear.getStyleClass().contains("chat-drawer-action")));
-            assertNotNull(fx(groupClear::getGraphic));
-            assertFalse(fx(groupClear::isDisabled));
-            screenshot(stage, "group-actions");
-            confirmButton(groupClear, false);
-            assertTrue(client.history(groupId, null).get(10, TimeUnit.SECONDS).items().stream()
-                    .anyMatch(message -> message.id().equals(clearedMessage)), "Cancel keeps group history");
-            confirmButton(groupClear, true);
-            awaitFx(() -> navigator.getRoot().lookup("#message-" + clearedMessage) == null);
-            assertTrue(client.history(groupId, null).get(10, TimeUnit.SECONDS).items().isEmpty());
-            assertTrue(client.groupReady(groupId), "Clearing group history keeps the sending key");
             try (var peer = new UserChatService(ClientConfig.fromSystemPropertiesOrDefaults(), keys.resolve("peer"))) {
                 peer.login("user02", "User@123").get(10, TimeUnit.SECONDS);
+                peer.connect().get(10, TimeUnit.SECONDS);
+                long readyDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (!peer.prepareGroup(groupId).get(10, TimeUnit.SECONDS) && System.nanoTime() < readyDeadline) Thread.sleep(50);
+                assertTrue(peer.groupReady(groupId));
+                UUID incoming = UUID.randomUUID();
+                var delivered = new CompletableFuture<Void>();
+                java.util.function.Consumer<com.chatsystem.common.socket.SocketEvent<tools.jackson.databind.JsonNode>> listener = event -> {
+                    if (event.eventType() == SocketEventType.MESSAGE_CREATED && incoming.toString().equals(event.payload().path("id").asText()))
+                        javafx.application.Platform.runLater(() -> delivered.complete(null));
+                };
+                client.addListener(listener);
+                try {
+                    peer.sendGroup(new SendMessageRequest(incoming, groupId, "New while searching " + UUID.randomUUID(), null, null))
+                            .get(10, TimeUnit.SECONDS);
+                    delivered.get(10, TimeUnit.SECONDS);
+                } finally { client.removeListener(listener); }
+                awaitFx(() -> !navigator.getRoot().lookup("#loadLatestMessages").isDisabled());
+                awaitFx(() -> ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults"))
+                        .getItems().stream().anyMatch(item -> ((MessageSearchHitDto) item).messageId().equals(groupMessage)));
+                fx(() -> {
+                    var row = navigator.getRoot().lookup("#message-" + groupMessage);
+                    assertNotNull(row);
+                    assertTrue(row.getStyleClass().contains("chat-search-highlight"), "Key refresh and incoming messages must keep the search anchor");
+                    assertNull(navigator.getRoot().lookup("#message-" + incoming), "Wait for the user to choose Latest");
+                    assertTrue(navigator.getRoot().lookup("#loadLatestMessages").isVisible());
+                    return null;
+                });
+                screenshot(stage, "group-search-anchor");
+                fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#loadLatestMessages")).fire(); return null; });
+                awaitFx(() -> navigator.getRoot().lookup("#message-" + incoming) != null
+                        && !navigator.getRoot().lookup("#loadLatestMessages").isVisible());
+                UUID clearedMessage = client.history(groupId, null).get(10, TimeUnit.SECONDS).items().getLast().id();
+                fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#conversationInfo")).fire(); return null; });
+                awaitFx(() -> navigator.getRoot().lookup("#liveGroupName") != null);
+                awaitFx(() -> navigator.getRoot().lookup("#drawer").getTranslateX() == 0);
+                var groupClear = fx(() -> (javafx.scene.control.Button) navigator.getRoot().lookup("#clearConversationHistory"));
+                assertNotNull(groupClear, "Reuse the Version 1 clear-history action inside the group drawer");
+                assertTrue(fx(() -> groupClear.getStyleClass().contains("chat-drawer-action")));
+                assertNotNull(fx(groupClear::getGraphic));
+                assertFalse(fx(groupClear::isDisabled));
+                screenshot(stage, "group-actions");
+                confirmButton(groupClear, false);
+                assertTrue(client.history(groupId, null).get(10, TimeUnit.SECONDS).items().stream()
+                        .anyMatch(message -> message.id().equals(clearedMessage)), "Cancel keeps group history");
+                confirmButton(groupClear, true);
+                awaitFx(() -> navigator.getRoot().lookup("#message-" + clearedMessage) == null);
+                assertTrue(client.history(groupId, null).get(10, TimeUnit.SECONDS).items().isEmpty());
+                assertTrue(client.groupReady(groupId), "Clearing group history keeps the sending key");
                 assertTrue(peer.history(groupId, null).get(10, TimeUnit.SECONDS).items().stream()
                         .anyMatch(message -> message.id().equals(clearedMessage)), "Other members keep their history");
             }
@@ -195,6 +246,7 @@ class UserChatServiceLiveTest {
             awaitFx(() -> client.history(groupId, null).get(10, TimeUnit.SECONDS).items().stream()
                     .anyMatch(message -> afterClear.equals(client.messageText(message))));
             assertEquals(1, client.history(groupId, null).get(10, TimeUnit.SECONDS).items().size());
+
             fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#conversationInfo")).fire(); return null; });
             awaitFx(() -> navigator.getRoot().lookup("#liveGroupName") != null);
             awaitFx(() -> navigator.getRoot().lookup("#drawer").getTranslateX() == 0);
@@ -483,6 +535,52 @@ class UserChatServiceLiveTest {
                 assertTrue(c.history(group, null).get(10, TimeUnit.SECONDS).items().isEmpty());
                 var fresh = c.sendGroup(new SendMessageRequest(UUID.randomUUID(), group, "New after clear", null, null)).get(10, TimeUnit.SECONDS);
                 assertEquals(List.of(fresh.id()), c.history(group, null).get(10, TimeUnit.SECONDS).items().stream().map(MessageDto::id).toList());
+            }
+        }
+    }
+
+    @Test
+    void searchesAllEncryptedPagesAndMergesDirectHits(@org.junit.jupiter.api.io.TempDir java.nio.file.Path keys) throws Exception {
+        var config = ClientConfig.fromSystemPropertiesOrDefaults();
+        try (var a = new UserChatService(config, keys.resolve("a")); var b = new UserChatService(config, keys.resolve("b"))) {
+            a.login("user01", "User@123").get(10, TimeUnit.SECONDS); b.login("user02", "User@123").get(10, TimeUnit.SECONDS);
+            a.connect().get(10, TimeUnit.SECONDS);
+            UUID group = UUID.randomUUID(); UUID userB = b.session().sessionInfo().orElseThrow().user().id();
+            a.createGroup(group, "Search pages", List.of(userB)).get(10, TimeUnit.SECONDS);
+            String query = "Search " + UUID.randomUUID(); UUID oldest = null;
+            for (int i = 0; i < 51; i++) {
+                var message = a.sendGroup(new SendMessageRequest(UUID.randomUUID(), group, query + " group " + i, null, null)).get(10, TimeUnit.SECONDS);
+                if (i == 0) oldest = message.id();
+            }
+            UUID direct = a.openDirect(userB, null).get(10, TimeUnit.SECONDS);
+            a.send(new SendMessageRequest(UUID.randomUUID(), direct, query + " direct", null, null)).get(10, TimeUnit.SECONDS);
+            try (var search = a.searchMessages(null, false, query, progress -> {})) {
+                var first = search.page(null).get(20, TimeUnit.SECONDS);
+                assertTrue(first.page().hasMore()); assertEquals(50, first.page().items().size());
+                var second = search.page(first.page().nextCursor()).get(10, TimeUnit.SECONDS);
+                assertFalse(second.page().hasMore()); assertEquals(2, second.page().items().size());
+                UUID target = oldest;
+                assertTrue(second.page().items().stream().anyMatch(hit -> hit.messageId().equals(target)));
+                assertEquals(group, search.conversation(group).orElseThrow().id());
+                assertEquals(target, a.aroundMessage(group, target).get(10, TimeUnit.SECONDS).anchorMessageId());
+            }
+            a.deleteForSelf(group, List.of(oldest)).get(10, TimeUnit.SECONDS);
+            try (var search = a.searchMessages(group, true, query, progress -> {})) {
+                var result = search.page(null).get(20, TimeUnit.SECONDS);
+                assertEquals(50, result.page().items().size()); assertFalse(result.page().hasMore());
+            }
+            try (var search = b.searchMessages(group, true, query, progress -> {})) {
+                assertTrue(search.page(null).get(20, TimeUnit.SECONDS).page().hasMore(), "Self deletion does not hide another member's results");
+            }
+            var cancelled = a.searchMessages(group, true, query, progress -> {}); cancelled.close();
+            assertThrows(CancellationException.class, () -> cancelled.page(null).join());
+            a.close(); b.close();
+            try (var newDevice = new UserChatService(config, keys.resolve("new-device"))) {
+                newDevice.login("user02", "User@123").get(10, TimeUnit.SECONDS);
+                try (var search = newDevice.searchMessages(group, true, query, progress -> {})) {
+                    var result = search.page(null).get(10, TimeUnit.SECONDS);
+                    assertEquals(1, result.unavailableGroups()); assertTrue(result.page().items().isEmpty());
+                }
             }
         }
     }

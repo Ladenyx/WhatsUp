@@ -1,6 +1,19 @@
 package com.chatsystem.admin.controller.groups;
 
 import com.chatsystem.desktop.mock.MockData;
+import com.chatsystem.admin.AdminApplication;
+import com.chatsystem.common.api.OffsetPage;
+import com.chatsystem.common.dto.group.GroupDetailDto;
+import com.chatsystem.common.domain.GroupMemberRole;
+import com.chatsystem.desktop.async.AsyncViewLoader;
+import com.chatsystem.desktop.async.ViewLoadState;
+import com.chatsystem.desktop.navigation.View;
+import com.chatsystem.desktop.navigation.ViewNavigator;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
+import javafx.scene.control.Button;
+import java.time.ZoneId;
+import java.util.UUID;
 import com.chatsystem.desktop.mock.model.MockGroup;
 import com.chatsystem.desktop.mock.model.MockUser;
 import com.chatsystem.desktop.navigation.ViewController;
@@ -30,18 +43,20 @@ import javafx.scene.layout.VBox;
 
 public final class GroupsController implements ViewController {
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm")
-            .withZone(MockData.DISPLAY_ZONE);
+            .withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
     private static final Collator VIETNAMESE_COLLATOR = Collator.getInstance(Locale.of("vi", "VN"));
 
-    public record GroupMemberRow(String userId, String fullName, String username, MockGroup.Role role) {
+    public record GroupRow(String id, String name, Instant createdAt, int memberCount) {}
+
+    public record GroupMemberRow(String userId, String fullName, String username, GroupMemberRole role) {
     }
 
     @FXML private TextField nameFilter;
     @FXML private ComboBox<String> sortOrder;
-    @FXML private TableView<MockGroup> groupsTable;
-    @FXML private TableColumn<MockGroup, MockGroup> groupNameColumn;
-    @FXML private TableColumn<MockGroup, Integer> memberCountColumn;
-    @FXML private TableColumn<MockGroup, Instant> groupCreatedColumn;
+    @FXML private TableView<GroupRow> groupsTable;
+    @FXML private TableColumn<GroupRow, GroupRow> groupNameColumn;
+    @FXML private TableColumn<GroupRow, Integer> memberCountColumn;
+    @FXML private TableColumn<GroupRow, Instant> groupCreatedColumn;
     @FXML private Label groupCount;
     @FXML private Hyperlink clearFilter;
 
@@ -63,20 +78,42 @@ public final class GroupsController implements ViewController {
     @FXML private TableColumn<GroupMemberRow, GroupMemberRow> memberIdentityColumn;
     @FXML private TableColumn<GroupMemberRow, String> memberRoleColumn;
 
-    private final MockData data = MockData.create();
-    private final FilteredList<MockGroup> filteredGroups =
-            new FilteredList<>(FXCollections.observableArrayList(data.groups()));
-    private final SortedList<MockGroup> sortedGroups = new SortedList<>(filteredGroups);
+    @FXML private Button previousPage;
+    @FXML private Button nextPage;
+    @FXML private Label pageLabel;
+    @FXML private Label groupFeedback;
+    @FXML private javafx.scene.layout.HBox pagination;
+    private final boolean live = AdminApplication.getServices().adminSessionService().isLiveBackend();
+    private final MockData data = live ? null : MockData.create();
+    private final PauseTransition debounce = new PauseTransition(Duration.millis(250));
+    private AsyncViewLoader<String, OffsetPage<GroupDetailDto.Summary>> listLoader;
+    private AsyncViewLoader<UUID, GroupDetailDto> detailLoader;
+    private boolean active;
+    private int page;
+    private int totalPages;
+    private String selectionAfterRefresh;
+    private final FilteredList<GroupRow> filteredGroups =
+            new FilteredList<>(FXCollections.observableArrayList(data == null ? List.of() : data.groups().stream()
+                    .map(g -> new GroupRow(g.id(), g.name(), g.createdAt(), g.members().size())).toList()));
+    private final SortedList<GroupRow> sortedGroups = new SortedList<>(filteredGroups);
 
     @FXML
     private void initialize() {
         configureTables();
         configureSortOptions();
 
-        nameFilter.textProperty().addListener((obs, oldVal, newVal) -> applyFilter());
-        sortOrder.valueProperty().addListener((obs, oldVal, newVal) -> applyFilter());
-
-        groupCount.textProperty().bind(Bindings.size(filteredGroups).asString("%d nhóm chat"));
+        nameFilter.textProperty().addListener((obs, oldVal, newVal) -> {
+            if (!live) { applyFilter(); return; }
+            page = 0; if (active) debounce.playFromStart();
+        });
+        sortOrder.valueProperty().addListener((obs, oldVal, newVal) -> { page = 0; if (live) reload(); else applyFilter(); });
+        if (!live) groupCount.textProperty().bind(Bindings.size(filteredGroups).asString("%d nhóm chat"));
+        pagination.setVisible(live); pagination.managedProperty().bind(pagination.visibleProperty());
+        groupFeedback.managedProperty().bind(groupFeedback.visibleProperty());
+        groupFeedback.visibleProperty().bind(groupFeedback.textProperty().isNotEmpty());
+        debounce.setOnFinished(event -> reload());
+        listLoader = new AsyncViewLoader<>(() -> AdminApplication.getServices().sessionStore().sessionToken().orElse(""), value -> false, this::onList);
+        detailLoader = new AsyncViewLoader<>(() -> AdminApplication.getServices().sessionStore().sessionToken().orElse(""), value -> false, this::onDetail);
         clearFilter.visibleProperty().bind(nameFilter.textProperty().isNotEmpty()
                 .or(sortOrder.getSelectionModel().selectedIndexProperty().isNotEqualTo(0)));
         clearFilter.managedProperty().bind(clearFilter.visibleProperty());
@@ -84,7 +121,60 @@ public final class GroupsController implements ViewController {
         groupsTable.getSelectionModel().selectedItemProperty().addListener(
                 (obs, oldVal, selected) -> showGroupDetails(selected));
 
-        applyFilter();
+        if (!live) applyFilter();
+    }
+
+    @Override public void onEnter(ViewNavigator navigator, View view) { active = true; if (live) reload(); }
+    @Override public void onLeave() {
+        active = false; debounce.stop(); listLoader.reset(); detailLoader.reset();
+        if (live) { groupsTable.getItems().clear(); showGroupDetails(null); }
+    }
+
+    @FXML private void refreshGroups() { reload(); }
+    @FXML private void previousPage() { if (page > 0) { page--; reload(); } }
+    @FXML private void nextPage() { if (page + 1 < totalPages) { page++; reload(); } }
+
+    private void reload() {
+        if (!live || !active) return;
+        debounce.stop();
+        String name = nameFilter.getText(); int sort = sortOrder.getSelectionModel().getSelectedIndex(); int requestedPage = page;
+        var selected = groupsTable.getSelectionModel().getSelectedItem();
+        if (selected != null) selectionAfterRefresh = selected.id();
+        groupsTable.getSelectionModel().clearSelection();
+        showGroupDetails(null);
+        listLoader.load(name + ":" + sort + ":" + requestedPage,
+                () -> AdminApplication.getServices().adminGroupService().list(name, sort, requestedPage));
+    }
+
+    private void onList(ViewLoadState<OffsetPage<GroupDetailDto.Summary>> state) {
+        if (!active) return;
+        boolean loading = state.status() == com.chatsystem.desktop.async.ViewLoadStatus.LOADING || state.refreshing();
+        groupsTable.setDisable(loading); previousPage.setDisable(loading || page == 0); nextPage.setDisable(loading || page + 1 >= totalPages);
+        if (loading) { groupCount.setText("Đang tải nhóm…"); groupFeedback.setText(""); return; }
+        if (state.failure() != null) {
+            groupsTable.getItems().clear(); groupCount.setText("Không tải được nhóm"); groupFeedback.setText(state.failure().message()); return;
+        }
+        if (state.data() == null) return;
+        var response = state.data(); totalPages = response.totalPages();
+        groupsTable.getItems().setAll(response.items().stream().map(g -> new GroupRow(g.id().toString(), g.name(), g.createdAt(), g.memberCount())).toList());
+        String restore = selectionAfterRefresh; selectionAfterRefresh = null;
+        if (restore != null) groupsTable.getItems().stream().filter(row -> row.id().equals(restore)).findFirst()
+                .ifPresent(row -> groupsTable.getSelectionModel().select(row));
+        groupCount.setText(response.totalItems() + " nhóm chat"); pageLabel.setText("Trang " + (totalPages == 0 ? 0 : page + 1) + " / " + totalPages);
+        previousPage.setDisable(page == 0); nextPage.setDisable(page + 1 >= totalPages); groupFeedback.setText("");
+    }
+
+    private void onDetail(ViewLoadState<GroupDetailDto> state) {
+        if (!active) return;
+        if (state.failure() != null) { groupFeedback.setText(state.failure().message()); showInspector(false); return; }
+        if (state.status() == com.chatsystem.desktop.async.ViewLoadStatus.LOADING) groupFeedback.setText("Đang tải thành viên…");
+        if (state.data() == null || state.refreshing()) return;
+        var group = state.data();
+        var selected = groupsTable.getSelectionModel().getSelectedItem();
+        if (selected == null || !selected.id().equals(group.id().toString())) return;
+        showInspector(true); groupFeedback.setText("");
+        showHeader(new GroupRow(group.id().toString(), group.name(), group.createdAt(), group.members().size()));
+        showMembers(group.members().stream().map(m -> new GroupMemberRow(m.userId().toString(), m.fullName(), m.username(), m.role())).toList());
     }
 
     private void configureSortOptions() {
@@ -98,12 +188,12 @@ public final class GroupsController implements ViewController {
     }
 
     private void configureTables() {
-        groupsTable.setItems(sortedGroups);
+        groupsTable.setItems(live ? FXCollections.observableArrayList() : sortedGroups);
         groupNameColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue()));
         groupNameColumn.setCellFactory(col -> new GroupNameCell());
 
         memberCountColumn.setCellValueFactory(cell ->
-                new ReadOnlyObjectWrapper<>(cell.getValue().members().size()));
+                new ReadOnlyObjectWrapper<>(cell.getValue().memberCount()));
 
         groupCreatedColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().createdAt()));
         groupCreatedColumn.setCellFactory(col -> new TableCell<>() {
@@ -130,18 +220,18 @@ public final class GroupsController implements ViewController {
     }
 
     private void applyFilter() {
-        MockGroup selected = groupsTable.getSelectionModel().getSelectedItem();
+        GroupRow selected = groupsTable.getSelectionModel().getSelectedItem();
         String query = nameFilter.getText() == null ? "" : nameFilter.getText().trim().toLowerCase(Locale.ROOT);
         filteredGroups.setPredicate(group -> group.name().toLowerCase(Locale.ROOT).contains(query));
 
-        Comparator<MockGroup> comparator = switch (sortOrder.getSelectionModel().getSelectedIndex()) {
-            case 1 -> Comparator.comparing(MockGroup::createdAt);
+        Comparator<GroupRow> comparator = switch (sortOrder.getSelectionModel().getSelectedIndex()) {
+            case 1 -> Comparator.comparing(GroupRow::createdAt);
             case 2 -> (a, b) -> VIETNAMESE_COLLATOR.compare(a.name(), b.name());
             case 3 -> (a, b) -> VIETNAMESE_COLLATOR.compare(b.name(), a.name());
-            default -> Comparator.comparing(MockGroup::createdAt).reversed();
+            default -> Comparator.comparing(GroupRow::createdAt).reversed();
         };
 
-        sortedGroups.setComparator(comparator.thenComparing(MockGroup::id));
+        sortedGroups.setComparator(comparator.thenComparing(GroupRow::id));
 
         if (selected == null || !sortedGroups.contains(selected)) {
             groupsTable.getSelectionModel().clearSelection();
@@ -156,46 +246,41 @@ public final class GroupsController implements ViewController {
         sortOrder.getSelectionModel().select(0);
     }
 
-    private void showGroupDetails(MockGroup group) {
-        boolean hasSelection = group != null;
-        unselectedGroup.setVisible(!hasSelection);
-        unselectedGroup.setManaged(!hasSelection);
-        groupInspector.setVisible(hasSelection);
-        groupInspector.setManaged(hasSelection);
-
-        if (!hasSelection) {
+    private void showGroupDetails(GroupRow group) {
+        detailLoader.reset();
+        showInspector(group != null && !live);
+        setRoleRows(adminTable, List.of()); setRoleRows(membersTable, List.of());
+        adminCount.setText(""); memberCount.setText("");
+        if (group == null) return;
+        if (live) {
+            detailLoader.load(UUID.fromString(group.id()), () -> AdminApplication.getServices().adminGroupService().detail(UUID.fromString(group.id())));
             return;
         }
-
-        groupInitials.setText(extractInitials(group.name()));
-        groupTitle.setText(group.name());
-        groupId.setText("Mã nhóm: " + group.id());
-        groupMemberCountBadge.setText(group.members().size() + " thành viên");
-        groupCreated.setText("Tạo ngày: " + DATE_TIME.format(group.createdAt()));
-
-        List<GroupMemberRow> admins = new ArrayList<>();
-        List<GroupMemberRow> regulars = new ArrayList<>();
-
-        for (MockGroup.Member member : group.members()) {
+        showHeader(group);
+        var mock = data.groups().stream().filter(g -> g.id().equals(group.id())).findFirst().orElseThrow();
+        showMembers(mock.members().stream().map(member -> {
             MockUser user = data.user(member.userId());
-            GroupMemberRow row = new GroupMemberRow(user.id(), user.fullName(), user.username(), member.role());
-            if (member.role() == MockGroup.Role.ADMIN) {
-                admins.add(row);
-            } else {
-                regulars.add(row);
-            }
-        }
+            return new GroupMemberRow(user.id(), user.fullName(), user.username(), GroupMemberRole.valueOf(member.role().name()));
+        }).toList());
+    }
 
-        // Sort members alphabetically by display name (UC-ADM-GRP-02 Step 3)
-        admins.sort((a, b) -> VIETNAMESE_COLLATOR.compare(a.fullName(), b.fullName()));
-        regulars.sort((a, b) -> VIETNAMESE_COLLATOR.compare(a.fullName(), b.fullName()));
+    private void showInspector(boolean visible) {
+        unselectedGroup.setVisible(!visible); unselectedGroup.setManaged(!visible);
+        groupInspector.setVisible(visible); groupInspector.setManaged(visible);
+    }
 
-        setRoleRows(adminTable, admins);
-        adminCount.setText(admins.size() + " quản trị viên");
+    private void showHeader(GroupRow group) {
+        groupInitials.setText(extractInitials(group.name())); groupTitle.setText(group.name());
+        groupId.setText("Mã nhóm: " + group.id()); groupMemberCountBadge.setText(group.memberCount() + " thành viên");
+        groupCreated.setText("Tạo ngày: " + DATE_TIME.format(group.createdAt()));
+    }
 
-        setRoleRows(membersTable, regulars);
-        memberCount.setText(regulars.size() + " thành viên thường");
-
+    private void showMembers(List<GroupMemberRow> members) {
+        Comparator<GroupMemberRow> alphabetical = (a, b) -> VIETNAMESE_COLLATOR.compare(a.fullName(), b.fullName());
+        var admins = members.stream().filter(m -> m.role() == GroupMemberRole.ADMIN).sorted(alphabetical).toList();
+        var regulars = members.stream().filter(m -> m.role() == GroupMemberRole.MEMBER).sorted(alphabetical).toList();
+        setRoleRows(adminTable, admins); adminCount.setText(admins.size() + " quản trị viên");
+        setRoleRows(membersTable, regulars); memberCount.setText(regulars.size() + " thành viên thường");
         groupInspector.setVvalue(0);
     }
 
@@ -220,7 +305,7 @@ public final class GroupsController implements ViewController {
         return (words[0].substring(0, 1) + words[words.length - 1].substring(0, 1)).toUpperCase(Locale.ROOT);
     }
 
-    private static final class GroupNameCell extends TableCell<MockGroup, MockGroup> {
+    private static final class GroupNameCell extends TableCell<GroupRow, GroupRow> {
         private final Label name = new Label();
         private final Label count = new Label();
         private final VBox layout = new VBox(2, name, count);
@@ -233,7 +318,7 @@ public final class GroupsController implements ViewController {
         }
 
         @Override
-        protected void updateItem(MockGroup group, boolean empty) {
+        protected void updateItem(GroupRow group, boolean empty) {
             super.updateItem(group, empty);
             if (empty || group == null) {
                 setGraphic(null);
