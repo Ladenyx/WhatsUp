@@ -60,7 +60,7 @@ Full requirement status and acceptance criteria are tracked in [ROADMAP.md](ROAD
     <tr>
       <td><b>User Client: Authentication and profile</b></td>
       <td><code>U-01</code> to <code>U-05</code><br/><code>U-SCR-01</code> to <code>05</code><br/><code>U-DLG-01</code></td>
-      <td>Registration with email OTP before profile completion and account creation (`U-01`), and verified sign-in with a server session (`U-02`). Profile editing, password change, and password recovery are separate work (`U-03`–`U-05`). Live registration requires configured SMTP; offline preview does not send mail.</td>
+      <td>Registration with email OTP before profile completion and account creation (`U-01`), and verified sign-in with a server session (`U-02`). Live profile editing, email change with OTP (`U-03`), and authenticated password change (`U-04`); password recovery (`U-05`) is separate work. Live email operations require configured SMTP; offline preview does not send mail.</td>
     </tr>
     <tr>
       <td><b>User Client: Friends and blocking</b></td>
@@ -287,17 +287,24 @@ Account-email login transitions include a masked address and server-provided res
 `POST /api/v1/auth/resend-account-email` with the transition bearer token (60s / five codes per hour).
 
 Public forgotten-password issuance (`POST /api/v1/auth/password-resets`, U-05) is still out of scope;
-its screen opens with the current username hint but does not automatically send email. Authenticated
-password changes (`POST /api/v1/profile/password`, `U-04`) validate the current password as a `400` field
-error without dropping the caller's session, and revoke all other User/Admin sessions after commit.
-Offline mock preview remains server/SMTP-free, including the two-step U-SCR-04 → U-SCR-05 preview.
+its screen opens with the current username hint but does not automatically send email.
+
+Profile & Security (`U-DLG-01`) supports live basic profile updates, email-change OTP (`U-03`), and password change (`U-04`):
+- `POST /api/v1/profile/password` validates the current password as a **400 field error** (not a lost session),
+  enforces DEC-07, revokes unfinished reset credentials and all other User/Admin sessions, and keeps the caller.
+- `POST /api/v1/profile/email-change` sends a hashed six-digit OTP to the new email (10 minutes,
+  60-second cooldown, five codes/hour). `/resend` replaces the code; `/verify` updates the email only after proof,
+  rechecks uniqueness and revokes reset credentials sent to the old email. `DELETE` cancels without changing the email.
+  SMTP failure rolls back issuance. JavaFX reopens Profile with the updated email or the relevant cancellation/error notice.
+
+Offline mock preview remains server/SMTP-free, including profile controls and the two-step U-SCR-04 → U-SCR-05 preview.
 
 For opt-in PostgreSQL acceptance, use a disposable database loaded from `script/schema.sql`, with a local
 role named `pr90test`, and run (SMTP is captured by the tests, not delivered):
 
 ```sh
 CHATSYSTEM_TEST_JDBC_URL=jdbc:postgresql://127.0.0.1:55590/pr90_test \
-  ./mvnw -pl src/server -am -Dtest=RegistrationPostgresTest,AuthApiPostgresTest,ProfileSecurityPostgresTest \
+  ./mvnw -pl src/server -am -Dtest=RegistrationPostgresTest,AuthApiPostgresTest,ProfileSecurityPostgresTest,ProfileEmailChangePostgresTest \
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 

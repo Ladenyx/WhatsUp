@@ -82,7 +82,13 @@ public final class UserViewInputs {
 
     public enum SignInNotice implements ViewInput { EMAIL_VERIFIED, PASSWORD_CHANGED, REQUEST_EXPIRED }
     public record ForgotUsername(String username) implements ViewInput {}
+
     public record SignInReason(String message) implements ViewInput {}
+    public record ProfileNotice(String message) implements ViewInput {}
+    public record ProfileEmailVerification(
+            com.chatsystem.common.dto.profile.EmailChangeChallengeResponse challenge,
+            Consumer<com.chatsystem.common.dto.profile.ProfileData> onVerified,
+            Runnable onCancel, Consumer<String> onFailure) implements ViewInput {}
 
     public enum RegistrationStep implements ViewInput { EMAIL, PROFILE, EXPIRED }
 

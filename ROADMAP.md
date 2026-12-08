@@ -118,14 +118,14 @@ X-02–X-04: Spring Boot server foundation, external configuration loading (`X-0
 
 ### User Client
 
-`U-01`/`U-02` logic is implemented on PR #90: pending registration → OTP → profile completion, username preflight, pending-email change/resend, multi-session sign-in, throttling and the required email-verification/forced-password transitions. Public forgotten-password issuance (`U-05`) remains open. Verification includes headless tests, JavaFX `AuthPreviewUiIT`, and opt-in PostgreSQL acceptance with captured SMTP.
+`U-01`–`U-04` logic is implemented: pending registration → OTP → profile completion, username preflight, pending-email change/resend, multi-session sign-in, throttling, required email-verification/forced-password transitions (`U-01`, `U-02`), basic profile editing plus email-change OTP/resend/verify/cancel (`U-03`), and proactive password change retaining only the caller session (`U-04`). Public forgotten-password issuance (`U-05`) remains open. Verification includes headless tests, JavaFX UI tests, and opt-in PostgreSQL acceptance with captured SMTP.
 
 | ID | Feature | UI | Logic |
 |----|---------|:--:|:-----:|
 | **Authentication & profile** | | | |
 | U-01 | Register an account | ✅ | ✅ |
 | U-02 | Log in | ✅ | ✅ |
-| U-03 | Update profile information | ✅ | ⬜ |
+| U-03 | Update profile information | ✅ | ✅ |
 | U-04 | Change password | ✅ | ✅ |
 | U-05 | Reset password: random password sent by email | ✅ | ⬜ |
 | **Relationship management** | | | |

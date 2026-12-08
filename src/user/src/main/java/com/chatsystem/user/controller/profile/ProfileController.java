@@ -1,7 +1,9 @@
 package com.chatsystem.user.controller.profile;
 
 import com.chatsystem.common.domain.Gender;
+import com.chatsystem.common.domain.AccountInputErrors;
 import com.chatsystem.desktop.client.ApiClientException;
+import com.chatsystem.desktop.navigation.ViewInput;
 import com.chatsystem.user.navigation.UserViewInputs;
 import com.chatsystem.common.dto.profile.ProfileData;
 import com.chatsystem.common.dto.profile.ProfileUpdateRequest;
@@ -44,17 +46,12 @@ import javafx.stage.StageStyle;
 import javafx.util.StringConverter;
 import org.kordamp.ikonli.javafx.FontIcon;
 
-/** Basic live profile editing, with offline previews for profile, security and E2EE controls. */
+/** Live profile/security flows; E2EE controls and offline previews remain independent. */
 public final class ProfileController implements ViewController {
     private static final String CURRENT_EMAIL = ProfileController.class.getName() + ".email";
     private static final PseudoClass RULE_MET = PseudoClass.getPseudoClass("met");
     private static final PseudoClass RULE_PROGRESS_FILLED = PseudoClass.getPseudoClass("filled");
     private static final PseudoClass RULE_PROGRESS_COMPLETE = PseudoClass.getPseudoClass("complete");
-
-    private static final String EMAIL_ATOM = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+";
-    private static final String DOMAIN_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
-    private static final String EMAIL_PATTERN = EMAIL_ATOM + "(?:\\." + EMAIL_ATOM + ")*@"
-            + DOMAIN_LABEL + "(?:\\." + DOMAIN_LABEL + ")+";
 
     @FXML private TextField username;
     @FXML private Label accountName;
@@ -68,7 +65,7 @@ public final class ProfileController implements ViewController {
     @FXML private RadioButton genderOther;
     private final ToggleGroup gender = new ToggleGroup();
 
-    @FXML private Button changeEmailButton, passwordSave;
+    @FXML private Button changeEmailButton, updateEmail, cancelEmailChange, passwordSave;
     @FXML private VBox emailChangeForm;
     @FXML private TextField newEmail;
     @FXML private PasswordField emailPassword;
@@ -123,6 +120,7 @@ public final class ProfileController implements ViewController {
     private SubmitActionGuard profileGuard;
     private SubmitActionGuard securityGuard;
     private boolean securityBusy;
+    private String returnNotice = "";
 
     @FXML
     private void initialize() {
@@ -178,13 +176,16 @@ public final class ProfileController implements ViewController {
     private void updateSecurityControls() {
         boolean unavailable = !profileActive || profileBusy || securityBusy || (liveProfile && (!profileLoaded
                 || !Objects.equals(loadedProfileSession, profileSessionMarker())));
+        changeEmailButton.setDisable(unavailable);
+        updateEmail.setDisable(unavailable);
+        cancelEmailChange.setDisable(securityBusy);
+        newEmail.setDisable(unavailable);
+        emailPassword.setDisable(unavailable);
         passwordSave.setDisable(unavailable);
         for (var field : List.of(currentPassword, newPassword, confirmPassword, currentPasswordVisible, newPasswordVisible, confirmPasswordVisible)) {
             field.setDisable(unavailable);
         }
-        for (var button : List.of(showCurrentPassword, showNewPassword, showConfirmPassword)) {
-            button.setDisable(unavailable);
-        }
+        for (var button : List.of(showCurrentPassword, showNewPassword, showConfirmPassword)) { button.setDisable(unavailable); }
     }
 
     private void showIdentity(String name) {
@@ -224,8 +225,8 @@ public final class ProfileController implements ViewController {
         profileGuard.cancel();
         profileActive = true;
         liveProfile = UserApplication.getAuthService(navigator).isPresent();
-        changeEmailButton.setVisible(!liveProfile);
-        changeEmailButton.setManaged(!liveProfile);
+        changeEmailButton.setVisible(true);
+        changeEmailButton.setManaged(true);
         clearProfileErrors();
         profileNotice.setText("");
         showProfileRetry(false);
@@ -236,6 +237,13 @@ public final class ProfileController implements ViewController {
             email.setText(value);
         }
         updateProfileControls();
+    }
+
+    @Override
+    public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
+        returnNotice = input instanceof UserViewInputs.ProfileNotice notice ? notice.message() : "";
+        onEnter(navigator, view);
+        if (!liveProfile) { profileNotice.setText(returnNotice); returnNotice = ""; }
     }
 
     @FXML
@@ -255,7 +263,8 @@ public final class ProfileController implements ViewController {
             fillProfile(profile);
             profileLoaded = true;
             loadedProfileSession = expectedSession;
-            profileNotice.setText("");
+            profileNotice.setText(returnNotice);
+            returnNotice = "";
             updateProfileControls();
         }, failure -> {
             profileNotice.setText(failure.message());
@@ -431,9 +440,7 @@ public final class ProfileController implements ViewController {
 
     @FXML
     private void changeEmail() {
-        if (liveProfile) {
-            return;
-        }
+        if (!profileActive || securityBusy || (liveProfile && !profileLoaded)) { return; }
         emailChangeForm.setManaged(true);
         emailChangeForm.setVisible(true);
         profileNotice.setText("");
@@ -453,14 +460,32 @@ public final class ProfileController implements ViewController {
 
     @FXML
     private void requestEmailVerification() {
-        if (liveProfile) {
-            return;
-        }
+        if (!profileActive || securityGuard.isSubmitting() || (liveProfile && !profileLoaded)) { return; }
         String proposed = newEmail.getText().trim();
         String current = emailPassword.getText();
         validateNewEmail();
         emailPasswordError.setText(current.isEmpty() ? "Nhập mật khẩu hiện tại" : "");
         if (!emailError.getText().isEmpty() || !emailPasswordError.getText().isEmpty()) {
+            return;
+        }
+        if (liveProfile) {
+            var auth = UserApplication.getAuthService(navigator).orElseThrow();
+            securityGuard.submit(() -> auth.requestEmailChange(proposed, current), challenge -> {
+                emailPassword.clear();
+                closeDialog();
+                navigator.navigate(UserViews.VERIFY_EMAIL, new UserViewInputs.ProfileEmailVerification(challenge,
+                        profile -> {
+                            auth.acceptProfileEmail(profile);
+                            returnToProfile("Đã cập nhật email");
+                        }, () -> returnToProfile(""), this::returnToProfile));
+            }, failure -> {
+                if (sessionLost(failure)) { return; }
+                String field = failure.cause() instanceof ApiClientException error
+                        ? error.apiError().flatMap(api -> api.details().stream().findFirst()).map(detail -> detail.field()).orElse("") : "";
+                if (field.equals("currentPassword")) { emailPasswordError.setText(failure.message()); }
+                else if (field.equals("newEmail") || failure.httpStatus() == 409) { emailError.setText(failure.message()); }
+                else { profileNotice.setText(failure.message()); }
+            });
             return;
         }
         email.setText(proposed);
@@ -473,36 +498,25 @@ public final class ProfileController implements ViewController {
 
     private void validateNewEmail() {
         String proposed = newEmail.getText().trim();
-        emailError.setText(proposed.isEmpty() ? "Nhập email mới"
-                : proposed.codePointCount(0, proposed.length()) > 254 ? "Email tối đa 254 ký tự"
-                : !proposed.matches(EMAIL_PATTERN) ? "Nhập email hợp lệ"
+        String error = AccountInputErrors.email(proposed);
+        emailError.setText(!error.isEmpty() ? error
                 : proposed.equalsIgnoreCase(email.getText()) ? "Dùng email khác với email hiện tại" : "");
     }
 
     @FXML
     private void changePassword() {
-        if (!profileActive || securityGuard.isSubmitting() || (liveProfile && !profileLoaded) || !validatePassword()) {
-            return;
-        }
+        if (!profileActive || securityGuard.isSubmitting() || (liveProfile && !profileLoaded) || !validatePassword()) { return; }
         passwordNotice.setText("");
         if (liveProfile) {
             String current = currentPassword.getText();
             String next = newPassword.getText();
             securityGuard.submit(() -> UserApplication.getAuthService(navigator).orElseThrow().changePassword(current, next),
                     ignored -> passwordChanged(), failure -> {
-                        if (sessionLost(failure)) {
-                            return;
-                        }
+                        if (sessionLost(failure)) { return; }
                         if (failure.cause() instanceof ApiClientException error && error.apiError().isPresent()) {
                             for (var detail : error.apiError().orElseThrow().details()) {
-                                if (detail.field().equals("currentPassword")) {
-                                    currentPasswordError.setText(detail.message());
-                                    return;
-                                }
-                                if (detail.field().equals("newPassword")) {
-                                    newPasswordError.setText(detail.message());
-                                    return;
-                                }
+                                if (detail.field().equals("currentPassword")) { currentPasswordError.setText(detail.message()); return; }
+                                if (detail.field().equals("newPassword")) { newPasswordError.setText(detail.message()); return; }
                             }
                         }
                         passwordNotice.setText(failure.message());
@@ -519,10 +533,13 @@ public final class ProfileController implements ViewController {
         confirmPassword.clear();
     }
 
+    private void returnToProfile(String notice) {
+        if (!navigator.goBack()) { navigator.reset(UserViews.CONVERSATIONS); }
+        navigator.showModal(UserViews.PROFILE, new UserViewInputs.ProfileNotice(notice));
+    }
+
     private boolean sessionLost(LoadFailure failure) {
-        if (!failure.isPermissionOrSessionLoss()) {
-            return false;
-        }
+        if (!failure.isPermissionOrSessionLoss()) { return false; }
         closeDialog();
         UserApplication.getAuthService(navigator).ifPresent(auth -> auth.sessionStore().clear());
         navigator.reset(UserViews.SIGN_IN, new UserViewInputs.SignInReason(failure.message()));
