@@ -20,7 +20,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 class UserChatServiceLiveTest {
     @Test
     @EnabledIfSystemProperty(named="chatsystem.uiTests", matches="true")
-    void loginAndSendFromDesktopScreen() throws Exception {
+    void loginAndSendFromDesktopScreen(@org.junit.jupiter.api.io.TempDir java.nio.file.Path keys) throws Exception {
         var ready = new CountDownLatch(1);
         javafx.application.Platform.startup(() -> {
             javafx.application.Platform.setImplicitExit(false);
@@ -123,10 +123,15 @@ class UserChatServiceLiveTest {
             awaitFx(() -> navigator.getRoot().lookup("#message-" + extra.id()) != null);
             fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#exitSelectionMode")).fire();
                 ((javafx.scene.control.Button) navigator.getRoot().lookup("#conversationInfo")).fire(); return null; });
-            awaitFx(() -> windowNode("#clearHistoryForSelf") != null);
-            confirmButton(fx(() -> (javafx.scene.control.Button) windowNode("#clearHistoryForSelf")), true);
+            awaitFx(() -> navigator.getRoot().lookup("#clearConversationHistory") != null);
+            awaitFx(() -> navigator.getRoot().lookup("#drawer").getTranslateX() == 0);
+            assertEquals("Thông tin đoạn chat", fx(() -> ((javafx.scene.control.Label)
+                    navigator.getRoot().lookup("#drawerHeading")).getText()));
+            screenshot(stage, "direct-info");
+            confirmButton(fx(() -> (javafx.scene.control.Button) navigator.getRoot().lookup("#clearConversationHistory")), true);
             awaitFx(() -> navigator.getRoot().lookup("#message-" + extra.id()) == null);
             assertTrue(client.history(conversation, null).get(10, TimeUnit.SECONDS).items().isEmpty());
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#drawerClose")).fire(); return null; });
             var eligible = client.groupCandidates(null).get(10, TimeUnit.SECONDS);
             UUID userB = eligible.stream().filter(user -> user.username().equals("user02")).findFirst().orElseThrow().userId();
             UUID userC = eligible.stream().filter(user -> user.username().equals("user03")).findFirst().orElseThrow().userId();
@@ -171,6 +176,75 @@ class UserChatServiceLiveTest {
             });
             awaitFx(() -> navigator.getRoot().lookup("#message-" + groupMessage) != null
                     && navigator.getRoot().lookup("#message-" + groupMessage).getStyleClass().contains("chat-search-highlight"));
+            UUID groupId = fx(() -> ((com.chatsystem.common.dto.messaging.ConversationSummaryDto)
+                    ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#conversationItems"))
+                            .getSelectionModel().getSelectedItem()).id());
+            try (var peer = new UserChatService(ClientConfig.fromSystemPropertiesOrDefaults(), keys.resolve("peer"))) {
+                peer.login("user02", "User@123").get(10, TimeUnit.SECONDS);
+                peer.connect().get(10, TimeUnit.SECONDS);
+                long readyDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (!peer.prepareGroup(groupId).get(10, TimeUnit.SECONDS) && System.nanoTime() < readyDeadline) Thread.sleep(50);
+                assertTrue(peer.groupReady(groupId));
+                UUID incoming = UUID.randomUUID();
+                var delivered = new CompletableFuture<Void>();
+                java.util.function.Consumer<com.chatsystem.common.socket.SocketEvent<tools.jackson.databind.JsonNode>> listener = event -> {
+                    if (event.eventType() == SocketEventType.MESSAGE_CREATED && incoming.toString().equals(event.payload().path("id").asText()))
+                        javafx.application.Platform.runLater(() -> delivered.complete(null));
+                };
+                client.addListener(listener);
+                try {
+                    peer.sendGroup(new SendMessageRequest(incoming, groupId, "New while searching " + UUID.randomUUID(), null, null))
+                            .get(10, TimeUnit.SECONDS);
+                    delivered.get(10, TimeUnit.SECONDS);
+                } finally { client.removeListener(listener); }
+                awaitFx(() -> !navigator.getRoot().lookup("#loadLatestMessages").isDisabled());
+                awaitFx(() -> ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults"))
+                        .getItems().stream().anyMatch(item -> ((MessageSearchHitDto) item).messageId().equals(groupMessage)));
+                fx(() -> {
+                    var row = navigator.getRoot().lookup("#message-" + groupMessage);
+                    assertNotNull(row);
+                    assertTrue(row.getStyleClass().contains("chat-search-highlight"), "Key refresh and incoming messages must keep the search anchor");
+                    assertNull(navigator.getRoot().lookup("#message-" + incoming), "Wait for the user to choose Latest");
+                    assertTrue(navigator.getRoot().lookup("#loadLatestMessages").isVisible());
+                    return null;
+                });
+                screenshot(stage, "group-search-anchor");
+                fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#loadLatestMessages")).fire(); return null; });
+                awaitFx(() -> navigator.getRoot().lookup("#message-" + incoming) != null
+                        && !navigator.getRoot().lookup("#loadLatestMessages").isVisible());
+                UUID clearedMessage = client.history(groupId, null).get(10, TimeUnit.SECONDS).items().getLast().id();
+                fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#conversationInfo")).fire(); return null; });
+                awaitFx(() -> navigator.getRoot().lookup("#liveGroupName") != null);
+                awaitFx(() -> navigator.getRoot().lookup("#drawer").getTranslateX() == 0);
+                var groupClear = fx(() -> (javafx.scene.control.Button) navigator.getRoot().lookup("#clearConversationHistory"));
+                assertNotNull(groupClear, "Reuse the Version 1 clear-history action inside the group drawer");
+                assertTrue(fx(() -> groupClear.getStyleClass().contains("chat-drawer-action")));
+                assertNotNull(fx(groupClear::getGraphic));
+                assertFalse(fx(groupClear::isDisabled));
+                screenshot(stage, "group-actions");
+                confirmButton(groupClear, false);
+                assertTrue(client.history(groupId, null).get(10, TimeUnit.SECONDS).items().stream()
+                        .anyMatch(message -> message.id().equals(clearedMessage)), "Cancel keeps group history");
+                confirmButton(groupClear, true);
+                awaitFx(() -> navigator.getRoot().lookup("#message-" + clearedMessage) == null);
+                assertTrue(client.history(groupId, null).get(10, TimeUnit.SECONDS).items().isEmpty());
+                assertTrue(client.groupReady(groupId), "Clearing group history keeps the sending key");
+                assertTrue(peer.history(groupId, null).get(10, TimeUnit.SECONDS).items().stream()
+                        .anyMatch(message -> message.id().equals(clearedMessage)), "Other members keep their history");
+            }
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#drawerClose")).fire(); return null; });
+            String afterClear = "Encrypted after UI clear " + UUID.randomUUID();
+            fx(() -> {
+                ((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).setText(afterClear);
+                ((javafx.scene.control.Button) navigator.getRoot().lookup("#sendMessage")).fire();
+                return null;
+            });
+            awaitFx(() -> navigator.getRoot().lookupAll(".label").stream().anyMatch(node ->
+                    node instanceof javafx.scene.control.Label label && afterClear.equals(label.getText())));
+            awaitFx(() -> client.history(groupId, null).get(10, TimeUnit.SECONDS).items().stream()
+                    .anyMatch(message -> afterClear.equals(client.messageText(message))));
+            assertEquals(1, client.history(groupId, null).get(10, TimeUnit.SECONDS).items().size());
+
             fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#conversationInfo")).fire(); return null; });
             awaitFx(() -> navigator.getRoot().lookup("#liveGroupName") != null);
             awaitFx(() -> navigator.getRoot().lookup("#drawer").getTranslateX() == 0);

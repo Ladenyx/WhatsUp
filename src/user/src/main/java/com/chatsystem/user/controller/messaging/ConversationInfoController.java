@@ -13,6 +13,8 @@ import com.chatsystem.user.UserViews;
 import com.chatsystem.user.service.UserChatService;
 import com.chatsystem.common.dto.group.GroupDetailDto;
 import com.chatsystem.common.domain.GroupMemberRole;
+import com.chatsystem.common.domain.ConversationType;
+import com.chatsystem.common.domain.PresenceStatus;
 import com.chatsystem.common.socket.SocketEvent;
 import com.chatsystem.common.socket.SocketEventType;
 import com.chatsystem.desktop.async.AsyncViewLoader;
@@ -94,6 +96,7 @@ public final class ConversationInfoController implements ViewController {
     private Dialog<ButtonType> activeDialog;
     private UserChatService liveService;
     private UUID liveGroupId;
+    private Runnable clearLiveHistory;
     private AsyncViewLoader<UUID, GroupDetailDto> liveLoader;
     private UiTaskScope liveTasks;
     private final Label liveFeedback = new Label();
@@ -116,8 +119,13 @@ public final class ConversationInfoController implements ViewController {
     @Override
     public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
         this.navigator = navigator;
-        if (UserApplication.isLiveMode() && input instanceof UserViewInputs.Conversation group) {
-            enterLive(UUID.fromString(group.conversationId()));
+        if (UserApplication.isLiveMode() && input instanceof UserViewInputs.Conversation details) {
+            clearLiveHistory = details.clearHistory();
+            if (details.summary().type() == ConversationType.GROUP) enterLive(details.summary().id());
+            else {
+                liveGroupId = null;
+                renderLiveDirect(details);
+            }
             return;
         }
         catalog.addChangeListener(catalogListener);
@@ -250,7 +258,8 @@ public final class ConversationInfoController implements ViewController {
             memberRows.getChildren().add(row);
         }
         var members = new VBox(8, count, add, memberRows); members.getStyleClass().add("chat-drawer-section");
-        var management = new VBox(8, sectionLabel("Quản lý nhóm"), rename, liveFeedback);
+        var clear = action("clearConversationHistory", "fth-trash-2", "Xóa lịch sử phía mình", false, clearLiveHistory);
+        var management = new VBox(8, sectionLabel("Quản lý nhóm"), rename, clear, liveFeedback);
         management.getStyleClass().add("chat-drawer-section");
         infoContent.getChildren().setAll(profile, members, management);
         infoContent.setDisable(false);
@@ -286,6 +295,44 @@ public final class ConversationInfoController implements ViewController {
         }
     }
 
+    private void renderLiveDirect(UserViewInputs.Conversation details) {
+        var summary = details.summary();
+        boolean online = summary.peerPresence() == PresenceStatus.ONLINE;
+        var avatar = new ConversationAvatar();
+        avatar.getStyleClass().add("chat-info-avatar");
+        avatar.show(summary.title(), false, online);
+        var status = new Label(online ? "Đang hoạt động" : "Ngoại tuyến");
+        status.getStyleClass().add("chat-header-status");
+        status.setGraphic(new FontIcon("fth-circle"));
+        status.setGraphicTextGap(6);
+        var identity = conversationIdentity(avatar, summary.title(), status, details.findMessages());
+        var buttons = new VBox(4,
+                action("blockConversationPeer", "fth-slash", "Chặn người dùng", true, null),
+                action("clearConversationHistory", "fth-trash-2", "Xóa lịch sử phía mình", false, details.clearHistory()),
+                action("selectMessages", "fth-check-square", "Chọn nhiều tin", false, details.selectMessages()),
+                action("reportConversation", "fth-flag", "Báo cáo spam", true, null));
+        var options = new VBox(8, sectionLabel("Tùy chọn hội thoại"), buttons);
+        options.getStyleClass().add("chat-drawer-section");
+        drawerLayout.setCenter(infoPane);
+        heading.setText("Thông tin đoạn chat");
+        back.setVisible(false);
+        infoContent.getChildren().setAll(identity, options);
+        infoContent.setDisable(false);
+    }
+
+    private VBox conversationIdentity(ConversationAvatar avatar, String name, Label status, Runnable findMessages) {
+        var title = new Label(name);
+        title.getStyleClass().add("chat-info-title");
+        title.setWrapText(true);
+        title.setTextAlignment(TextAlignment.CENTER);
+        var profile = new VBox(8, avatar, title, status);
+        profile.setAlignment(Pos.CENTER);
+        var identity = new VBox(12, profile,
+                action("searchInConversation", "fth-search", "Tìm kiếm trong hội thoại", false, findMessages));
+        identity.getStyleClass().addAll("chat-drawer-section", "chat-drawer-identity");
+        return identity;
+    }
+
     private void renderInfo(MockConversation chat) {
         closeMemberMenu();
         currentChat = chat;
@@ -293,22 +340,11 @@ public final class ConversationInfoController implements ViewController {
         avatar.getStyleClass().add("chat-info-avatar");
         avatar.show(chat, catalog);
 
-        var title = new Label(chat.title());
-        title.getStyleClass().add("chat-info-title");
-        title.setWrapText(true);
-        title.setTextAlignment(TextAlignment.CENTER);
-
         var status = new Label(catalog.statusText(chat));
         status.getStyleClass().add("chat-header-status");
         status.setGraphic(ConversationAvatar.statusGraphic(chat, catalog));
         status.setGraphicTextGap(6);
-
-        var profile = new VBox(8, avatar, title, status);
-        profile.setAlignment(Pos.CENTER);
-
-        var identity = new VBox(12, profile,
-                action("searchInConversation", "fth-search", "Tìm kiếm trong hội thoại", false, this::showSearch));
-        identity.getStyleClass().addAll("chat-drawer-section", "chat-drawer-identity");
+        var identity = conversationIdentity(avatar, chat.title(), status, this::showSearch);
         infoContent.getChildren().setAll(identity);
 
         if (chat.encrypted()) {

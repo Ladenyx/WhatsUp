@@ -1,6 +1,7 @@
 package com.chatsystem.user.navigation;
 
 import com.chatsystem.desktop.navigation.ViewInput;
+import com.chatsystem.common.dto.messaging.ConversationSummaryDto;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -28,9 +29,13 @@ public final class UserViewInputs {
         }
     }
 
-    public record Conversation(String conversationId) implements ViewInput {
+    public record Conversation(ConversationSummaryDto summary, Runnable clearHistory,
+                               Runnable findMessages, Runnable selectMessages) implements ViewInput {
         public Conversation {
-            Objects.requireNonNull(conversationId, "conversationId");
+            Objects.requireNonNull(summary, "summary");
+            Objects.requireNonNull(clearHistory, "clearHistory");
+            Objects.requireNonNull(findMessages, "findMessages");
+            Objects.requireNonNull(selectMessages, "selectMessages");
         }
     }
 
