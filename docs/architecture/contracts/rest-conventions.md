@@ -66,7 +66,7 @@ Theo [DEC-06](../../decisions/password-reset-and-email.md) và [DEC-07](../../de
 - Nhánh `EMAIL_VERIFICATION_REQUIRED` chỉ cấp cho `USER_CLIENT`, kèm `maskedEmail`, `resendAvailableAt`, `transitionExpiresAt` (10 phút). `POST /auth/verify-account-email` và `POST /auth/resend-account-email` xác thực bằng **Bearer transitionToken**, không chấp nhận phiên ứng dụng thay quyền này. Gửi lại mã `ACCOUNT_EMAIL` chờ 60 giây, tối đa 5 mã/giờ/tài khoản, kiểm tra lại trạng thái/email và không gia hạn quyền gốc.
 - Mật khẩu tạm chỉ đối chiếu lần phát hành mới nhất, không PBKDF2 toàn bộ lịch sử đã hoàn tất/thu hồi. Hạn 15 phút được kiểm tra lại khi lưu mật khẩu mới.
 - `429 RATE_LIMITED` luôn kèm `Retry-After` là số giây **làm tròn lên**. Client đếm ngược theo Server, không tự retry. Login thử sai mặc định 5 lượt/180s, các đợt sau 3 lượt/360s rồi 900s; cấu hình qua `chatsystem.auth.login-*`. Thành công hợp lệ đặt lại bộ đếm; entry không hoạt động 24 giờ được dọn (`login-reset-after-seconds`), không dọn khóa đang hiệu lực.
-- Mật khẩu mới được lưu cùng xác minh email và hoàn tất reset token trong một transaction; sau đó tất cả phiên `USER_CLIENT` và `ADMIN_APP` của tài khoản bị thu hồi, người dùng tự đăng nhập lại. `POST /auth/password-resets` công khai thuộc U-05, **chưa nằm trong triển khai này**.
+- Mật khẩu mới được lưu cùng xác minh email và hoàn tất reset token trong một transaction; sau đó tất cả phiên `USER_CLIENT` và `ADMIN_APP` của tài khoản bị thu hồi, người dùng tự đăng nhập lại. Luồng phát hành và xác nhận mật khẩu tạm công khai (`U-05`) được đặc tả tại mục 2.6.
 
 ### 2.5. Ghi nhận lượt mở ứng dụng (`launchId`)
 
@@ -74,12 +74,15 @@ Theo [DEC-06](../../decisions/password-reset-and-email.md) và [DEC-07](../../de
 - Khi gọi `POST /api/v1/auth/login` với `scope = USER_CLIENT`, client gửi kèm `launchId`. Sau khi cấp phiên thành công, Server gọi `public.record_app_open(user_id, launch_id, 'USER_CLIENT')` trong cùng transaction cấp phiên.
 - Reconnect WSS hoặc đăng nhập lại cùng tiến trình tái sử dụng cùng `launchId`, không làm tăng số lượt mở ứng dụng ([Thống kê và thời gian](../../decisions/statistics-and-time.md)).
 
-### 2.6. Bảo mật hồ sơ (`U-03`, `U-04`)
+### 2.6. Bảo mật hồ sơ và khôi phục mật khẩu (`U-03`–`U-05`)
 
 - `POST /profile/password` cần `USER_CLIENT`, tài khoản `ACTIVE`, email đã xác minh; `currentPassword` sai là **400 VALIDATION_ERROR + FieldError(currentPassword)**, không phải mất phiên. Mật khẩu mới giữ nguyên khoảng trắng/hoa thường, đạt đủ 5 quy tắc DEC-07. Trong transaction khóa `users`, kiểm tra lại phiên, đổi hash và thu hồi reset token chưa hoàn tất cùng mọi phiên khác (gồm `ADMIN_APP`), **giữ phiên đang thao tác**. TCP `SESSION_REVOKED` chỉ phát sau commit.
 - `POST /profile/email-change` nhận `newEmail/currentPassword`; email được chuẩn hóa, khác email hiện tại và duy nhất không phân biệt hoa thường. OTP `EMAIL_CHANGE` 6 số được hash, hạn 10 phút; chờ 60 giây, tối đa 5 mã/giờ/tài khoản (kể cả mã đã hủy). `POST /resend` dùng cùng target email và vô hiệu mã cũ; SMTP lỗi rollback. Challenge gồm `maskedEmail`, `codeExpiresAt`, `resendAvailableAt`.
 - `POST /profile/email-change/verify` commit lượt sai, lần thứ 5 vô hiệu mã; mã hết hạn/đã hủy/đã dùng trả `410`. Khi mã đúng, khóa tài khoản trước mã, kiểm tra lại duy nhất (`409 EMAIL_ALREADY_EXISTS`, “Không thể sử dụng email này”), cập nhật email/xác minh/tiêu thụ mã và thu hồi token mật khẩu tạm cũ cùng transaction. Trả `200 ProfileData`; email cũ không đổi trước khi thành công. `DELETE /profile/email-change` hủy mã chờ, trả `204`.
-- Profile OTP thành công trên JavaFX cập nhật `ClientSessionStore`, trở lại workspace và mở lại Hồ sơ; hủy giữ email cũ; `409/410` quay lại Hồ sơ với lỗi, `401/403` xóa phiên và về đăng nhập.
+- `POST /auth/password-resets` là public, nhận username/email, trả **202** `{status: ACCEPTED, message: "Nếu thông tin khớp, bạn sẽ nhận được email hướng dẫn."}` đồng nhất; không trả `maskedEmail`. Không tồn tại/lệch email/`LOCKED`/`DELETED` không gửi thư, không ghi credential. Giới hạn 60 giây/5 yêu cầu mỗi giờ dùng **cả username chuẩn hóa (cho mọi username, kể cả không tồn tại)** và cặp username/email trước khi lookup; đổi email/case không né được giới hạn và `429` không phụ thuộc tồn tại tài khoản. Bộ đếm trong bộ nhớ, giống throttle đăng nhập; khởi động lại Server đặt lại các bộ đếm đồng nhất.
+- Khi thông tin khớp `ACTIVE`, gửi mật khẩu tạm mạnh, lưu hash `USER_RESET` 15 phút và thu hồi token chưa hoàn tất trước đó **chỉ sau khi gửi thư thành công**. SMTP lỗi trả `502`; không đổi password hash cũ hoặc phiên đang hoạt động.
+- `POST /auth/password-resets/verify` là public, dùng `LoginAttemptLimiter`, chỉ nhận mật khẩu tạm chưa hoàn tất/thu hồi của tài khoản `ACTIVE`, **không nhận mật khẩu thường**, không tạo phiên. Sai trả `400` trên `temporaryPassword`; hết 15 phút trả `410`; đúng ghi `authenticated_at` một lần và cấp `FORCE_PASSWORD_CHANGE_REQUIRED` dùng **hạn gốc**, không gia hạn khi xác nhận lại. Dùng tiếp `/auth/force-password-change`; lưu thành công mới xác minh email, vô hiệu mật khẩu cũ/tạm và thu hồi **toàn bộ** phiên User/Admin.
+- JavaFX live ẩn email gợi ý ở Quên mật khẩu, chỉ dùng thông báo điều kiện ở bước kiểm tra hộp thư. Profile OTP thành công cập nhật `ClientSessionStore`, trở lại workspace và mở Hồ sơ; hủy giữ email cũ; `409/410` quay lại Hồ sơ với lỗi, `401/403` xóa phiên và về đăng nhập. Các form dùng `SubmitActionGuard`; offline `-Dchatsystem.mock=true` không cần Server/SMTP.
 
 ---
 
@@ -291,6 +294,7 @@ Chi tiết schema request/response cho Đợt 1 nằm tại [openapi.yaml](opena
 | Auth | `POST /api/v1/auth/resend-account-email` | Transition token | `U-02` | Bảo |
 | Auth | `POST /api/v1/auth/verify-account-email` | Transition token | `U-02` | Bảo |
 | Auth | `POST /api/v1/auth/password-resets` | Public | `U-05` | Bảo |
+| Auth | `POST /api/v1/auth/password-resets/verify` | Public | `U-05` | Bảo |
 | Auth | `POST /api/v1/auth/force-password-change` | Transition token | `U-05`, `A-04` | Bảo |
 | Profile | `GET/PATCH /api/v1/profile` | `USER_CLIENT` | `U-03` | Bảo |
 | Profile | `POST /api/v1/profile/password` | `USER_CLIENT` | `U-04` | Bảo |

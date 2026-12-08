@@ -59,7 +59,7 @@ Interface and database. The archive contains `src/`, `script/`, `git/` and the r
 | Deliverable | Status |
 |-------------|:------:|
 | `src/`: screens of the User Client (UI only) | ✅ |
-| `src/`: screens of the Admin Console (Desktop GUI, UI only) | ✅ |
+| `src/`: screens of the Admin App (Desktop GUI, UI only) | ✅ |
 | `script/`: database creation script | ✅ |
 | `git/`: commit screenshots of every member | ✅ |
 | Report: team information | ✅ |
@@ -118,16 +118,16 @@ X-02–X-04: Spring Boot server foundation, external configuration loading (`X-0
 
 ### User Client
 
-`U-01`–`U-04` logic is implemented: pending registration → OTP → profile completion, username preflight, pending-email change/resend, multi-session sign-in, throttling, required email-verification/forced-password transitions (`U-01`, `U-02`), basic profile editing plus email-change OTP/resend/verify/cancel (`U-03`), and proactive password change retaining only the caller session (`U-04`). Public forgotten-password issuance (`U-05`) remains open. Verification includes headless tests, JavaFX UI tests, and opt-in PostgreSQL acceptance with captured SMTP.
+`U-01`–`U-05` logic is implemented: pending registration → OTP → profile completion, username preflight, pending-email change/resend, multi-session sign-in, throttling and required email-verification/forced-password transitions (`U-01`, `U-02`), basic profile editing plus email-change OTP/resend/verify/cancel (`U-03`), proactive password change retaining only the caller session (`U-04`), and anti-enumeration `202 Accepted` password recovery with both temporary-password confirmation paths (`U-05`). Verification includes headless tests, JavaFX UI tests (`AuthPreviewUiIT`, `ProfileLiveUiIT`), and opt-in PostgreSQL acceptance with captured SMTP.
 
 | ID | Feature | UI | Logic |
 |----|---------|:--:|:-----:|
 | **Authentication & profile** | | | |
 | U-01 | Register an account | ✅ | ✅ |
 | U-02 | Log in | ✅ | ✅ |
-| U-03 | Update profile information | ✅ | ✅ |
+| U-03 | Update profile information (including email OTP) | ✅ | ✅ |
 | U-04 | Change password | ✅ | ✅ |
-| U-05 | Reset password: random password sent by email | ✅ | ⬜ |
+| U-05 | Reset password: random password sent by email | ✅ | ✅ |
 | **Relationship management** | | | |
 | U-06 | Friend list with name filter and online/offline status | ✅ | ⬜ |
 | U-07 | Search users by name or username and send a friend request (blockers hidden) | ✅ | ⬜ |

@@ -60,7 +60,7 @@ Full requirement status and acceptance criteria are tracked in [ROADMAP.md](ROAD
     <tr>
       <td><b>User Client: Authentication and profile</b></td>
       <td><code>U-01</code> to <code>U-05</code><br/><code>U-SCR-01</code> to <code>05</code><br/><code>U-DLG-01</code></td>
-      <td>Registration with email OTP before profile completion and account creation (`U-01`), and verified sign-in with a server session (`U-02`). Live profile editing, email change with OTP (`U-03`), and authenticated password change (`U-04`); password recovery (`U-05`) is separate work. Live email operations require configured SMTP; offline preview does not send mail.</td>
+      <td>Registration with email OTP before profile completion and account creation (`U-01`), and verified sign-in with a server session (`U-02`). Live profile editing, email change with OTP (`U-03`), authenticated password change (`U-04`), and anti-enumeration email recovery with temporary-password confirmation (`U-05`). Live email operations require configured SMTP; offline preview does not send mail.</td>
     </tr>
     <tr>
       <td><b>User Client: Friends and blocking</b></td>
@@ -286,16 +286,22 @@ codes/hour per request and target email. Neither action extends the original 30-
 Account-email login transitions include a masked address and server-provided resend time, and support
 `POST /api/v1/auth/resend-account-email` with the transition bearer token (60s / five codes per hour).
 
-Public forgotten-password issuance (`POST /api/v1/auth/password-resets`, U-05) is still out of scope;
-its screen opens with the current username hint but does not automatically send email.
-
-Profile & Security (`U-DLG-01`) supports live basic profile updates, email-change OTP (`U-03`), and password change (`U-04`):
+Profile & Security (`U-DLG-01`) supports live basic profile updates, email-change OTP and password change:
 - `POST /api/v1/profile/password` validates the current password as a **400 field error** (not a lost session),
   enforces DEC-07, revokes unfinished reset credentials and all other User/Admin sessions, and keeps the caller.
 - `POST /api/v1/profile/email-change` sends a hashed six-digit OTP to the new email (10 minutes,
   60-second cooldown, five codes/hour). `/resend` replaces the code; `/verify` updates the email only after proof,
   rechecks uniqueness and revokes reset credentials sent to the old email. `DELETE` cancels without changing the email.
   SMTP failure rolls back issuance. JavaFX reopens Profile with the updated email or the relevant cancellation/error notice.
+- Forgotten-password issuance (`POST /api/v1/auth/password-resets`, U-05) returns uniform **202 Accepted**
+  with conditional copy for matching, unknown, mismatched, locked and deleted accounts; live mode never suggests an email.
+  Uniform in-memory username and username/email buckets apply 60 seconds/five attempts per hour before account lookup.
+  These public throttles reset uniformly on Server restart, like the existing login limiter.
+- The emailed strong temporary password lasts 15 minutes. `/auth/password-resets/verify` accepts only temporary credentials,
+  grants no application session and returns the original transition deadline. U-SCR-04 → U-SCR-05 confirms it first;
+  temporary-password sign-in skips directly to the new-password step. The old password/sessions work until final save.
+  A failed send leaves all existing credentials/sessions intact. Neither UI path automatically retries a write.
+- Leaving Profile for password recovery logs out and clears the local session before opening the auth flow.
 
 Offline mock preview remains server/SMTP-free, including profile controls and the two-step U-SCR-04 → U-SCR-05 preview.
 
@@ -304,7 +310,7 @@ role named `pr90test`, and run (SMTP is captured by the tests, not delivered):
 
 ```sh
 CHATSYSTEM_TEST_JDBC_URL=jdbc:postgresql://127.0.0.1:55590/pr90_test \
-  ./mvnw -pl src/server -am -Dtest=RegistrationPostgresTest,AuthApiPostgresTest,ProfileSecurityPostgresTest,ProfileEmailChangePostgresTest \
+  ./mvnw -pl src/server -am -Dtest=RegistrationPostgresTest,AuthApiPostgresTest,ProfileSecurityPostgresTest,ProfileEmailChangePostgresTest,PasswordResetPostgresTest \
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
