@@ -1,6 +1,7 @@
 package com.chatsystem.common.dto;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -64,15 +65,14 @@ class SharedDtosTest {
     }
 
     @Test
-    void loginRequestRequiresLaunchIdOnlyForUserClient() {
+    void loginRequestCarriesLaunchIdForServerValidation() {
         var userLogin = new LoginRequest("minhan", "Secret!2026", SessionScope.USER_CLIENT, UUID.randomUUID());
         assertEquals(SessionScope.USER_CLIENT, userLogin.scope());
 
         var adminLogin = new LoginRequest("sysadmin", "Secret!2026", SessionScope.ADMIN_APP, null);
         assertEquals(SessionScope.ADMIN_APP, adminLogin.scope());
 
-        assertThrows(IllegalArgumentException.class,
-                () -> new LoginRequest("minhan", "Secret!2026", SessionScope.USER_CLIENT, null));
+        assertNull(new LoginRequest("minhan", "Secret!2026", SessionScope.USER_CLIENT, null).launchId());
     }
 
     @Test

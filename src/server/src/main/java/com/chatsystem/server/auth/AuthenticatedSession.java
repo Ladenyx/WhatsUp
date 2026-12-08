@@ -56,7 +56,8 @@ public record AuthenticatedSession(
     }
 
     public boolean isActiveAccountAndSession() {
-        return revokedAt == null && status == AccountStatus.ACTIVE && emailVerified;
+        return revokedAt == null && status == AccountStatus.ACTIVE
+                && emailVerified;
     }
 
     public SessionInfo toSessionInfo() {

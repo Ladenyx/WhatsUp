@@ -5,9 +5,9 @@ import com.chatsystem.desktop.controller.DisplayOptionsController;
 import com.chatsystem.desktop.controller.MockDataPreviewController;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.desktop.theme.ThemeManager;
-import com.chatsystem.user.UserViews;
 import com.chatsystem.user.UserApplication;
-import javafx.application.Platform;
+import com.chatsystem.user.UserViews;
+import com.chatsystem.user.service.UserAuthService;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -147,11 +147,11 @@ public final class UserShellController {
 
     @FXML
     private void signOut() {
-        if (UserApplication.isLiveMode()) {
-            UserApplication.signOut();
-            navigator.reset(UserViews.SIGN_IN);
-        } else {
-            Platform.exit();
+        if (settingsPopup != null) {
+            settingsPopup.hide();
         }
+        UserApplication.getAuthService(navigator).ifPresent(UserAuthService::logout);
+        UserApplication.closeChatSession();
+        navigator.reset(UserViews.SIGN_IN);
     }
 }

@@ -174,6 +174,7 @@ class DirectChatWorkspaceUiIT {
                 now, new AuthenticatedUserSummary(USER, "self", "Self", "self@example.test",
                 UserRole.USER, AccountStatus.ACTIVE, true)));
         fx(() -> {
+            System.setProperty("chatsystem.mock", "false");
             UserApplication.configureClient();
             navigator = UserApplication.createNavigator();
             root = FXMLLoader.load(UserApplication.class.getResource(

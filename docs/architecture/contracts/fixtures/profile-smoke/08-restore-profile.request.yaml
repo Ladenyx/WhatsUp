@@ -1,0 +1,22 @@
+$kind: http-request
+name: 08-restore-profile
+order: 8000
+url: '{{baseUrl}}/profile'
+method: PATCH
+headers:
+  Content-Type: application/json
+  Authorization: 'Bearer {{userToken}}'
+body:
+  type: json
+  content: |-
+    {{originalProfile}}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('original profile restored', () => {
+        pm.response.to.have.status(200);
+        const original = JSON.parse(pm.collectionVariables.get('originalProfile'));
+        const restored = pm.response.json();
+        ['fullName', 'address', 'dateOfBirth', 'gender'].forEach(key => pm.expect(restored[key]).to.eql(original[key]));
+      });

@@ -1361,6 +1361,8 @@ class UserApplicationTest {
     private static void enterPreviewWorkspace(Parent root) {
         root.applyCss();
         root.layout();
+        ((TextField) root.lookup("#authSignInUsername")).setText("demo_user");
+        ((TextField) root.lookup("#authSignInPassword")).setText("Preview@123");
         assertInstanceOf(Button.class, root.lookup("#authSignInSubmit")).fire();
     }
 

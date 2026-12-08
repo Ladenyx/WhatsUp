@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Coordinates database revocation and immediate TCP Socket termination for revoked sessions. */
 @Service
@@ -30,7 +32,7 @@ public class SessionRevocationService {
         Objects.requireNonNull(message, "message");
         boolean revoked = sessionRepository.revokeSession(sessionId, clock.instant());
         if (revoked) {
-            revocationPublisher.publishSessionRevoked(sessionId, reason, message);
+            publishAfterCommit(sessionId, reason, message);
         }
         return revoked;
     }
@@ -45,7 +47,7 @@ public class SessionRevocationService {
         Objects.requireNonNull(reason, "reason");
         Objects.requireNonNull(message, "message");
         List<UUID> revokedIds = sessionRepository.revokeAllUserSessions(userId, clock.instant(), excludedSessionId);
-        revokedIds.forEach(sessionId -> revocationPublisher.publishSessionRevoked(sessionId, reason, message));
+        revokedIds.forEach(sessionId -> publishAfterCommit(sessionId, reason, message));
         return revokedIds;
     }
 
@@ -59,7 +61,18 @@ public class SessionRevocationService {
         Objects.requireNonNull(reason, "reason");
         Objects.requireNonNull(message, "message");
         List<UUID> revokedIds = sessionRepository.revokeActiveAdminSessions(userId, clock.instant(), excludedSessionId);
-        revokedIds.forEach(sessionId -> revocationPublisher.publishSessionRevoked(sessionId, reason, message));
+        revokedIds.forEach(sessionId -> publishAfterCommit(sessionId, reason, message));
         return revokedIds;
+    }
+    private void publishAfterCommit(UUID sessionId, SessionRevocationReason reason, String message) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            revocationPublisher.publishSessionRevoked(sessionId, reason, message);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                revocationPublisher.publishSessionRevoked(sessionId, reason, message);
+            }
+        });
     }
 }

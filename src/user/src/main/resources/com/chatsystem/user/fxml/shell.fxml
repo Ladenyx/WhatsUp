@@ -55,7 +55,7 @@
                         accessibleText="Cài đặt" onAction="#openSettings">
                     <graphic><FontIcon iconLiteral="fth-settings" iconSize="18"/></graphic>
                 </Button>
-                <Button id="signOut" text="Thoát" styleClass="nav-item" onAction="#signOut"
+                <Button id="signOut" text="Đăng xuất" styleClass="nav-item" onAction="#signOut"
                         accessibleText="Đăng xuất">
                     <graphic><FontIcon iconLiteral="fth-log-out" iconSize="18"/></graphic>
                     <tooltip><Tooltip text="Đăng xuất"/></tooltip>

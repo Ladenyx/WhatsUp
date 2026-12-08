@@ -26,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Session-scoped REST/socket access. No JavaFX or mock DTOs cross this boundary. */
 public final class UserChatService implements AutoCloseable {
-    private final ClientSessionStore session = new ClientSessionStore();
+    private final ClientSessionStore session;
     private final RestApiClient rest;
     private final SocketClient socket;
     private final JsonMapper mapper = JsonMapper.builder().build();
@@ -39,6 +39,11 @@ public final class UserChatService implements AutoCloseable {
     public UserChatService(ClientConfig config) { this(config, LocalKeyStore.defaultRoot()); }
 
     public UserChatService(ClientConfig config, Path keyRoot) {
+        this(config, new ClientSessionStore(), keyRoot);
+    }
+
+    public UserChatService(ClientConfig config, ClientSessionStore session, Path keyRoot) {
+        this.session = Objects.requireNonNull(session);
         this.keyRoot = keyRoot;
         rest = new RestApiClient(config, session);
         socket = new SocketClient(config, session);
@@ -62,13 +67,18 @@ public final class UserChatService implements AutoCloseable {
             if (response.nextAction()!=AuthNextAction.SESSION_GRANTED)
                 throw new IllegalStateException("Tài khoản cần hoàn tất xác thực/đổi mật khẩu trước khi chat.");
             session.updateSession(response.sessionToken(),response.session());
-        }).thenCompose(ignored -> CompletableFuture.supplyAsync(() -> {
+        }).thenCompose(ignored -> initializeSession());
+    }
+
+    /** Initialize E2EE for the session granted by the authentication flow, without logging in again. */
+    public CompletableFuture<Void> initializeSession() {
+        return CompletableFuture.supplyAsync(() -> {
             var identity = new LocalKeyStore(keyRoot).load(session.sessionInfo().orElseThrow().user().id());
             if (closed) throw new CancellationException();
             session.setDeviceId(identity.device().id());
             encryption = new E2eeClientService(rest, identity);
             return identity;
-        })).thenCompose(identity -> rest.postAsync("/api/v1/e2ee/devices", identity.device(), Device.class)).thenAccept(ignored -> {});
+        }).thenCompose(identity -> rest.postAsync("/api/v1/e2ee/devices", identity.device(), Device.class)).thenAccept(ignored -> {});
     }
 
     public CompletableFuture<Void> connect() {

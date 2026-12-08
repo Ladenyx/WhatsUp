@@ -74,6 +74,20 @@ public final class RestApiClient {
         return sendAsync("PATCH", pathAndQuery, body, responseType);
     }
 
+    /** Transition capabilities must never overwrite the application session store. */
+    public <T> CompletableFuture<T> postTransitionAsync(String path, String token, Object body, Class<T> responseType) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(config.resolve(path)).timeout(config.requestTimeout())
+                .header("Accept", "application/json")
+                .header(ApiHeaders.REQUEST_ID, UUID.randomUUID().toString())
+                .header(ApiHeaders.AUTHORIZATION, ApiHeaders.BEARER_PREFIX + token);
+        var publisher = HttpRequest.BodyPublishers.noBody();
+        if (body != null) {
+            builder.header("Content-Type", "application/json; charset=utf-8");
+            publisher = HttpRequest.BodyPublishers.ofString(jsonMapper.writeValueAsString(body), StandardCharsets.UTF_8);
+        }
+        return sendRequest(builder.POST(publisher).build(), responseType != Void.class, text -> jsonMapper.readValue(text, responseType));
+    }
+
     public CompletableFuture<Void> deleteAsync(String pathAndQuery) {
         return sendAsync("DELETE", pathAndQuery, null, Void.class);
     }
@@ -124,7 +138,11 @@ public final class RestApiClient {
         }
         builder.method(method, publisher);
 
-        return httpClient.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+        return sendRequest(builder.build(), expectBody, reader);
+    }
+
+    private <T> CompletableFuture<T> sendRequest(HttpRequest request, boolean expectBody, Function<String, T> reader) {
+        return httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
                 .handle((response, throwable) -> {
                     if (throwable != null) {
                         Throwable cause = throwable.getCause() != null ? throwable.getCause() : throwable;
@@ -149,10 +167,17 @@ public final class RestApiClient {
         }
         ApiError parsedError = tryParseApiError(responseBody);
         if (parsedError != null) {
-            throw new ApiClientException(parsedError, status);
+            throw new ApiClientException(parsedError, status, retryAfter(response));
         }
         boolean retryable = status >= 500 || status == 429;
         throw new ApiClientException(status, "Yêu cầu thất bại với mã HTTP " + status + ".", retryable, null);
+    }
+
+    private static java.time.Duration retryAfter(HttpResponse<?> response) {
+        try {
+            return response.headers().firstValue("Retry-After")
+                    .map(value -> java.time.Duration.ofSeconds(Math.max(0, Long.parseLong(value)))).orElse(null);
+        } catch (NumberFormatException ignored) { return null; }
     }
 
     private ApiError tryParseApiError(String responseBody) {

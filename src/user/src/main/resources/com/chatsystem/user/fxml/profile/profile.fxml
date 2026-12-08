@@ -57,9 +57,9 @@
                         <Label fx:id="emailPasswordError" wrapText="true" styleClass="profile-field-error"/>
                     </VBox>
                     <HBox spacing="8" alignment="CENTER_RIGHT">
-                        <Button id="cancelEmailChange" text="Hủy" onAction="#cancelEmailChange"
+                        <Button fx:id="cancelEmailChange" text="Hủy" onAction="#cancelEmailChange"
                                 styleClass="profile-dialog-cancel"/>
-                        <Button id="updateEmail" text="Cập nhật email" onAction="#requestEmailVerification"
+                        <Button fx:id="updateEmail" text="Cập nhật email" onAction="#requestEmailVerification"
                                 styleClass="profile-button,accent"/>
                     </HBox>
                 </VBox>
@@ -91,7 +91,7 @@
                             <RadioButton fx:id="genderMale" text="Nam"/>
                             <RadioButton fx:id="genderFemale" text="Nữ"/>
                             <RadioButton fx:id="genderOther" text="Khác"/>
-                            <Button text="Bỏ chọn" onAction="#clearGender" styleClass="profile-quiet"/>
+                            <Button fx:id="clearGenderButton" text="Bỏ chọn" onAction="#clearGender" styleClass="profile-quiet"/>
                         </FlowPane>
                     </VBox>
                 </GridPane>
@@ -99,7 +99,9 @@
                 <HBox spacing="12" alignment="CENTER_RIGHT" styleClass="profile-actions">
                     <Label fx:id="profileNotice" wrapText="true" minWidth="0" maxWidth="Infinity" HBox.hgrow="ALWAYS"
                            styleClass="profile-notice"/>
-                    <Button id="profileSave" text="Lưu thay đổi" onAction="#saveProfile"
+                    <Button fx:id="profileRetry" text="Thử lại" onAction="#reloadProfile"
+                            visible="false" managed="false" styleClass="profile-button"/>
+                    <Button fx:id="profileSave" text="Lưu thay đổi" onAction="#saveProfile"
                             styleClass="profile-button,accent"/>
                 </HBox>
             </VBox>
@@ -188,7 +190,7 @@
                 <HBox spacing="12" alignment="CENTER_LEFT" styleClass="profile-actions">
                     <Button text="Quên mật khẩu?" onAction="#forgotPassword" styleClass="profile-quiet"/>
                     <Region HBox.hgrow="ALWAYS"/>
-                    <Button id="passwordSave" text="Đổi mật khẩu" onAction="#changePassword"
+                    <Button fx:id="passwordSave" text="Đổi mật khẩu" onAction="#changePassword"
                             styleClass="profile-button,accent"/>
                 </HBox>
             </VBox>

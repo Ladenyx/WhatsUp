@@ -1,0 +1,3 @@
+$kind: collection
+name: U-03 basic profile smoke
+description: Local-only profile regression. Use disposable test accounts; updates and restores the current user profile.

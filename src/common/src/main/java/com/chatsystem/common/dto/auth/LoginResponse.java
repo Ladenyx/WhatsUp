@@ -12,8 +12,14 @@ public record LoginResponse(
         String sessionToken,
         SessionInfo session,
         String transitionToken,
-        Instant transitionExpiresAt
+        Instant transitionExpiresAt,
+        String maskedEmail,
+        Instant resendAvailableAt
 ) {
+    public LoginResponse(AuthNextAction action, String sessionToken, SessionInfo session, String transitionToken, Instant expiresAt) {
+        this(action, sessionToken, session, transitionToken, expiresAt, null, null);
+    }
+
     public LoginResponse {
         Objects.requireNonNull(nextAction, "nextAction");
         if (nextAction == AuthNextAction.SESSION_GRANTED) {
@@ -42,8 +48,16 @@ public record LoginResponse(
                 AuthNextAction.EMAIL_VERIFICATION_REQUIRED, null, null, transitionToken, expiresAt);
     }
 
+    public static LoginResponse emailVerificationRequired(String token, Instant expires, String email, Instant resend) {
+        return new LoginResponse(AuthNextAction.EMAIL_VERIFICATION_REQUIRED, null, null, token, expires, email, resend);
+    }
+
     public static LoginResponse forcePasswordChangeRequired(String transitionToken, Instant expiresAt) {
         return new LoginResponse(
                 AuthNextAction.FORCE_PASSWORD_CHANGE_REQUIRED, null, null, transitionToken, expiresAt);
+    }
+    @Override
+    public String toString() {
+        return "LoginResponse[redacted]";
     }
 }

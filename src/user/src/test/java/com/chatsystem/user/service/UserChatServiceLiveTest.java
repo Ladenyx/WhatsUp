@@ -27,6 +27,7 @@ class UserChatServiceLiveTest {
             ready.countDown();
         });
         assertTrue(ready.await(10, TimeUnit.SECONDS));
+        System.setProperty("chatsystem.mock", "false");
         com.chatsystem.user.UserApplication.configureClient();
         var navigator = fx(com.chatsystem.user.UserApplication::createNavigator);
         var stage = fx(() -> {
@@ -43,6 +44,9 @@ class UserChatServiceLiveTest {
                 return null;
             });
             awaitFx(() -> navigator.getRoot().lookup("#newDirectChat") != null);
+            var auth = com.chatsystem.user.UserApplication.getAuthService(navigator).orElseThrow();
+            assertSame(auth.sessionStore(), com.chatsystem.user.UserApplication.getChatService().session());
+            assertEquals("user01", auth.getProfile().get(10, TimeUnit.SECONDS).username());
             assertEquals("@user01", fx(() -> ((javafx.scene.control.Label) navigator.getRoot().lookup("#signedInAccount")).getText()));
             assertTrue(fx(() -> stage.getTitle().contains("@user01")));
             fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#newDirectChat")).fire(); return null; });
@@ -285,6 +289,22 @@ class UserChatServiceLiveTest {
             awaitFx(() -> windowNode("#removeGroupMemberSubmit") != null);
             fx(() -> { ((javafx.scene.control.Button) windowNode("#removeGroupMemberSubmit")).fire(); return null; });
             awaitFx(() -> navigator.getRoot().lookup("#group-member-" + userC) == null);
+            var previousChat = com.chatsystem.user.UserApplication.getChatService();
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#signOut")).fire(); return null; });
+            awaitFx(() -> navigator.getRoot().lookup("#authSignInUsername") != null);
+            assertFalse(previousChat.session().isAuthenticated());
+            assertNull(com.chatsystem.user.UserApplication.getChatService());
+            fx(() -> {
+                ((javafx.scene.control.TextField) navigator.getRoot().lookup("#authSignInUsername")).setText("user02");
+                ((javafx.scene.control.PasswordField) navigator.getRoot().lookup("#authSignInPassword")).setText("User@123");
+                ((javafx.scene.control.Button) navigator.getRoot().lookup("#authSignInSubmit")).fire();
+                return null;
+            });
+            awaitFx(() -> navigator.getRoot().lookup("#signedInAccount") instanceof javafx.scene.control.Label label
+                    && label.getText().equals("@user02"));
+            assertNotSame(previousChat, com.chatsystem.user.UserApplication.getChatService());
+            assertSame(auth.sessionStore(), com.chatsystem.user.UserApplication.getChatService().session());
+            assertEquals("user02", auth.getProfile().get(10, TimeUnit.SECONDS).username());
         } finally {
             fx(() -> {
                 com.chatsystem.user.UserApplication.signOut();

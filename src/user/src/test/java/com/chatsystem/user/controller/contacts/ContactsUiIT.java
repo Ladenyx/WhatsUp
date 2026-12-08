@@ -298,6 +298,8 @@ class ContactsUiIT {
                 var root = navigator.getRoot();
                 stage.setScene(new Scene(root, width, height));
                 stage.show();
+                ((javafx.scene.control.TextInputControl) root.lookup("#authSignInUsername")).setText("demo_user");
+                ((javafx.scene.control.TextInputControl) root.lookup("#authSignInPassword")).setText("Preview@123");
                 fire(root, "authSignInSubmit");
                 fire(root, "navContacts");
                 assertEquals(UserViews.CONTACTS, navigator.currentViewProperty().get());

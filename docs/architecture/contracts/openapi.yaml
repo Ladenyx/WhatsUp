@@ -17,6 +17,8 @@ servers:
 tags:
   - name: Auth
     description: Đăng nhập, phiên User/Admin, đăng ký tạm, xác minh email, khôi phục mật khẩu (U-01..U-05, A-SCR-01)
+  - name: Profile
+    description: Xem và cập nhật hồ sơ, đổi email có OTP và đổi mật khẩu của phiên User Client hiện tại (U-03, U-04)
   - name: Messaging
     description: Hội thoại, lịch sử phân trang cursor, gửi/thu hồi/xóa/tìm tin nhắn 1-1 & nhóm (U-12..U-18, U-24)
   - name: Sync
@@ -42,6 +44,7 @@ paths:
     post:
       tags: [Auth]
       summary: Đăng nhập vào User Client hoặc Admin App
+      description: Chỉ USER_CLIENT nhận quyền chuyển tiếp. EMAIL_VERIFICATION_REQUIRED có maskedEmail và resendAvailableAt. Mật khẩu tạm không bao giờ cấp phiên ứng dụng; mật khẩu tạm đã hết hạn trả RESOURCE_EXPIRED. 429 kèm Retry-After.
       operationId: login
       security: []
       requestBody:
@@ -61,8 +64,12 @@ paths:
           $ref: '#/components/responses/ApiErrorResponse'
         '403':
           $ref: '#/components/responses/ApiErrorResponse'
-        '429':
+        '400':
           $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
 
   /auth/logout:
     post:
@@ -90,6 +97,430 @@ paths:
         '401':
           $ref: '#/components/responses/ApiErrorResponse'
 
+  /auth/registrations:
+    post:
+      tags: [Auth]
+      summary: Tạo yêu cầu đăng ký tạm và gửi mã OTP 6 chữ số qua email (U-01, U-SCR-02)
+      operationId: createRegistration
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRegistrationRequest'
+      responses:
+        '201':
+          description: Đã tạo yêu cầu đăng ký tạm (hạn 30 phút) và gửi OTP (hạn 10 phút)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationChallengeResponse'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations/username-availability:
+    get:
+      tags: [Auth]
+      operationId: checkRegistrationUsername
+      summary: Kiểm tra username đúng định dạng và chưa thuộc users (không giữ chỗ bởi yêu cầu tạm)
+      security: []
+      parameters:
+        - name: username
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Kết quả kiểm tra tại thời điểm yêu cầu; Server kiểm tra lại khi hoàn tất
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsernameAvailabilityResponse'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations/{registrationId}/email:
+    patch:
+      tags: [Auth]
+      operationId: changeRegistrationEmail
+      summary: Đổi email yêu cầu tạm, vô hiệu mã cũ và gửi mã mới; không gia hạn 30 phút
+      description: Email khác chờ 30 giây từ lần phát hành gần nhất; cùng email chờ 60 giây. Tối đa 5 mã/giờ theo yêu cầu và email đích. Lỗi 429 kèm Retry-After.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeRegistrationEmailRequest'
+      responses:
+        '200':
+          description: Mã mới đã được gửi tới email, hạn yêu cầu gốc không đổi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationChallengeResponse'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations/{registrationId}/verify:
+    post:
+      tags: [Auth]
+      summary: Xác minh mã OTP 6 chữ số cho yêu cầu đăng ký tạm (U-01, U-SCR-03)
+      operationId: verifyRegistrationCode
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailCodeRequest'
+      responses:
+        '200':
+          description: Đã xác minh email, cấp completionToken để hoàn tất Bước 4
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyRegistrationResponse'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations/{registrationId}/resend-code:
+    post:
+      tags: [Auth]
+      summary: Gửi lại mã OTP mới cho yêu cầu đăng ký còn hạn (cooldown 60s, tối đa 5 lần/giờ)
+      operationId: resendRegistrationCode
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      responses:
+        '200':
+          description: Đã vô hiệu mã cũ và gửi mã OTP 10 phút mới (không kéo dài hạn 30 phút của yêu cầu)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationChallengeResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations/{registrationId}/complete:
+    post:
+      tags: [Auth]
+      summary: Hoàn tất thông tin cá nhân và tạo tài khoản chính thức (U-01 Bước 4)
+      operationId: completeRegistration
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteRegistrationRequest'
+      responses:
+        '201':
+          description: Đã tạo tài khoản người dùng ACTIVE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticatedUserSummary'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/registrations/{registrationId}:
+    delete:
+      tags: [Auth]
+      summary: Chủ động hủy yêu cầu đăng ký tạm trước khi hoàn tất (DEC-06)
+      operationId: cancelRegistration
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      responses:
+        '204':
+          description: Đã đánh dấu hủy yêu cầu tạm và vô hiệu hóa mã OTP liên quan
+
+  /auth/verify-account-email:
+    post:
+      tags: [Auth]
+      summary: Xác minh email tài khoản theo quyền EMAIL_VERIFICATION_REQUIRED
+      operationId: verifyAccountEmail
+      description: "Yêu cầu `Authorization: Bearer <transitionToken>` với quyền `EMAIL_VERIFICATION_REQUIRED`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailCodeRequest'
+      responses:
+        '204':
+          description: Đã xác minh email cho tài khoản
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/resend-account-email:
+    post:
+      tags: [Auth]
+      operationId: resendAccountEmail
+      summary: Gửi lại mã ACCOUNT_EMAIL bằng Bearer transitionToken
+      description: Kiểm tra lại ACTIVE và email đích; chờ 60 giây, tối đa 5 mã/giờ/tài khoản. Không gia hạn quyền chuyển tiếp gốc. 429 kèm Retry-After.
+      responses:
+        '200':
+          description: Mã mới đã gửi; token và hạn quyền chuyển tiếp gốc không đổi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /profile:
+    get:
+      tags: [Profile]
+      summary: Xem hồ sơ của tài khoản đang đăng nhập
+      operationId: getCurrentProfile
+      description: |
+        Chỉ chấp nhận phiên USER_CLIENT đang hợp lệ; tài khoản đích lấy từ phiên,
+        không nhận userId. Username và email chỉ đọc trong luồng cơ bản U-03.
+        Quy trình đổi email và xác minh email mới là luồng riêng, chưa thuộc operation này.
+      responses:
+        '200':
+          description: Hồ sơ hiện tại từ CSDL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileData'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+    patch:
+      tags: [Profile]
+      summary: Lưu thông tin cá nhân của tài khoản đang đăng nhập
+      operationId: updateCurrentProfile
+      description: |
+        Chỉ chấp nhận phiên USER_CLIENT đang hợp lệ. Gửi toàn bộ nhóm trường có thể sửa;
+        trường tùy chọn bị bỏ qua hoặc null sẽ được xóa. Không thay đổi username, email,
+        mật khẩu hay tài khoản khác bằng payload. Họ tên/địa chỉ được cắt khoảng trắng
+        Unicode hai đầu, kiểm tra độ dài theo code point; không chấp nhận ký tự NUL.
+        Ngày sinh nếu có phải thuộc năm từ 1 và không sau ngày hiện tại ở Asia/Ho_Chi_Minh.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileUpdateRequest'
+            example:
+              fullName: Nguyễn Văn An
+              address: Thành phố Hồ Chí Minh
+              dateOfBirth: '2005-01-15'
+              gender: MALE
+      responses:
+        '200':
+          description: Hồ sơ sau khi lưu, không đổi email hoặc username
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileData'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /profile/password:
+    post:
+      tags: [Profile]
+      operationId: changeProfilePassword
+      summary: Chủ động đổi mật khẩu (U-04)
+      description: |
+        Cần phiên USER_CLIENT còn sống, ACTIVE và email đã xác minh. Khóa users và kiểm tra lại phiên.
+        Sai currentPassword trả 400 VALIDATION_ERROR với FieldError(currentPassword), không trả 401.
+        Mật khẩu mới tuân thủ đủ 5 quy tắc DEC-07; không trim mật khẩu.
+        Cập nhật password_hash, thu hồi reset token chưa hoàn tất và mọi phiên khác (kể cả ADMIN_APP),
+        giữ phiên USER_CLIENT hiện tại. SESSION_REVOKED chỉ phát sau khi commit thành công.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '204':
+          description: Đã đổi mật khẩu; giữ phiên hiện tại
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /profile/email-change:
+    post:
+      tags: [Profile]
+      operationId: requestProfileEmailChange
+      summary: Xác thực mật khẩu và gửi OTP tới email mới (U-03)
+      description: |
+        Cần phiên USER_CLIENT hợp lệ, ACTIVE và email đã xác minh. newEmail được trim/chuyển chữ thường,
+        tối đa 254 ký tự, phải khác email hiện tại. Sai currentPassword trả 400 FieldError(currentPassword).
+        Email đã thuộc bất kỳ tài khoản nào trả 409 EMAIL_ALREADY_EXISTS (Không thể sử dụng email này).
+        EMAIL_CHANGE dùng OTP 6 số được hash, hạn 10 phút; giãn cách 60 giây, tối đa 5 mã/giờ/tài khoản.
+        Mã cũ bị vô hiệu trong cùng transaction. SMTP lỗi rollback cả việc cấp mã, email cũ không đổi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeEmailRequest'
+      responses:
+        '200':
+          description: Đã cấp mã tới email mới; chưa đổi email tài khoản
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailChangeChallengeResponse'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+    delete:
+      tags: [Profile]
+      operationId: cancelProfileEmailChange
+      summary: Hủy mã EMAIL_CHANGE đang chờ (U-03)
+      description: Cần phiên USER_CLIENT hợp lệ. Vô hiệu mã chưa dùng; không thay email cũ. Gọi lặp trả 204.
+      responses:
+        '204':
+          description: Đã hủy mã đang chờ
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /profile/email-change/resend:
+    post:
+      tags: [Profile]
+      operationId: resendProfileEmailChange
+      summary: Gửi OTP mới tới target_email của yêu cầu chờ (U-03)
+      description: |
+        Cần phiên USER_CLIENT hợp lệ và mã yêu cầu chưa tiêu thụ/vô hiệu/hết hạn; không có trả 410.
+        Chờ 60 giây, tối đa 5 mã/giờ; 429 có Retry-After. Mã mới hạn 10 phút và thay mã cũ.
+        Kiểm tra lại email chưa thuộc tài khoản khác. SMTP lỗi rollback, không khẳng định đã cấp mã mới.
+      responses:
+        '200':
+          description: Mã mới được cấp cho cùng email đích
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailChangeChallengeResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /profile/email-change/verify:
+    post:
+      tags: [Profile]
+      operationId: verifyProfileEmailChange
+      summary: Xác minh OTP và cập nhật email (U-03)
+      description: |
+        Cần phiên USER_CLIENT hợp lệ. Sai mã trả 400 và commit failed_attempts; lần thứ 5 vô hiệu mã
+        với thông báo Mã không còn hiệu lực. Mã hết hạn/vô hiệu/đã dùng trả 410 RESOURCE_EXPIRED.
+        Khóa users trước mã, kiểm tra lại email duy nhất không phân biệt hoa thường (409 nếu bị chiếm).
+        Thành công cập nhật email, email_verified_at=COALESCE(email_verified_at, now), consumed_at và
+        thu hồi mọi password_reset_tokens chưa hoàn tất trong cùng transaction; không thu hồi phiên hiện tại.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailCodeRequest'
+      responses:
+        '200':
+          description: Hồ sơ sau khi đổi email thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileData'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+
   /auth/password-resets:
     post:
       tags: [Auth]
@@ -103,6 +534,11 @@ paths:
         Chỉ trả lỗi riêng khi sai định dạng đầu vào (`400`), vượt giới hạn tần suất (`429` — áp dụng
         theo cả IP / cặp `(username, email)` lẫn theo tài khoản 60s / tối đa 5 lần/giờ để không lộ tồn tại tài khoản)
         hoặc lỗi hạ tầng gửi email/CSDL (`502` / `503`).
+        Bộ đếm trong bộ nhớ dùng username chuẩn hóa cho mọi tài khoản (kể cả không tồn tại),
+        cùng khóa cặp username/email; đổi email không né được giới hạn tài khoản và không làm lộ tồn tại.
+        Không gửi mail/ghi credential khi không khớp hoặc LOCKED/DELETED.
+        ACTIVE khớp nhận mật khẩu tạm mạnh USER_RESET 15 phút, chỉ lưu hash sau khi SMTP thành công;
+        thu hồi token chưa hoàn tất trước đó nhưng giữ password_hash cũ và các phiên đến khi force save thành công.
       requestBody:
         required: true
         content:
@@ -119,9 +555,44 @@ paths:
         '400':
           $ref: '#/components/responses/ApiErrorResponse'
         '429':
-          $ref: '#/components/responses/ApiErrorResponse'
+          $ref: '#/components/responses/RateLimitedResponse'
         '502':
           $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/password-resets/verify:
+    post:
+      tags: [Auth]
+      operationId: verifyTemporaryPassword
+      summary: Xác nhận mật khẩu tạm từ U-SCR-04 trước bước đặt mật khẩu mới (U-05)
+      security: []
+      description: |
+        Public, kiểm tra LoginAttemptLimiter theo username chuẩn hóa. Chỉ đối chiếu credential tạm mới nhất
+        chưa thu hồi/hoàn tất của tài khoản ACTIVE, không chấp nhận users.password_hash và không tạo user_sessions.
+        Sai trả 400 VALIDATION_ERROR (temporaryPassword, Mật khẩu tạm không hợp lệ); hết hạn trả 410
+        (Mật khẩu tạm đã hết hạn). Thành công đặt authenticated_at=COALESCE(authenticated_at, now),
+        trả FORCE_PASSWORD_CHANGE_REQUIRED và transitionToken có cùng expires_at 15 phút gốc.
+        Không gia hạn quyền khi xác nhận lại; bước tiếp theo dùng /auth/force-password-change hiện có.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyTemporaryPasswordRequest'
+      responses:
+        '200':
+          description: Chỉ cấp quyền đặt mật khẩu, không cấp phiên chat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
         '503':
           $ref: '#/components/responses/ApiErrorResponse'
 
@@ -1007,7 +1478,28 @@ components:
         minimum: 2000
         maximum: 2100
 
+    RegistrationId:
+      name: registrationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
   responses:
+    RateLimitedResponse:
+      description: Bị giới hạn; chờ đủ số giây trong Retry-After trước khi thử lại, không tự gửi lặp
+      headers:
+        Retry-After:
+          description: Số giây còn phải chờ do Server tính, làm tròn lên
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+
     ApiErrorResponse:
       description: Phản hồi lỗi chuẩn ApiError
       content:
@@ -1016,6 +1508,52 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    ProfileData:
+      type: object
+      required: [username, email, fullName]
+      properties:
+        username:
+          type: string
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        fullName:
+          type: string
+        address:
+          type: [string, 'null']
+        dateOfBirth:
+          type: [string, 'null']
+          format: date
+        gender:
+          oneOf:
+            - $ref: '#/components/schemas/Gender'
+            - type: 'null'
+
+    ProfileUpdateRequest:
+      type: object
+      required: [fullName]
+      properties:
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Bắt buộc, sau cắt khoảng trắng Unicode hai đầu không được rỗng.
+        address:
+          type: [string, 'null']
+          maxLength: 255
+          description: Tùy chọn; chuỗi rỗng sau cắt khoảng trắng được lưu null.
+        dateOfBirth:
+          type: [string, 'null']
+          format: date
+          description: Tùy chọn; năm từ 1, không ở tương lai theo Asia/Ho_Chi_Minh.
+        gender:
+          description: Tùy chọn theo DEC-07, không tự gán giá trị mặc định.
+          oneOf:
+            - $ref: '#/components/schemas/Gender'
+            - type: 'null'
+
     UserRole:
       type: string
       enum: [USER, ADMIN]
@@ -1160,9 +1698,115 @@ components:
             - type: 'null'
         transitionToken:
           type: [string, 'null']
+        maskedEmail:
+          type: [string, 'null']
+          description: Có khi EMAIL_VERIFICATION_REQUIRED
+        resendAvailableAt:
+          type: [string, 'null']
+          format: date-time
+          description: Có khi EMAIL_VERIFICATION_REQUIRED; mốc Server cho phép gửi lại
         transitionExpiresAt:
           type: [string, 'null']
           format: date-time
+
+    UsernameAvailabilityResponse:
+      type: object
+      required: [available]
+      properties:
+        available:
+          type: boolean
+
+    ChangeRegistrationEmailRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+
+    CreateRegistrationRequest:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          minLength: 6
+          maxLength: 30
+          pattern: '^[A-Za-z0-9_-]{6,30}$'
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          description: Giữ nguyên hoa thường/khoảng trắng; đủ chữ hoa, chữ thường, chữ số và ký hiệu ASCII in được, không tính khoảng trắng (DEC-07)
+          minLength: 8
+          maxLength: 128
+
+    RegistrationChallengeResponse:
+      type: object
+      required: [registrationId, maskedEmail, registrationExpiresAt, codeExpiresAt, resendAvailableAt]
+      properties:
+        registrationId:
+          type: string
+          format: uuid
+        maskedEmail:
+          type: string
+          minLength: 1
+        registrationExpiresAt:
+          type: string
+          format: date-time
+        codeExpiresAt:
+          type: string
+          format: date-time
+        resendAvailableAt:
+          type: string
+          format: date-time
+
+    VerifyEmailCodeRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+
+    VerifyRegistrationResponse:
+      type: object
+      required: [registrationId, completionToken, registrationExpiresAt]
+      properties:
+        registrationId:
+          type: string
+          format: uuid
+        completionToken:
+          type: string
+          minLength: 1
+        registrationExpiresAt:
+          type: string
+          format: date-time
+
+    CompleteRegistrationRequest:
+      type: object
+      required: [completionToken, fullName]
+      properties:
+        completionToken:
+          type: string
+          minLength: 1
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        address:
+          type: [string, 'null']
+          maxLength: 255
+        dateOfBirth:
+          type: [string, 'null']
+          format: date
+        gender:
+          oneOf:
+            - $ref: '#/components/schemas/Gender'
+            - type: 'null'
 
     ForcePasswordChangeRequest:
       type: object
@@ -1170,8 +1814,67 @@ components:
       properties:
         newPassword:
           type: string
+          description: Giữ nguyên hoa thường/khoảng trắng; phải có chữ hoa ASCII, chữ thường ASCII, chữ số và ký hiệu ASCII in được (không tính khoảng trắng), theo DEC-07
           minLength: 8
           maxLength: 128
+
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+          writeOnly: true
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          writeOnly: true
+          description: Giữ nguyên khoảng trắng/hoa thường, có chữ hoa ASCII, chữ thường ASCII, chữ số và ký hiệu ASCII in được không tính khoảng trắng (DEC-07).
+
+    ChangeEmailRequest:
+      type: object
+      required: [newEmail, currentPassword]
+      properties:
+        newEmail:
+          type: string
+          format: email
+          maxLength: 254
+        currentPassword:
+          type: string
+          minLength: 1
+          writeOnly: true
+
+    EmailChangeChallengeResponse:
+      type: object
+      required: [maskedEmail, codeExpiresAt, resendAvailableAt]
+      properties:
+        maskedEmail:
+          type: string
+          example: n***@example.test
+        codeExpiresAt:
+          type: string
+          format: date-time
+          description: Hạn OTP 10 phút kể từ lúc cấp; Client không hiển thị đếm ngược hết hạn mã.
+        resendAvailableAt:
+          type: string
+          format: date-time
+          description: Chờ ít nhất 60 giây; Server còn kiểm tra giới hạn 5 mã/giờ.
+
+    VerifyTemporaryPasswordRequest:
+      type: object
+      required: [username, temporaryPassword]
+      properties:
+        username:
+          type: string
+          minLength: 6
+          maxLength: 30
+          pattern: '^[A-Za-z0-9_-]{6,30}$'
+        temporaryPassword:
+          type: string
+          minLength: 1
+          writeOnly: true
 
     PasswordResetRequest:
       type: object

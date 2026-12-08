@@ -1,0 +1,19 @@
+$kind: http-request
+name: 01-read-profile
+order: 1000
+url: '{{baseUrl}}/profile'
+method: GET
+headers:
+  Content-Type: application/json
+  Authorization: 'Bearer {{userToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('profile readable', () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const profile = pm.response.json();
+        pm.collectionVariables.set('originalProfile', JSON.stringify({fullName: profile.fullName, address: profile.address, dateOfBirth: profile.dateOfBirth, gender: profile.gender}));
+        pm.collectionVariables.set('originalUsername', profile.username);
+        pm.collectionVariables.set('originalEmail', profile.email);
+      }

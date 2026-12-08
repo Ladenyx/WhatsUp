@@ -29,7 +29,10 @@ public class SessionAuthorizationPolicy {
         }
         if ("POST".equalsIgnoreCase(method) && (LOGIN_PATH.equals(path)
                 || PASSWORD_RESETS_PATH.equals(path)
-                || FORCE_PASSWORD_CHANGE_PATH.equals(path))) {
+                || (PASSWORD_RESETS_PATH + "/verify").equals(path)
+                || FORCE_PASSWORD_CHANGE_PATH.equals(path)
+                || (ApiHeaders.API_V1_PREFIX + "/auth/verify-account-email").equals(path)
+                || (ApiHeaders.API_V1_PREFIX + "/auth/resend-account-email").equals(path))) {
             return true;
         }
         return path.equals(REGISTRATIONS_PREFIX) || path.startsWith(REGISTRATIONS_PREFIX + "/");

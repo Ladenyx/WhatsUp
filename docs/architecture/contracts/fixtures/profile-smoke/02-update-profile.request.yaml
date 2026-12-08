@@ -1,0 +1,26 @@
+$kind: http-request
+name: 02-update-profile
+order: 2000
+url: '{{baseUrl}}/profile'
+method: PATCH
+headers:
+  Content-Type: application/json
+  Authorization: 'Bearer {{userToken}}'
+body:
+  type: json
+  content: |-
+    {"fullName":"  U03 Smoke  ","address":"  Demo address  ","dateOfBirth":"2000-01-02","gender":"OTHER"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('profile updated', () => pm.response.to.have.status(200));
+      pm.test('normalized writable fields and immutable identity', () => {
+        const p = pm.response.json();
+        pm.expect(p.fullName).to.eql('U03 Smoke');
+        pm.expect(p.address).to.eql('Demo address');
+        pm.expect(p.dateOfBirth).to.eql('2000-01-02');
+        pm.expect(p.gender).to.eql('OTHER');
+        pm.expect(p.username).to.eql(pm.collectionVariables.get('originalUsername'));
+        pm.expect(p.email).to.eql(pm.collectionVariables.get('originalEmail'));
+      });
