@@ -6,20 +6,20 @@
 - **Use Case Name**: Gửi và thu hồi lời mời kết bạn
 - **Author / Create by**: tkiet24
 - **Date Create**: 04/11/2026
-- **Last Updated by / Date**: tkiet24 / 09/11/2026
+- **Last Updated**: 09/12/2026 — đồng bộ thu hồi lời mời theo DEC-03 và schema.
 - **Primary Actor**: Người dùng gửi lời mời
 - **Secondary Actor(s)**: Người nhận lời mời.
 
 ## Mô tả tổng quan (Summary / Description)
 
-- **Brief Description**: Người dùng đề nghị kết bạn với một tài khoản khác.
-- **Goal**: Lời mời được ghi nhận để người nhận quyết định.
+- **Brief Description**: Người dùng đề nghị kết bạn với một tài khoản khác hoặc thu hồi lời mời do mình gửi còn chờ.
+- **Goal**: Lời mời được ghi nhận để người nhận quyết định hoặc được người gửi thu hồi trước khi xử lý.
 - **Trigger**: Người dùng yêu cầu gửi lời mời kết bạn.
 
 ## Điều kiện (Conditions)
 
 - **Pre-conditions**: Người dùng có phiên User Client hợp lệ và đã xác định tài khoản muốn kết bạn.
-- **Post-conditions**: Lời mời ở trạng thái chờ xử lý; quan hệ bạn bè chưa được tạo.
+- **Post-conditions**: Gửi thành công tạo lời mời chờ xử lý; thu hồi thành công chuyển lời mời sang CANCELLED/SENDER_WITHDREW. Cả hai thao tác đều không tạo quan hệ bạn bè.
 
 ## Luồng sự kiện (Flow of Events)
 
@@ -46,7 +46,7 @@
 ## Business Rules & Non-Functional Requirements
 
 - **Business Rules (BR)**:
-  - **BR-01**: Hai tài khoản phải khác nhau, được phép tương tác, chưa là bạn, không có quan hệ chặn ở bất kỳ chiều nào và không có lời mời đang chờ giữa hai bên.
+  - **BR-01**: Để gửi lời mời mới, hai tài khoản phải khác nhau, được phép tương tác, chưa là bạn, không có quan hệ chặn ở bất kỳ chiều nào và không có lời mời đang chờ giữa hai bên.
   - **BR-02**: Có lời mời nhận vào thì chỉ được chấp nhận hoặc từ chối; không tạo lời mời ngược chiều hay tự chấp nhận.
   - **BR-03**: Người nhận không cần online để nhận lời mời.
   - **BR-04**: Chỉ người gửi được thu hồi lời mời của mình. Thu hồi không cần người nhận online; không ảnh hưởng chat hoặc nhóm chung. Muốn gửi lại sau khi thu hồi phải tạo lời mời với UUID mới.

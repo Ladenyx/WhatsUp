@@ -120,7 +120,7 @@ X-02–X-04: Spring Boot server foundation, external configuration loading (`X-0
 
 `U-01`–`U-05` logic is implemented: pending registration → OTP → profile completion, username preflight, pending-email change/resend, multi-session sign-in, throttling and required email-verification/forced-password transitions (`U-01`, `U-02`), basic profile editing plus email-change OTP/resend/verify/cancel (`U-03`), proactive password change retaining only the caller session (`U-04`), and anti-enumeration `202 Accepted` password recovery with both temporary-password confirmation paths (`U-05`). Verification includes headless tests, JavaFX UI tests (`AuthPreviewUiIT`, `ProfileLiveUiIT`), and opt-in PostgreSQL acceptance with captured SMTP.
 
-`U-06`–`U-11` logic is implemented together on `feature/v2-u06-u11-relationships`: live friends/online lists, session-scoped TCP presence, user search, idempotent friend requests, accept/decline, unfriend and atomic block/unblock. Unit tests and PostgreSQL REST/presence smoke checks pass. Logic remains 🚧 pending teammate UI acceptance and merge into `main`, per the definition of done. See the [manual UI checklist](docs/testing/relationships-manual-test.md); the [in-place upgrade](script/migrations/01-relationships.sql) preserves the existing development database. Chat/group controllers owned by PR #99/#107 are unchanged.
+`U-06`–`U-11` logic is implemented together on `feature/v2-u06-u11-relationships`: live friends/online lists, session-scoped TCP presence, user search, idempotent friend requests with sender withdrawal, accept/decline, unfriend and atomic block/unblock. Unit tests and PostgreSQL REST/presence smoke checks pass. Logic remains 🚧 pending teammate UI acceptance and merge into `main`, per the definition of done. See the [manual UI checklist](docs/testing/relationships-manual-test.md); the [in-place upgrade](script/migrations/01-relationships.sql) preserves the existing development database. Chat/group controllers owned by PR #99/#107 are unchanged.
 
 | ID | Feature | UI | Logic |
 |----|---------|:--:|:-----:|
@@ -132,7 +132,7 @@ X-02–X-04: Spring Boot server foundation, external configuration loading (`X-0
 | U-05 | Reset password: random password sent by email | ✅ | ✅ |
 | **Relationship management** | | | |
 | U-06 | Friend list with name filter and online/offline status | ✅ | 🚧 |
-| U-07 | Search users by name or username and send a friend request (blockers hidden) | ✅ | 🚧 |
+| U-07 | Search users by name or username; send or withdraw a pending friend request (blockers hidden) | ✅ | 🚧 |
 | U-08 | Friend requests: list with name filter, accept or decline | ✅ | 🚧 |
 | U-09 | Unfriend | ✅ | 🚧 |
 | U-10 | Block a user (unfriends; no new requests allowed) | ✅ | 🚧 |
