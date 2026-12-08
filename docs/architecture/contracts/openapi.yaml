@@ -903,6 +903,33 @@ paths:
         '404':
           $ref: '#/components/responses/ApiErrorResponse'
 
+  /friend-requests/{requestId}/decline:
+    post:
+      tags: [Relationships]
+      summary: Từ chối lời mời (U-08)
+      description: |
+        Chỉ USER_CLIENT. Chỉ recipient được xử lý. Khóa cặp rồi ghi REJECTED; không tạo tình bạn hoặc chiều chặn.
+        Lời mời đã kết thúc trả 200 trạng thái hiện tại, không ghi đè quyết định cũ hoặc tái tạo tình bạn.
+        Sai người nhận hoặc không tồn tại đều trả 404. Client chỉ thông báo thành công nếu status khớp thao tác.
+      operationId: declineFriendRequest
+      parameters:
+        - $ref: '#/components/parameters/FriendRequestId'
+      responses:
+        '200':
+          description: Lời mời với trạng thái đã lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestDto'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '404':
+          $ref: '#/components/responses/ApiErrorResponse'
+
   /blocks:
     get:
       tags: [Relationships]
