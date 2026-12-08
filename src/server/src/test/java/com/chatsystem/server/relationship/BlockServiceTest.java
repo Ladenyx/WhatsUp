@@ -42,6 +42,7 @@ class BlockServiceTest {
         order.verify(repository).lockPair(self,other);
         order.verify(repository).deleteBlock(self,other);
         order.verifyNoMoreInteractions();
+        verifyNoInteractions(events); // Repeating an already-completed unblock has no new event.
         verify(repository,never()).insertFriendship(any(),any());
         verify(repository,never()).insertRequest(any(),any(),any(),any());
     }

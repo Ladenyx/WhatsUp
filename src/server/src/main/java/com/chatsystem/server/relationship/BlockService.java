@@ -40,8 +40,9 @@ public class BlockService {
     @Transactional
     public void unblock(UUID self, UUID other) {
         pair(self, other);
-        repository.deleteBlock(self, other);
-        events.publishEvent(new RelationshipNotifications.Change(self, other, null, SocketEventType.BLOCK_UPDATED));
+        if (repository.deleteBlock(self, other) > 0) {
+            events.publishEvent(new RelationshipNotifications.Change(self, other, null, SocketEventType.BLOCK_UPDATED));
+        }
     }
 
     private void pair(UUID self, UUID other) {

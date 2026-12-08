@@ -20,7 +20,8 @@ public class UnfriendService {
     public void unfriend(UUID self, UUID other) {
         if (other == null || other.equals(self)) throw ApiException.validation("userId", "INVALID", "Chọn tài khoản khác chính mình.");
         repository.lockPair(self, other);
-        repository.deleteFriendship(self, other);
-        events.publishEvent(new RelationshipNotifications.Change(self, other, null, SocketEventType.FRIENDSHIP_REMOVED));
+        if (repository.deleteFriendship(self, other) > 0) {
+            events.publishEvent(new RelationshipNotifications.Change(self, other, null, SocketEventType.FRIENDSHIP_REMOVED));
+        }
     }
 }

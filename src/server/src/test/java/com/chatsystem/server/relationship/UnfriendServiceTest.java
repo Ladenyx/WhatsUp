@@ -15,6 +15,7 @@ class UnfriendServiceTest {
         var publisher=mock(ApplicationEventPublisher.class);
         var service=new UnfriendService(repository,publisher);
         var self=UUID.randomUUID(); var other=UUID.randomUUID();
+        when(repository.deleteFriendship(self,other)).thenReturn(1,0);
         service.unfriend(self,other);
         service.unfriend(self,other);
         var order=inOrder(repository);
@@ -24,7 +25,7 @@ class UnfriendServiceTest {
         order.verify(repository).deleteFriendship(self,other);
         order.verifyNoMoreInteractions(); // No chat/group/block operation is performed.
         var event=ArgumentCaptor.forClass(RelationshipNotifications.Change.class);
-        verify(publisher,times(2)).publishEvent(event.capture());
+        verify(publisher).publishEvent(event.capture());
         assertThat(event.getValue().type()).isEqualTo(SocketEventType.FRIENDSHIP_REMOVED);
         assertThatThrownBy(() -> service.unfriend(self,self)).isInstanceOf(ApiException.class);
     }
