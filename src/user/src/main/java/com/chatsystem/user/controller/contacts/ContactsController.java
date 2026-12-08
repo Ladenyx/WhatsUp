@@ -671,7 +671,11 @@ public final class ContactsController implements ViewController {
         dialog.setOnHidden(event -> {
             confirmation = null;
             if (dialog.getResult() == confirm && navigator != null) {
-                change(user, action.next, action.status);
+                if (service != null && action == ContactAction.UNFRIEND) {
+                    perform(() -> service.unfriend(UUID.fromString(user.id())).thenApply(ignored -> "Đã hủy kết bạn với " + user.fullName()));
+                } else {
+                    change(user, action.next, action.status);
+                }
             }
         });
         confirmation = dialog;

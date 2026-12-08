@@ -149,6 +149,10 @@ public final class UserRelationshipService implements AutoCloseable {
         return rest.postAsync(API + "/friend-requests/" + requestId + (accept ? "/accept" : "/decline"), null, FriendRequestDto.class);
     }
 
+    public CompletableFuture<Void> unfriend(UUID userId) {
+        return rest.deleteAsync(API + "/friends/" + userId);
+    }
+
     private ContactItem friend(FriendDto row) {
         var status = presenceKnown ? presence.getOrDefault(row.userId(), row.presence()) : null;
         return new ContactItem(row.userId().toString(), row.username(), row.fullName(), status, ContactItem.Relationship.FRIEND, null);
