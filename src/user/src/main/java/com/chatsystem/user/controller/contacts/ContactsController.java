@@ -161,6 +161,7 @@ public final class ContactsController implements ViewController {
     private Timeline refreshTimer;
     private final PauseTransition searchDelay = new PauseTransition(Duration.millis(250));
     private boolean busy;
+    private boolean loadFailed;
     private final Map<String, UUID> sendAttempts = new java.util.concurrent.ConcurrentHashMap<>();
     private long activation;
 
@@ -303,10 +304,17 @@ public final class ContactsController implements ViewController {
             relationships.clear();
             users.forEach(user -> relationships.put(user.id(), user.relationship()));
         }
-        if (state.failure() != null && state.failure().isSessionExpired()) {
+        if (state.failure() != null && requiresSignIn(state.failure())) {
             UserApplication.getAuthService(navigator).ifPresent(auth -> auth.sessionStore().clear());
             navigator.reset(UserViews.SIGN_IN);
             return;
+        }
+        if (state.failure() != null) {
+            loadFailed = true;
+            if (state.failure().httpStatus() == 0 || state.failure().httpStatus() >= 500) service.markPresenceUnknown();
+        } else if (loadFailed) {
+            contactsStatus.setVisible(false);
+            loadFailed = false;
         }
         render();
         if (state.failure() != null) {
@@ -377,7 +385,7 @@ public final class ContactsController implements ViewController {
             Relationship rel = relationship(user);
             if (rel == Relationship.FRIEND) {
                 allCount++;
-                if (user.presence() == PresenceStatus.ONLINE) {
+                if (isOnline(user)) {
                     onlineCount++;
                 }
             } else if (rel == Relationship.INCOMING) {
@@ -413,7 +421,7 @@ public final class ContactsController implements ViewController {
         Relationship relationship = relationship(user);
         return switch (tab) {
             case ALL -> relationship == Relationship.FRIEND;
-            case ONLINE -> relationship == Relationship.FRIEND && user.presence() == PresenceStatus.ONLINE;
+            case ONLINE -> relationship == Relationship.FRIEND && isOnline(user);
             case REQUESTS -> relationship == Relationship.INCOMING;
             case SEARCH -> !query.isEmpty()
                     && relationship != Relationship.BLOCKED && relationship != Relationship.BLOCKED_ME;
@@ -422,11 +430,11 @@ public final class ContactsController implements ViewController {
     }
 
     private boolean matchesQuery(ContactItem user, String query) {
-        if (tab == Tab.BLOCKED || user.fullName().toLowerCase(Locale.ROOT).contains(query)) {
-            return true;
-        }
-        String usernameQuery = query.startsWith("@") ? query.substring(1) : query;
-        return tab == Tab.SEARCH && !usernameQuery.isEmpty() && user.username().contains(usernameQuery);
+        return tab == Tab.BLOCKED || user.matches(query, tab == Tab.SEARCH);
+    }
+
+    private boolean isOnline(ContactItem user) {
+        return user.presence() == PresenceStatus.ONLINE && (service == null || service.presenceKnown());
     }
 
     private HBox row(ContactItem user) {
@@ -435,7 +443,7 @@ public final class ContactsController implements ViewController {
 
         StackPane avatarWrap = new StackPane(avatar);
         avatarWrap.getStyleClass().add("contacts-avatar-wrap");
-        if ((tab == Tab.ALL || tab == Tab.ONLINE) && user.presence() == PresenceStatus.ONLINE) {
+        if ((tab == Tab.ALL || tab == Tab.ONLINE) && isOnline(user)) {
             Region presenceDot = new Region();
             presenceDot.getStyleClass().add("contacts-presence-badge");
             StackPane.setAlignment(presenceDot, Pos.BOTTOM_RIGHT);
@@ -467,7 +475,7 @@ public final class ContactsController implements ViewController {
 
     private Label relationshipStatus(ContactItem user) {
         Label status = new Label(switch (tab) {
-            case ALL, ONLINE -> user.presence() == null ? "Chưa rõ trạng thái" : user.presence() == PresenceStatus.ONLINE ? "Đang hoạt động" : "Ngoại tuyến";
+            case ALL, ONLINE -> (user.presence() == null || (service != null && !service.presenceKnown())) ? "Chưa rõ trạng thái" : isOnline(user) ? "Đang hoạt động" : "Ngoại tuyến";
             case REQUESTS -> "Chờ phản hồi";
             case BLOCKED -> "Bạn đã chặn";
             case SEARCH -> switch (relationship(user)) {
@@ -477,7 +485,7 @@ public final class ContactsController implements ViewController {
                 default -> "Chưa kết bạn";
             };
         });
-        if ((tab == Tab.ALL || tab == Tab.ONLINE) && user.presence() == PresenceStatus.ONLINE) {
+        if ((tab == Tab.ALL || tab == Tab.ONLINE) && isOnline(user)) {
             status.getStyleClass().add("contacts-online");
         } else {
             status.getStyleClass().add("contacts-meta");
@@ -552,6 +560,13 @@ public final class ContactsController implements ViewController {
         return relationships.getOrDefault(user.id(), Relationship.NONE);
     }
 
+    private static boolean requiresSignIn(LoadFailure error) {
+        return error.isSessionExpired() || error.errorCode() == com.chatsystem.common.api.ErrorCode.ACCOUNT_LOCKED
+                || error.errorCode() == com.chatsystem.common.api.ErrorCode.ACCOUNT_DELETED
+                || error.errorCode() == com.chatsystem.common.api.ErrorCode.EMAIL_NOT_VERIFIED
+                || error.errorCode() == com.chatsystem.common.api.ErrorCode.SESSION_SCOPE_MISMATCH;
+    }
+
     private void setBusy(boolean value) {
         busy = value;
         contactsList.setDisable(value);
@@ -565,6 +580,7 @@ public final class ContactsController implements ViewController {
         Object session = service.sessionMarker();
         loader.cancelCurrent();
         setBusy(true);
+        loadFailed = false;
         contactsStatus.setText("Đang xử lý…");
         contactsStatus.setVisible(true);
         CompletableFuture<String> future;
@@ -576,7 +592,7 @@ public final class ContactsController implements ViewController {
             if (failure == null) contactsStatus.setText(message);
             else {
                 var error = LoadFailure.fromThrowable(failure);
-                if (error.isSessionExpired()) {
+                if (requiresSignIn(error)) {
                     UserApplication.getAuthService(navigator).ifPresent(auth -> auth.sessionStore().clear());
                     navigator.reset(UserViews.SIGN_IN);
                     return;
@@ -671,8 +687,12 @@ public final class ContactsController implements ViewController {
         dialog.setOnHidden(event -> {
             confirmation = null;
             if (dialog.getResult() == confirm && navigator != null) {
-                if (service != null && action == ContactAction.UNFRIEND) {
-                    perform(() -> service.unfriend(UUID.fromString(user.id())).thenApply(ignored -> "Đã hủy kết bạn với " + user.fullName()));
+                if (service != null) {
+                    perform(() -> switch (action) {
+                        case UNFRIEND -> service.unfriend(UUID.fromString(user.id())).thenApply(ignored -> "Đã hủy kết bạn với " + user.fullName());
+                        case BLOCK -> service.block(UUID.fromString(user.id())).thenApply(ignored -> "Đã chặn " + user.fullName());
+                        case UNBLOCK -> service.unblock(UUID.fromString(user.id())).thenApply(ignored -> "Đã bỏ chặn " + user.fullName());
+                    });
                 } else {
                     change(user, action.next, action.status);
                 }

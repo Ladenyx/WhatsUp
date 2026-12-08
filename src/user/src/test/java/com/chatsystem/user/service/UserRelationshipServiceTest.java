@@ -9,6 +9,24 @@ import org.junit.jupiter.api.Test;
 
 class UserRelationshipServiceTest {
     @Test
+    void nameAndUsernameFilterHandlesCaseAtPrefixAndLiteralCharacters() {
+        var row = new ContactItem("user", "Alice01", "Nguyễn Mi%_nh", PresenceStatus.ONLINE, ContactItem.Relationship.FRIEND, null);
+        assertTrue(row.matches("  @ALICE  ", true));
+        assertTrue(row.matches("mi%_", false));
+        assertFalse(row.matches("alice", false));
+        assertFalse(row.matches("@", true));
+    }
+
+    @Test
+    void blockedRowsNeverExposePresenceOrRestoreFriendship() {
+        UUID id=UUID.randomUUID();
+        var row=ContactItem.blocked(new com.chatsystem.common.dto.relationship.BlockedUserDto(id,"bob001","Bob",java.time.Instant.now()));
+        assertEquals(ContactItem.Relationship.BLOCKED,row.relationship());
+        assertNull(row.presence());
+        assertNull(row.requestId());
+    }
+
+    @Test
     void mapsIncomingRequestUsingItsSenderAndStableRequestId() {
         UUID sender = UUID.randomUUID(), receiver = UUID.randomUUID(), request = UUID.randomUUID();
         var dto = new com.chatsystem.common.dto.relationship.FriendRequestDto(request, sender, receiver,

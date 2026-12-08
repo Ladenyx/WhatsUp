@@ -119,12 +119,13 @@ public final class UserRelationshipService implements AutoCloseable {
         var online = tab.equals("ONLINE")
                 ? rest.getAsync(API + "/friends/online", new TypeReference<List<FriendDto>>() {})
                 : CompletableFuture.completedFuture(List.<FriendDto>of());
+        var blocked = rest.getAsync(API + "/blocks", new TypeReference<List<BlockedUserDto>>() {});
         var incoming = rest.getAsync(API + "/friend-requests", new TypeReference<List<FriendRequestDto>>() {});
         var search = tab.equals("SEARCH") && !query.isBlank() && !query.equals("@")
                 ? rest.getAsync(API + "/users/search?query=" + URLEncoder.encode(query, StandardCharsets.UTF_8),
                         new TypeReference<List<UserSearchResultDto>>() {})
                 : CompletableFuture.completedFuture(List.<UserSearchResultDto>of());
-        return CompletableFuture.allOf(friends, online, incoming, search).thenApply(ignored -> {
+        return CompletableFuture.allOf(friends, online, incoming, search, blocked).thenApply(ignored -> {
             Map<String, ContactItem> rows = new LinkedHashMap<>();
             var onlineIds = online.join().stream().map(FriendDto::userId).collect(java.util.stream.Collectors.toSet());
             for (FriendDto f : friends.join()) {
@@ -137,6 +138,7 @@ public final class UserRelationshipService implements AutoCloseable {
             search.join().stream().map(ContactItem::search).forEach(item -> {
                 if (item.relationship() != ContactItem.Relationship.FRIEND || !rows.containsKey(item.id())) rows.put(item.id(), item);
             });
+            blocked.join().stream().map(ContactItem::blocked).forEach(item -> rows.put(item.id(), item));
             return List.copyOf(rows.values());
         });
     }
@@ -153,20 +155,32 @@ public final class UserRelationshipService implements AutoCloseable {
         return rest.deleteAsync(API + "/friends/" + userId);
     }
 
+    public CompletableFuture<BlockedUserDto> block(UUID userId) {
+        return rest.postAsync(API + "/blocks", new BlockedUserDto.BlockRequest(userId), BlockedUserDto.class);
+    }
+
+    public CompletableFuture<Void> unblock(UUID userId) {
+        return rest.deleteAsync(API + "/blocks/" + userId);
+    }
+
     private ContactItem friend(FriendDto row) {
         var status = presenceKnown ? presence.getOrDefault(row.userId(), row.presence()) : null;
         return new ContactItem(row.userId().toString(), row.username(), row.fullName(), status, ContactItem.Relationship.FRIEND, null);
     }
 
     public void markPresenceUnknown() {
+        boolean wasKnown = presenceKnown;
         presenceKnown = false;
         presence.clear();
-        notifyListeners();
+        if (wasKnown) notifyListeners();
     }
 
     private void event(SocketEvent<JsonNode> event) {
         lastFrame = System.nanoTime();
-        if (event.eventType() == SocketEventType.PRESENCE_SNAPSHOT) {
+        if (event.eventType() == SocketEventType.SYSTEM_PONG && !presenceKnown) {
+            presenceKnown = true;
+            notifyListeners();
+        } else if (event.eventType() == SocketEventType.PRESENCE_SNAPSHOT) {
             presence.clear();
             for (JsonNode id : event.payload().path("onlineUserIds")) {
                 presence.put(UUID.fromString(id.asString()), PresenceStatus.ONLINE);
