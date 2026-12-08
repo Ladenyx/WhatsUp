@@ -534,6 +534,11 @@ paths:
         Chỉ trả lỗi riêng khi sai định dạng đầu vào (`400`), vượt giới hạn tần suất (`429` — áp dụng
         theo cả IP / cặp `(username, email)` lẫn theo tài khoản 60s / tối đa 5 lần/giờ để không lộ tồn tại tài khoản)
         hoặc lỗi hạ tầng gửi email/CSDL (`502` / `503`).
+        Bộ đếm trong bộ nhớ dùng username chuẩn hóa cho mọi tài khoản (kể cả không tồn tại),
+        cùng khóa cặp username/email; đổi email không né được giới hạn tài khoản và không làm lộ tồn tại.
+        Không gửi mail/ghi credential khi không khớp hoặc LOCKED/DELETED.
+        ACTIVE khớp nhận mật khẩu tạm mạnh USER_RESET 15 phút, chỉ lưu hash sau khi SMTP thành công;
+        thu hồi token chưa hoàn tất trước đó nhưng giữ password_hash cũ và các phiên đến khi force save thành công.
       requestBody:
         required: true
         content:
@@ -553,6 +558,41 @@ paths:
           $ref: '#/components/responses/RateLimitedResponse'
         '502':
           $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /auth/password-resets/verify:
+    post:
+      tags: [Auth]
+      operationId: verifyTemporaryPassword
+      summary: Xác nhận mật khẩu tạm từ U-SCR-04 trước bước đặt mật khẩu mới (U-05)
+      security: []
+      description: |
+        Public, kiểm tra LoginAttemptLimiter theo username chuẩn hóa. Chỉ đối chiếu credential tạm mới nhất
+        chưa thu hồi/hoàn tất của tài khoản ACTIVE, không chấp nhận users.password_hash và không tạo user_sessions.
+        Sai trả 400 VALIDATION_ERROR (temporaryPassword, Mật khẩu tạm không hợp lệ); hết hạn trả 410
+        (Mật khẩu tạm đã hết hạn). Thành công đặt authenticated_at=COALESCE(authenticated_at, now),
+        trả FORCE_PASSWORD_CHANGE_REQUIRED và transitionToken có cùng expires_at 15 phút gốc.
+        Không gia hạn quyền khi xác nhận lại; bước tiếp theo dùng /auth/force-password-change hiện có.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyTemporaryPasswordRequest'
+      responses:
+        '200':
+          description: Chỉ cấp quyền đặt mật khẩu, không cấp phiên chat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
         '503':
           $ref: '#/components/responses/ApiErrorResponse'
 
@@ -1821,6 +1861,20 @@ components:
           type: string
           format: date-time
           description: Chờ ít nhất 60 giây; Server còn kiểm tra giới hạn 5 mã/giờ.
+
+    VerifyTemporaryPasswordRequest:
+      type: object
+      required: [username, temporaryPassword]
+      properties:
+        username:
+          type: string
+          minLength: 6
+          maxLength: 30
+          pattern: '^[A-Za-z0-9_-]{6,30}$'
+        temporaryPassword:
+          type: string
+          minLength: 1
+          writeOnly: true
 
     PasswordResetRequest:
       type: object
