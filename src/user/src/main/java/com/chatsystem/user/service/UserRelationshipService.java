@@ -151,6 +151,10 @@ public final class UserRelationshipService implements AutoCloseable {
         return rest.postAsync(API + "/friend-requests/" + requestId + (accept ? "/accept" : "/decline"), null, FriendRequestDto.class);
     }
 
+    public CompletableFuture<FriendRequestDto> cancel(UUID requestId) {
+        return rest.postAsync(API + "/friend-requests/" + requestId + "/cancel", null, FriendRequestDto.class);
+    }
+
     public CompletableFuture<Void> unfriend(UUID userId) {
         return rest.deleteAsync(API + "/friends/" + userId);
     }

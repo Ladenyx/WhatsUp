@@ -9,6 +9,15 @@ import org.junit.jupiter.api.Test;
 
 class UserRelationshipServiceTest {
     @Test
+    void onlyOutgoingPendingRowsWithRequestIdentityOfferWithdrawal() {
+        UUID request=UUID.randomUUID();
+        assertTrue(new ContactItem("u","user02","Test",null,ContactItem.Relationship.OUTGOING,request).canWithdraw());
+        assertFalse(new ContactItem("u","user02","Test",null,ContactItem.Relationship.INCOMING,request).canWithdraw());
+        assertFalse(new ContactItem("u","user02","Test",null,ContactItem.Relationship.FRIEND,null).canWithdraw());
+        assertFalse(new ContactItem("u","user02","Test",null,ContactItem.Relationship.OUTGOING,null).canWithdraw());
+    }
+
+    @Test
     void searchRowKeepsPendingRequestIdentityWithoutInventingPresence() {
         UUID user=UUID.randomUUID(), request=UUID.randomUUID();
         var row=ContactItem.search(new com.chatsystem.common.dto.relationship.UserSearchResultDto(user,"alice01","Alice",

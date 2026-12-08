@@ -9,6 +9,10 @@ public record ContactItem(String id, String username, String fullName, PresenceS
                           Relationship relationship, UUID requestId) {
     public enum Relationship { NONE, FRIEND, INCOMING, OUTGOING, BLOCKED, BLOCKED_ME }
 
+    public boolean canWithdraw() {
+        return relationship == Relationship.OUTGOING && requestId != null;
+    }
+
     public boolean matches(String query, boolean includeUsername) {
         String value = query == null ? "" : query.strip().toLowerCase(java.util.Locale.ROOT);
         if (fullName.toLowerCase(java.util.Locale.ROOT).contains(value)) return true;

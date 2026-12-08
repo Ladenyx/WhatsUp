@@ -3,6 +3,7 @@ package com.chatsystem.user.controller.contacts;
 import com.chatsystem.desktop.mock.MockData;
 import com.chatsystem.common.domain.PresenceStatus;
 import com.chatsystem.common.domain.FriendRequestStatus;
+import com.chatsystem.common.domain.FriendRequestCancelReason;
 import com.chatsystem.desktop.async.LoadFailure;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -528,7 +529,8 @@ public final class ContactsController implements ViewController {
                             contactsFilter.setText(user.fullName());
                             contactsFilter.requestFocus();
                         }));
-                case OUTGOING -> List.of(chat(user));
+                case OUTGOING -> List.of(chat(user),
+                        button(user, "withdraw", "Thu hồi lời mời", ActionTone.QUIET, () -> cancelRequest(user)));
                 default -> List.of(
                         chat(user),
                         button(user, "invite", "Kết bạn", ActionTone.PRIMARY,
@@ -622,6 +624,18 @@ public final class ContactsController implements ViewController {
             sendAttempts.remove(user.id());
             return result.status() == FriendRequestStatus.PENDING ? "Đã gửi lời mời tới " + user.fullName()
                     : "Lời mời hiện có trạng thái " + result.status() + ". Đang cập nhật quan hệ.";
+        }));
+    }
+
+    private void cancelRequest(ContactItem user) {
+        if (service == null) { change(user, Relationship.NONE, "Đã thu hồi lời mời tới"); return; }
+        if (!user.canWithdraw()) { reload(); return; }
+        perform(() -> service.cancel(user.requestId()).thenApply(result -> {
+            sendAttempts.remove(user.id()); // A later send is a new intent and must use a new UUID.
+            return result.status() == FriendRequestStatus.CANCELLED
+                    && result.cancelReason() == FriendRequestCancelReason.SENDER_WITHDREW
+                    ? "Đã thu hồi lời mời tới " + user.fullName()
+                    : "Lời mời đã được xử lý: " + result.status() + ". Đang cập nhật quan hệ.";
         }));
     }
 
