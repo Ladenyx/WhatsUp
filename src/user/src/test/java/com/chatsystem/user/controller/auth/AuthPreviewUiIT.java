@@ -730,15 +730,16 @@ class AuthPreviewUiIT {
     }
 
     @Test
-    void profileEmailOtpReturnsToWorkspaceAndReopensProfileWithNewEmailOrCancellation() throws Exception {
+    void profileEmailOtpStaysInProfileDialogWithNewEmailOrCancellation() throws Exception {
         for (boolean cancel : List.of(false, true)) {
             try (var fixture = new EmailFixture()) {
                 withAuthWindow(PREVIEWS.getFirst(), fixture.auth, (stage, navigator) -> {
-                    openEmailChallenge(navigator);
-                    var root = navigator.getRoot();
+                    var root = openEmailChallenge(navigator);
+                    assertEquals(UserViews.CONVERSATIONS, navigator.currentViewProperty().get());
+                    assertFalse(requireNode(root, "profileDetails").isVisible());
                     assertFalse(requireNode(root, "authVerifyChangeEmail").isVisible());
                     assertEquals("n***@example.test", labelText(root, "maskedEmail"));
-                    captureAuth(stage, "U-SCR-03-profile-email");
+                    captureAuth((Stage) root.getScene().getWindow(), "U-DLG-01-email-verification");
                     if (cancel) {
                         click(root, "authVerifyCancel");
                     } else {
@@ -748,8 +749,9 @@ class AuthPreviewUiIT {
                         authField(root, "authVerifyDigit1").setText("123456");
                         click(root, "authVerifySubmit");
                     }
-                    awaitFx(() -> UserViews.CONVERSATIONS.equals(navigator.currentViewProperty().get()) && profileDialogRoot() != null);
+                    awaitFx(() -> requireNode(root, "profileDetails").isVisible());
                     var profile = profileDialogRoot();
+                    assertSame(root, profile, "Email flow must not replace the profile dialog or navigate to auth");
                     String expected = cancel ? "alice@example.test" : "new@example.test";
                     awaitFx(() -> ((TextInputControl) profile.lookup("#email")).getText().equals(expected));
                     assertEquals(expected, fixture.auth.sessionStore().sessionInfo().orElseThrow().user().email());
@@ -769,16 +771,17 @@ class AuthPreviewUiIT {
             try (var fixture = new EmailFixture()) {
                 fixture.verifyStatus.set(status);
                 withAuthWindow(PREVIEWS.getFirst(), fixture.auth, (stage, navigator) -> {
-                    openEmailChallenge(navigator);
-                    authField(navigator.getRoot(), "authVerifyDigit1").setText("123456");
-                    click(navigator.getRoot(), "authVerifySubmit");
+                    var root = openEmailChallenge(navigator);
+                    authField(root, "authVerifyDigit1").setText("123456");
+                    click(root, "authVerifySubmit");
                     if (status == 401 || status == 403) {
                         awaitFx(() -> UserViews.SIGN_IN.equals(navigator.currentViewProperty().get()));
                         assertFalse(fixture.auth.sessionStore().isAuthenticated());
                         assertTrue(labelText(navigator.getRoot(), "authSignInFeedback").contains("Phiên"));
                     } else {
-                        awaitFx(() -> UserViews.CONVERSATIONS.equals(navigator.currentViewProperty().get()) && profileDialogRoot() != null);
+                        awaitFx(() -> requireNode(root, "profileDetails").isVisible());
                         var profile = profileDialogRoot();
+                        assertSame(root, profile);
                         awaitFx(() -> ((TextInputControl) profile.lookup("#email")).getText().equals("alice@example.test"));
                         assertEquals(status == 409 ? "Không thể sử dụng email này" : "Yêu cầu đã hết hạn", ((Label) profile.lookup("#profileNotice")).getText());
                         assertTrue(fixture.auth.sessionStore().isAuthenticated());
@@ -788,16 +791,65 @@ class AuthPreviewUiIT {
         }
     }
 
-    private static void openEmailChallenge(ViewNavigator navigator) {
+    @Test
+    void offlineEmailPreviewUsesBothModalStepsAndCancelPreservesOldEmail() throws Exception {
+        for (var preview : PREVIEWS) {
+            withAuthWindow(preview, (stage, navigator) -> {
+                navigator.reset(UserViews.CONVERSATIONS);
+                var dialog = navigator.showModal(UserViews.PROFILE);
+                var root = dialog.getDialogPane();
+                String previous = ((TextInputControl) requireNode(root, "email")).getText();
+                click(root, "changeEmailButton");
+                assertFalse(requireNode(root, "profileDetails").isVisible());
+                click(root, "cancelEmailChange");
+                assertEquals(previous, authField(root, "email").getText());
+                click(root, "changeEmailButton");
+                var eye = assertInstanceOf(javafx.scene.image.ImageView.class, ((Button) requireNode(root, "showEmailPassword")).getGraphic());
+                assertFalse(eye.getImage().isError());
+                assertEquals(20.0, eye.getImage().getWidth());
+                assertEquals(20.0, eye.getFitWidth());
+                captureAuth((Stage) root.getScene().getWindow(), "U-DLG-01-email-change-preview" + preview.suffix());
+                authField(root, "newEmail").setText("preview.new@example.test");
+                authField(root, "emailPassword").setText("Preview@123");
+                click(root, "updateEmail");
+                assertTrue(requireNode(root, "emailVerification").isVisible());
+                captureAuth((Stage) root.getScene().getWindow(), "U-DLG-01-email-verify-preview" + preview.suffix());
+                assertTrue(requireNode(root, "authVerifySubmit").isDisabled());
+                assertEquals(UserViews.CONVERSATIONS, navigator.currentViewProperty().get());
+                assertEquals(previous, ((TextInputControl) requireNode(root, "email")).getText());
+                authField(root, "authVerifyDigit1").setText("123456");
+                click(root, "authVerifySubmit");
+                assertEquals("preview.new@example.test", authField(root, "email").getText());
+                assertEquals("Đã cập nhật email", labelText(root, "profileNotice"));
+            });
+        }
+    }
+
+
+    private static Parent openEmailChallenge(ViewNavigator navigator) {
         navigator.reset(UserViews.CONVERSATIONS);
         var dialog = navigator.showModal(UserViews.PROFILE);
         var profile = dialog.getDialogPane();
         awaitFx(() -> ((TextInputControl) profile.lookup("#email")).getText().equals("alice@example.test"));
         click(profile, "changeEmailButton");
+        assertFalse(requireNode(profile, "profileDetails").isVisible(), "Email form must be a separate profile step, not an inline inset");
+        assertEquals("Gửi mã xác minh", ((Button) requireNode(profile, "updateEmail")).getText());
+        captureEmailForm(profile);
         authField(profile, "newEmail").setText("new@example.test");
         authField(profile, "emailPassword").setText("Current@123");
+        click(profile, "showEmailPassword");
+        assertEquals("Current@123", authField(profile, "emailPasswordVisible").getText());
+        click(profile, "showEmailPassword");
         click(profile, "updateEmail");
-        awaitFx(() -> UserViews.VERIFY_EMAIL.equals(navigator.currentViewProperty().get()));
+        awaitFx(() -> requireNode(profile, "emailVerification").isVisible());
+        assertEquals(UserViews.CONVERSATIONS, navigator.currentViewProperty().get());
+        assertFalse(navigator.canGoBackProperty().get(), "Email verification must not add an auth screen to workspace history");
+        return profile;
+    }
+
+    private static void captureEmailForm(Parent profile) {
+        try { captureAuth((Stage) profile.getScene().getWindow(), "U-DLG-01-email-change"); }
+        catch (Exception error) { throw new AssertionError(error); }
     }
 
     private static Parent profileDialogRoot() {
