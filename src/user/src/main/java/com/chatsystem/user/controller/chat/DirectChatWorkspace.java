@@ -167,7 +167,14 @@ public final class DirectChatWorkspace {
         peerDialog.initOwner(workspace.getScene().getWindow());
         var field = new TextField(); field.setId("directPeerUsername");
         field.setPromptText("Tên đăng nhập");
-        var body = new VBox(12, new Label("Bắt đầu trò chuyện"), field);
+        var errorLabel = new Label();
+        errorLabel.setId("directPeerError");
+        errorLabel.setWrapText(true);
+        errorLabel.getStyleClass().add("chat-selection-warning");
+        errorLabel.visibleProperty().bind(errorLabel.textProperty().isNotEmpty());
+        errorLabel.managedProperty().bind(errorLabel.visibleProperty());
+        field.textProperty().addListener((obs, old, value) -> errorLabel.setText(""));
+        var body = new VBox(12, new Label("Bắt đầu trò chuyện"), field, errorLabel);
         body.setPadding(new Insets(24));
         var pane = peerDialog.getDialogPane();
         navigator.themes().apply(pane);
@@ -180,7 +187,11 @@ public final class DirectChatWorkspace {
         var submit = (Button) pane.lookupButton(open); submit.setId("openDirectChat");
         submit.getStyleClass().add("chat-primary");
         submit.disableProperty().bind(field.textProperty().isEmpty());
-        submit.addEventFilter(javafx.event.ActionEvent.ACTION, event -> { event.consume(); openPeer(null, field.getText().strip()); });
+        submit.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+            event.consume();
+            errorLabel.setText("");
+            openPeer(null, field.getText().strip(), errorLabel::setText);
+        });
         field.setOnAction(event -> submit.fire());
         peerDialog.show(); field.requestFocus();
     }
@@ -353,10 +364,20 @@ public final class DirectChatWorkspace {
     }
 
     public void openPeer(UUID peerId, String username) {
-        if (peerId == null && (username == null || username.isBlank())) { showError("Nhập username người nhận."); return; }
+        openPeer(peerId, username, this::showError);
+    }
+
+    private void openPeer(UUID peerId, String username, Consumer<String> onError) {
+        if (peerId == null && (username == null || username.isBlank())) { onError.accept("Nhập username người nhận."); return; }
         tasks.track(service.openDirect(peerId, username)).whenComplete((id, error) -> Platform.runLater(() -> {
             if (!active) return;
-            if (error != null) { showFailure(error); return; }
+            if (error != null) {
+                var failure = LoadFailure.fromThrowable(error);
+                // Opening another peer does not revoke access to the selected conversation.
+                if (failure.isSessionExpired()) showFailure(error);
+                else onError.accept(failure.message());
+                return;
+            }
             if (peerDialog != null) peerDialog.close();
             selectAfterRefresh = id;
             refreshConversations(null);
