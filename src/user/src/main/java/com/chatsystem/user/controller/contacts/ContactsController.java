@@ -3,7 +3,6 @@ package com.chatsystem.user.controller.contacts;
 import com.chatsystem.desktop.mock.MockData;
 import com.chatsystem.common.domain.PresenceStatus;
 import com.chatsystem.common.domain.FriendRequestStatus;
-import com.chatsystem.common.domain.FriendRequestCancelReason;
 import com.chatsystem.desktop.async.LoadFailure;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -56,47 +55,36 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.StageStyle;
-import org.kordamp.ikonli.javafx.FontIcon;
 
 /** Live relationship screen; the existing offline preview remains available without an auth service. */
 public final class ContactsController implements ViewController {
     private enum Tab {
-        ALL("Tất cả bạn bè", "Lọc bạn bè theo tên", "bạn bè", "Chưa có bạn bè",
-                "fth-users", "Lời mời đã chấp nhận sẽ hiển thị tại đây"),
-        ONLINE("Đang online", "Lọc bạn bè theo tên", "bạn bè online", "Không có bạn bè đang online",
-                "fth-activity", "Chỉ hiển thị bạn bè đang trực tuyến"),
-        REQUESTS("Lời mời kết bạn", "Lọc lời mời theo tên", "lời mời", "Không có lời mời đang chờ",
-                "fth-user-plus", "Các lời mời kết bạn mới sẽ xuất hiện tại đây"),
-        SEARCH("Tìm người dùng", "Tìm theo họ tên hoặc tên đăng nhập", "kết quả", "Nhập tên để tìm người dùng",
-                "fth-search", "Tìm kiếm theo họ tên đầy đủ hoặc @username"),
-        BLOCKED("Đã chặn", "", "tài khoản", "Chưa chặn tài khoản nào",
-                "fth-slash", "Các tài khoản bị chặn sẽ xuất hiện tại đây");
+        ALL("Tất cả bạn bè", "Tìm theo tên", "bạn bè", "Chưa có bạn bè"),
+        ONLINE("Đang online", "Tìm theo tên", "bạn bè online", "Chưa có bạn online"),
+        REQUESTS("Lời mời kết bạn", "Tìm theo tên", "lời mời", "Chưa có lời mời"),
+        SEARCH("Tìm người dùng", "Tên hoặc @username", "kết quả", "Nhập tên để tìm"),
+        BLOCKED("Đã chặn", "", "tài khoản", "Chưa chặn ai");
 
         private final String title;
         private final String prompt;
         private final String countUnit;
         private final String emptyText;
-        private final String emptyIcon;
-        private final String emptyHint;
 
-        Tab(String title, String prompt, String countUnit, String emptyText,
-                String emptyIcon, String emptyHint) {
+        Tab(String title, String prompt, String countUnit, String emptyText) {
             this.title = title;
             this.prompt = prompt;
             this.countUnit = countUnit;
             this.emptyText = emptyText;
-            this.emptyIcon = emptyIcon;
-            this.emptyHint = emptyHint;
         }
     }
 
     private enum ContactAction {
-        UNFRIEND("Hủy kết bạn", "Hủy kết bạn với %s?", "Tin nhắn và nhóm chung vẫn được giữ nguyên.",
+        UNFRIEND("Hủy kết bạn", "Hủy kết bạn với %s?", "Giữ tin nhắn và nhóm chung",
                 Relationship.NONE, "Đã hủy kết bạn", true),
         BLOCK("Chặn", "Chặn %s?",
-                "Tình bạn và lời mời đang chờ sẽ bị hủy. Hai bên không thể gửi tin nhắn riêng hoặc lời mời mới.",
+                "Huỷ tình bạn và lời mời. Hai bên không thể nhắn tin riêng hay kết bạn",
                 Relationship.BLOCKED, "Đã chặn", true),
-        UNBLOCK("Bỏ chặn", "Bỏ chặn %s?", "Tình bạn và lời mời cũ sẽ không tự khôi phục.",
+        UNBLOCK("Bỏ chặn", "Bỏ chặn %s?", "Không khôi phục tình bạn hay lời mời cũ",
                 Relationship.NONE, "Đã bỏ chặn", false);
 
         private final String label;
@@ -296,7 +284,7 @@ public final class ContactsController implements ViewController {
     private void loaded(ViewLoadState<List<ContactItem>> state) {
         if (navigator == null || state.refreshing()) return;
         if (state.status() == ViewLoadStatus.LOADING) {
-            contactsCount.setText("Đang tải…");
+            contactsCount.setText("Đang tải");
             contactsList.getChildren().setAll(new ContactListSkeleton());
             return;
         }
@@ -318,8 +306,11 @@ public final class ContactsController implements ViewController {
             loadFailed = false;
         }
         if (state.failure() != null && state.data() == null) {
-            contactsCount.setText("Chưa tải được dữ liệu");
-            tabCountLabels.values().forEach(label -> label.setText("—"));
+            contactsCount.setText("");
+            tabCountLabels.values().forEach(label -> {
+                label.setVisible(false);
+                label.setManaged(false);
+            });
             Label title = new Label("Không tải được danh sách");
             title.getStyleClass().add("contacts-empty-title");
             contactsList.getChildren().setAll(title);
@@ -345,11 +336,11 @@ public final class ContactsController implements ViewController {
                 .filter(user -> matchesQuery(user, query))
                 .toList();
         contactsCount.setText(service != null && tab == Tab.ONLINE && !service.presenceKnown()
-                ? "Đang đồng bộ…" : visible.size() + " " + tab.countUnit);
+                ? "" : visible.size() + " " + tab.countUnit);
         if (visible.isEmpty()) {
             renderEmptyState(query);
             if (service != null && tab == Tab.ONLINE && !service.presenceKnown()) {
-                ((Label) contactsList.lookup("#contactsEmpty")).setText("Đang đồng bộ trạng thái online…");
+                ((Label) contactsList.lookup("#contactsEmpty")).setText("Đang cập nhật trạng thái");
             }
         } else {
             VBox group = new VBox();
@@ -364,24 +355,13 @@ public final class ContactsController implements ViewController {
     }
 
     private void renderEmptyState(String query) {
-        FontIcon icon = new FontIcon(tab.emptyIcon);
-        icon.setIconSize(18);
-        icon.setMouseTransparent(true);
-        StackPane iconWrap = new StackPane(icon);
-        iconWrap.getStyleClass().add("contacts-empty-icon");
-
-        Label empty = new Label(query.isEmpty() ? tab.emptyText : "Không có kết quả phù hợp");
+        Label empty = new Label(query.isEmpty() ? tab.emptyText : "Không tìm thấy");
         empty.setId("contactsEmpty");
         empty.setWrapText(true);
         empty.getStyleClass().add("contacts-empty-title");
 
-        Label hint = new Label(query.isEmpty() ? tab.emptyHint : "Thử nhập họ tên hoặc @username khác");
-        hint.setWrapText(true);
-        hint.getStyleClass().add("contacts-empty-hint");
-
-        VBox panel = new VBox(12, iconWrap, new VBox(4, empty, hint));
+        VBox panel = new VBox(empty);
         panel.setAlignment(Pos.CENTER);
-        ((VBox) panel.getChildren().get(1)).setAlignment(Pos.CENTER);
         panel.getStyleClass().add("contacts-empty");
         contactsList.getChildren().setAll(panel);
     }
@@ -406,7 +386,10 @@ public final class ContactsController implements ViewController {
         }
         setTabCount(Tab.ALL, allCount, false);
         setTabCount(Tab.ONLINE, onlineCount, false);
-        if (service != null && !service.presenceKnown()) tabCountLabels.get(Tab.ONLINE).setText("—");
+        if (service != null && !service.presenceKnown()) {
+            tabCountLabels.get(Tab.ONLINE).setVisible(false);
+            tabCountLabels.get(Tab.ONLINE).setManaged(false);
+        }
         setTabCount(Tab.REQUESTS, requestsCount, requestsCount > 0);
         setTabCount(Tab.BLOCKED, blockedCount, false);
     }
@@ -415,6 +398,8 @@ public final class ContactsController implements ViewController {
         Label countLabel = tabCountLabels.get(target);
         if (countLabel != null) {
             countLabel.setText(String.valueOf(count));
+            countLabel.setVisible(true);
+            countLabel.setManaged(true);
             if (pending && !countLabel.getStyleClass().contains("is-pending")) {
                 countLabel.getStyleClass().add("is-pending");
             } else if (!pending) {
@@ -485,9 +470,9 @@ public final class ContactsController implements ViewController {
 
     private Label relationshipStatus(ContactItem user) {
         Label status = new Label(switch (tab) {
-            case ALL, ONLINE -> (user.presence() == null || (service != null && !service.presenceKnown())) ? "Chưa rõ trạng thái" : isOnline(user) ? "Đang hoạt động" : "Ngoại tuyến";
+            case ALL, ONLINE -> (user.presence() == null || (service != null && !service.presenceKnown())) ? "Chưa rõ" : isOnline(user) ? "Online" : "Offline";
             case REQUESTS -> "Chờ phản hồi";
-            case BLOCKED -> "Bạn đã chặn";
+            case BLOCKED -> "Đã chặn";
             case SEARCH -> switch (relationship(user)) {
                 case FRIEND -> "Bạn bè";
                 case INCOMING -> "Đã nhận lời mời";
@@ -559,9 +544,14 @@ public final class ContactsController implements ViewController {
     }
 
     private static Button button(ContactItem user, String action, String label, ActionTone tone, Runnable handler) {
-        Button button = new Button(label);
+        String visibleLabel = ContactCopy.buttonLabel(action, label);
+        Button button = new Button(visibleLabel);
+        if (!visibleLabel.equals(label)) {
+            button.setTooltip(new Tooltip(label));
+            button.setAccessibleHelp(label);
+        }
         button.setId("contact-" + action + "-" + user.id());
-        button.setAccessibleText(label + " · " + user.fullName());
+        button.setAccessibleText(label + ": " + user.fullName());
         button.getStyleClass().addAll("contacts-btn", tone.styleClass);
         button.setOnAction(event -> handler.run());
         return button;
@@ -592,7 +582,7 @@ public final class ContactsController implements ViewController {
         loader.cancelCurrent();
         setBusy(true);
         loadFailed = false;
-        contactsStatus.setText("Đang xử lý…");
+        contactsStatus.setText("Đang xử lý");
         contactsStatus.setVisible(true);
         CompletableFuture<String> future;
         try { future = operation.get(); }
@@ -608,7 +598,8 @@ public final class ContactsController implements ViewController {
                     navigator.reset(UserViews.SIGN_IN);
                     return;
                 }
-                contactsStatus.setText(error.message() + " Danh sách sẽ được đối chiếu lại; không tự gửi lặp thao tác.");
+                contactsStatus.setText(error.httpStatus() == 0 || error.httpStatus() >= 500
+                        ? "Chưa rõ kết quả. Đang kiểm tra lại" : error.message());
             }
             contactsStatus.setVisible(true);
             // A write may revoke visibility, even if its response was lost. Do not retain the old snapshot.
@@ -618,37 +609,32 @@ public final class ContactsController implements ViewController {
     }
 
     private void sendRequest(ContactItem user) {
-        if (service == null) { change(user, Relationship.OUTGOING, "Đã gửi lời mời tới"); return; }
+        if (service == null) { change(user, Relationship.OUTGOING, "Đã gửi lời mời"); return; }
         UUID requestId = sendAttempts.computeIfAbsent(user.id(), ignored -> UUID.randomUUID());
         perform(() -> service.send(UUID.fromString(user.id()), requestId).thenApply(result -> {
             sendAttempts.remove(user.id());
-            return result.status() == FriendRequestStatus.PENDING ? "Đã gửi lời mời tới " + user.fullName()
-                    : "Lời mời hiện có trạng thái " + result.status() + ". Đang cập nhật quan hệ.";
+            return ContactCopy.requestStatus(result);
         }));
     }
 
     private void cancelRequest(ContactItem user) {
-        if (service == null) { change(user, Relationship.NONE, "Đã thu hồi lời mời tới"); return; }
+        if (service == null) { change(user, Relationship.NONE, "Đã thu hồi"); return; }
         if (!user.canWithdraw()) { reload(); return; }
         perform(() -> service.cancel(user.requestId()).thenApply(result -> {
             sendAttempts.remove(user.id()); // A later send is a new intent and must use a new UUID.
-            return result.status() == FriendRequestStatus.CANCELLED
-                    && result.cancelReason() == FriendRequestCancelReason.SENDER_WITHDREW
-                    ? "Đã thu hồi lời mời tới " + user.fullName()
-                    : "Lời mời đã được xử lý: " + result.status() + ". Đang cập nhật quan hệ.";
+            return ContactCopy.requestStatus(result);
         }));
     }
 
     private void resolveRequest(ContactItem user, boolean accept) {
         if (service == null) {
-            change(user, accept ? Relationship.FRIEND : Relationship.NONE, accept ? "Đã chấp nhận lời mời từ" : "Đã từ chối lời mời từ");
+            change(user, accept ? Relationship.FRIEND : Relationship.NONE, accept ? "Đã kết bạn" : "Đã từ chối");
             return;
         }
         if (user.requestId() == null) { reload(); return; }
         perform(() -> service.resolve(user.requestId(), accept).thenApply(result -> {
             var expected = accept ? FriendRequestStatus.ACCEPTED : FriendRequestStatus.REJECTED;
-            return result.status() == expected ? (accept ? "Đã chấp nhận lời mời từ " : "Đã từ chối lời mời từ ") + user.fullName()
-                    : "Lời mời đã được xử lý: " + result.status() + ". Đang cập nhật quan hệ.";
+            return result.status() == expected ? (accept ? "Đã kết bạn" : "Đã từ chối") : ContactCopy.requestStatus(result);
         }));
     }
 
@@ -659,7 +645,7 @@ public final class ContactsController implements ViewController {
             relationships.put(user.id(), next);
         }
         render();
-        contactsStatus.setText(message + " " + user.fullName());
+        contactsStatus.setText(message);
         contactsStatus.setVisible(true);
         if (tab == Tab.BLOCKED) {
             contactsTabBlocked.requestFocus();
@@ -694,7 +680,7 @@ public final class ContactsController implements ViewController {
         pane.setContent(new VBox(8, title, description));
 
         ButtonType confirm = new ButtonType(action.label, ButtonBar.ButtonData.OK_DONE);
-        ButtonType cancel = new ButtonType("Quay lại", ButtonBar.ButtonData.CANCEL_CLOSE);
+        ButtonType cancel = new ButtonType("Huỷ", ButtonBar.ButtonData.CANCEL_CLOSE);
         pane.getButtonTypes().setAll(cancel, confirm);
         Button confirmButton = (Button) pane.lookupButton(confirm);
         Button cancelButton = (Button) pane.lookupButton(cancel);
@@ -714,9 +700,9 @@ public final class ContactsController implements ViewController {
             if (dialog.getResult() == confirm && navigator != null) {
                 if (service != null) {
                     perform(() -> switch (action) {
-                        case UNFRIEND -> service.unfriend(UUID.fromString(user.id())).thenApply(ignored -> "Đã hủy kết bạn với " + user.fullName());
-                        case BLOCK -> service.block(UUID.fromString(user.id())).thenApply(ignored -> "Đã chặn " + user.fullName());
-                        case UNBLOCK -> service.unblock(UUID.fromString(user.id())).thenApply(ignored -> "Đã bỏ chặn " + user.fullName());
+                        case UNFRIEND -> service.unfriend(UUID.fromString(user.id())).thenApply(ignored -> "Đã hủy kết bạn");
+                        case BLOCK -> service.block(UUID.fromString(user.id())).thenApply(ignored -> "Đã chặn");
+                        case UNBLOCK -> service.unblock(UUID.fromString(user.id())).thenApply(ignored -> "Đã bỏ chặn");
                     });
                 } else {
                     change(user, action.next, action.status);
