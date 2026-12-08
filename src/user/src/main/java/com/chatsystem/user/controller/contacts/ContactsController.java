@@ -1,14 +1,26 @@
 package com.chatsystem.user.controller.contacts;
 
 import com.chatsystem.desktop.mock.MockData;
-import com.chatsystem.desktop.mock.model.MockUser;
+import com.chatsystem.common.domain.PresenceStatus;
+import com.chatsystem.desktop.async.AsyncViewLoader;
+import com.chatsystem.desktop.async.ViewLoadState;
+import com.chatsystem.desktop.async.ViewLoadStatus;
+import com.chatsystem.desktop.skeleton.ContactListSkeleton;
+import com.chatsystem.user.UserApplication;
+import com.chatsystem.user.service.ContactItem;
+import com.chatsystem.user.service.UserRelationshipService;
+import javafx.application.Platform;
+import javafx.animation.PauseTransition;
+import javafx.animation.Timeline;
+import javafx.animation.KeyFrame;
+import javafx.util.Duration;
 import com.chatsystem.desktop.navigation.View;
 import com.chatsystem.desktop.navigation.ViewController;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.user.UserViews;
 import com.chatsystem.user.control.ConversationAvatar;
 import com.chatsystem.user.mock.MockContacts;
-import com.chatsystem.user.mock.MockContacts.Relationship;
+import com.chatsystem.user.service.ContactItem.Relationship;
 import com.chatsystem.user.navigation.UserViewInputs;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -40,7 +52,7 @@ import javafx.stage.Modality;
 import javafx.stage.StageStyle;
 import org.kordamp.ikonli.javafx.FontIcon;
 
-/** Version 1 preview: relationship changes live only in this cached view. */
+/** Live relationship screen; the existing offline preview remains available without an auth service. */
 public final class ContactsController implements ViewController {
     private enum Tab {
         ALL("Tất cả bạn bè", "Lọc bạn bè theo tên", "bạn bè", "Chưa có bạn bè",
@@ -130,11 +142,22 @@ public final class ContactsController implements ViewController {
     @FXML private Label contactsStatus;
     @FXML private VBox contactsList;
 
-    private final List<MockUser> users = MockData.create().users().stream()
+    private List<ContactItem> users = MockData.create().users().stream()
             .filter(user -> !user.id().equals(MockData.PREVIEW_USER_ID))
-            .filter(user -> user.status() == MockUser.Status.ACTIVE)
+            .filter(user -> user.status() == com.chatsystem.desktop.mock.model.MockUser.Status.ACTIVE)
+            .map(user -> new ContactItem(user.id(), user.username(), user.fullName(),
+                    PresenceStatus.valueOf(user.presence().name()),
+                    Relationship.valueOf(MockContacts.initialRelationships().getOrDefault(user.id(), MockContacts.Relationship.NONE).name()), null))
             .toList();
-    private final Map<String, Relationship> relationships = new HashMap<>(MockContacts.initialRelationships());
+    private final Map<String, Relationship> relationships = new HashMap<>();
+    private UserRelationshipService service;
+    private AsyncViewLoader<String, List<ContactItem>> loader;
+    private AutoCloseable subscription;
+    private Timeline refreshTimer;
+    private final PauseTransition searchDelay = new PauseTransition(Duration.millis(250));
+    private boolean busy;
+    private long activation;
+
     private final Map<Tab, Label> tabCountLabels = new EnumMap<>(Tab.class);
     private final Map<Tab, ToggleButton> tabButtons = new EnumMap<>(Tab.class);
     private ViewNavigator navigator;
@@ -160,9 +183,15 @@ public final class ContactsController implements ViewController {
         });
         contactsFilter.textProperty().addListener((observable, previous, current) -> {
             contactsStatus.setVisible(false);
-            render();
+            if (service == null) render();
+            else {
+                loader.cancelCurrent();
+                searchDelay.playFromStart();
+            }
             contactsScroll.setVvalue(0);
         });
+        users.forEach(user -> relationships.put(user.id(), user.relationship()));
+        searchDelay.setOnFinished(event -> reload());
         contactsTabs.selectToggle(contactsTabAll);
     }
 
@@ -204,11 +233,33 @@ public final class ContactsController implements ViewController {
     @Override
     public void onEnter(ViewNavigator navigator, View view) {
         this.navigator = navigator;
+        activation++;
+        if (UserApplication.getAuthService(navigator).isPresent()) {
+            service = UserRelationshipService.forWindow(navigator);
+            users = List.of();
+            relationships.clear();
+            loader = new AsyncViewLoader<>(service::sessionMarker, List::isEmpty, this::loaded);
+            subscription = service.subscribe(() -> Platform.runLater(() -> { if (this.navigator != null && !busy) reload(); }));
+            refreshTimer = new Timeline(new KeyFrame(Duration.seconds(5), event -> { if (!busy) reload(); }));
+            refreshTimer.setCycleCount(Timeline.INDEFINITE);
+            refreshTimer.play();
+            reload();
+        } else { render(); }
     }
 
     @Override
     public void onLeave() {
         navigator = null;
+        activation++;
+        searchDelay.stop();
+        if (refreshTimer != null) refreshTimer.stop();
+        if (loader != null) loader.close();
+        if (subscription != null) {
+            try { subscription.close(); } catch (Exception ignored) { }
+            subscription = null;
+        }
+        busy = false;
+        contactsTabs.getToggles().forEach(toggle -> ((ToggleButton) toggle).setDisable(false));
         if (confirmation != null) {
             confirmation.close();
         }
@@ -222,18 +273,52 @@ public final class ContactsController implements ViewController {
         contactsFilter.setAccessibleText(tab.prompt);
         contactsStatus.setVisible(false);
         if (contactsFilter.getText().isEmpty()) {
-            render();
+            if (service == null) render(); else reload();
         } else {
             contactsFilter.clear();
         }
         contactsScroll.setVvalue(0);
     }
 
+    private void reload() {
+        if (service == null || loader == null || navigator == null || busy) return;
+        loader.load(tab.name() + ":" + contactsFilter.getText(),
+                () -> service.load(tab.name(), contactsFilter.getText().strip()));
+    }
+
+    private void loaded(ViewLoadState<List<ContactItem>> state) {
+        if (navigator == null) return;
+        if (state.status() == ViewLoadStatus.LOADING) {
+            contactsCount.setText("Đang tải…");
+            contactsList.getChildren().setAll(new ContactListSkeleton());
+            return;
+        }
+        if (state.data() != null || state.status() == ViewLoadStatus.EMPTY) {
+            users = state.data() == null ? List.of() : state.data();
+            relationships.clear();
+            users.forEach(user -> relationships.put(user.id(), user.relationship()));
+        }
+        if (state.failure() != null && state.failure().isSessionExpired()) {
+            UserApplication.getAuthService(navigator).ifPresent(auth -> auth.sessionStore().clear());
+            navigator.reset(UserViews.SIGN_IN);
+            return;
+        }
+        render();
+        if (state.failure() != null) {
+            contactsStatus.setText(state.failure().message());
+            contactsStatus.setVisible(true);
+            Button retry = new Button("Thử lại");
+            retry.getStyleClass().addAll("contacts-btn", "contacts-btn-secondary");
+            retry.setOnAction(event -> reload());
+            contactsList.getChildren().add(retry);
+        }
+    }
+
     private void render() {
         updateTabCounts();
 
         String query = contactsFilter.getText().strip().toLowerCase(Locale.ROOT);
-        List<MockUser> visible = users.stream()
+        List<ContactItem> visible = users.stream()
                 .filter(user -> matchesTab(user, query))
                 .filter(user -> matchesQuery(user, query))
                 .toList();
@@ -280,11 +365,11 @@ public final class ContactsController implements ViewController {
         int onlineCount = 0;
         int requestsCount = 0;
         int blockedCount = 0;
-        for (MockUser user : users) {
+        for (ContactItem user : users) {
             Relationship rel = relationship(user);
             if (rel == Relationship.FRIEND) {
                 allCount++;
-                if (user.presence() == MockUser.Presence.ONLINE) {
+                if (user.presence() == PresenceStatus.ONLINE) {
                     onlineCount++;
                 }
             } else if (rel == Relationship.INCOMING) {
@@ -315,11 +400,11 @@ public final class ContactsController implements ViewController {
         }
     }
 
-    private boolean matchesTab(MockUser user, String query) {
+    private boolean matchesTab(ContactItem user, String query) {
         Relationship relationship = relationship(user);
         return switch (tab) {
             case ALL -> relationship == Relationship.FRIEND;
-            case ONLINE -> relationship == Relationship.FRIEND && user.presence() == MockUser.Presence.ONLINE;
+            case ONLINE -> relationship == Relationship.FRIEND && user.presence() == PresenceStatus.ONLINE;
             case REQUESTS -> relationship == Relationship.INCOMING;
             case SEARCH -> !query.isEmpty()
                     && relationship != Relationship.BLOCKED && relationship != Relationship.BLOCKED_ME;
@@ -327,7 +412,7 @@ public final class ContactsController implements ViewController {
         };
     }
 
-    private boolean matchesQuery(MockUser user, String query) {
+    private boolean matchesQuery(ContactItem user, String query) {
         if (tab == Tab.BLOCKED || user.fullName().toLowerCase(Locale.ROOT).contains(query)) {
             return true;
         }
@@ -335,13 +420,13 @@ public final class ContactsController implements ViewController {
         return tab == Tab.SEARCH && !usernameQuery.isEmpty() && user.username().contains(usernameQuery);
     }
 
-    private HBox row(MockUser user) {
+    private HBox row(ContactItem user) {
         Label avatar = new Label(ConversationAvatar.initials(user.fullName()));
         avatar.getStyleClass().add("contacts-avatar");
 
         StackPane avatarWrap = new StackPane(avatar);
         avatarWrap.getStyleClass().add("contacts-avatar-wrap");
-        if ((tab == Tab.ALL || tab == Tab.ONLINE) && user.presence() == MockUser.Presence.ONLINE) {
+        if ((tab == Tab.ALL || tab == Tab.ONLINE) && user.presence() == PresenceStatus.ONLINE) {
             Region presenceDot = new Region();
             presenceDot.getStyleClass().add("contacts-presence-badge");
             StackPane.setAlignment(presenceDot, Pos.BOTTOM_RIGHT);
@@ -371,9 +456,9 @@ public final class ContactsController implements ViewController {
         return row;
     }
 
-    private Label relationshipStatus(MockUser user) {
+    private Label relationshipStatus(ContactItem user) {
         Label status = new Label(switch (tab) {
-            case ALL, ONLINE -> user.presence() == MockUser.Presence.ONLINE ? "Đang hoạt động" : "Ngoại tuyến";
+            case ALL, ONLINE -> user.presence() == null ? "Chưa rõ trạng thái" : user.presence() == PresenceStatus.ONLINE ? "Đang hoạt động" : "Ngoại tuyến";
             case REQUESTS -> "Chờ phản hồi";
             case BLOCKED -> "Bạn đã chặn";
             case SEARCH -> switch (relationship(user)) {
@@ -383,7 +468,7 @@ public final class ContactsController implements ViewController {
                 default -> "Chưa kết bạn";
             };
         });
-        if ((tab == Tab.ALL || tab == Tab.ONLINE) && user.presence() == MockUser.Presence.ONLINE) {
+        if ((tab == Tab.ALL || tab == Tab.ONLINE) && user.presence() == PresenceStatus.ONLINE) {
             status.getStyleClass().add("contacts-online");
         } else {
             status.getStyleClass().add("contacts-meta");
@@ -391,7 +476,7 @@ public final class ContactsController implements ViewController {
         return status;
     }
 
-    private HBox actions(MockUser user) {
+    private HBox actions(ContactItem user) {
         HBox actions = new HBox(8);
         actions.setMinWidth(Region.USE_PREF_SIZE);
         actions.setAlignment(Pos.CENTER_RIGHT);
@@ -429,7 +514,7 @@ public final class ContactsController implements ViewController {
         return actions;
     }
 
-    private Button chat(MockUser user) {
+    private Button chat(ContactItem user) {
         Button button = button(user, "chat", "Nhắn tin", ActionTone.SECONDARY,
                 () -> navigator.navigate(UserViews.CONVERSATIONS, new UserViewInputs.DirectChat(user.id())));
         button.setTooltip(new Tooltip(CHAT_TOOLTIP));
@@ -437,7 +522,7 @@ public final class ContactsController implements ViewController {
         return button;
     }
 
-    private Button group(MockUser user) {
+    private Button group(ContactItem user) {
         Button button = button(user, "group", "Tạo nhóm", ActionTone.QUIET,
                 () -> navigator.showModal(UserViews.CREATE_GROUP, new UserViewInputs.CreateGroup(List.of(user.id()))));
         button.setTooltip(new Tooltip(GROUP_TOOLTIP));
@@ -445,7 +530,7 @@ public final class ContactsController implements ViewController {
         return button;
     }
 
-    private static Button button(MockUser user, String action, String label, ActionTone tone, Runnable handler) {
+    private static Button button(ContactItem user, String action, String label, ActionTone tone, Runnable handler) {
         Button button = new Button(label);
         button.setId("contact-" + action + "-" + user.id());
         button.setAccessibleText(label + " · " + user.fullName());
@@ -454,11 +539,11 @@ public final class ContactsController implements ViewController {
         return button;
     }
 
-    private Relationship relationship(MockUser user) {
+    private Relationship relationship(ContactItem user) {
         return relationships.getOrDefault(user.id(), Relationship.NONE);
     }
 
-    private void change(MockUser user, Relationship next, String message) {
+    private void change(ContactItem user, Relationship next, String message) {
         if (next == Relationship.NONE) {
             relationships.remove(user.id());
         } else {
@@ -474,11 +559,11 @@ public final class ContactsController implements ViewController {
         }
     }
 
-    private Button confirmationAction(MockUser user, String id, ContactAction action, ActionTone tone) {
+    private Button confirmationAction(ContactItem user, String id, ContactAction action, ActionTone tone) {
         return button(user, id, action.label, tone, () -> confirm(user, action));
     }
 
-    private void confirm(MockUser user, ContactAction action) {
+    private void confirm(ContactItem user, ContactAction action) {
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.initOwner(contactsRoot.getScene().getWindow());
         dialog.initModality(Modality.WINDOW_MODAL);
