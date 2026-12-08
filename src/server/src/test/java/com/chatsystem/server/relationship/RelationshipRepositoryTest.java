@@ -96,6 +96,18 @@ class RelationshipRepositoryTest {
     }
 
     @Test
+    void senderWithdrawalOnlyUpdatesItsMatchingPendingRequest() {
+        repository.withdrawPendingRequest(request, alice, bob, now);
+        var order = inOrder(lock, jdbc);
+        order.verify(lock).lock(alice, bob);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        order.verify(jdbc).update(sql.capture(), eq(Timestamp.from(now)), eq(request), eq(alice), eq(bob));
+        assertThat(sql.getValue()).contains("status = 'CANCELLED'", "cancel_reason = 'SENDER_WITHDREW'",
+                "sender_id = ? AND recipient_id = ? AND status = 'PENDING'");
+        order.verifyNoMoreInteractions();
+    }
+
+    @Test
     void doesNotOverwriteResolvedRequestsOrAllowInvalidDecisionStates() {
         repository.resolvePendingRequest(request, alice, bob, FriendRequestStatus.REJECTED, now);
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);

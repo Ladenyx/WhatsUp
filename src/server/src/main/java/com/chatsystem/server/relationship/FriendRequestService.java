@@ -88,6 +88,20 @@ public class FriendRequestService {
         return find(id);
     }
 
+    @Transactional
+    public FriendRequestDto cancel(UUID self, UUID id) {
+        var original = find(id);
+        if (!original.senderId().equals(self)) throw notFound();
+        repository.lockPair(original.senderId(), original.recipientId());
+        var current = find(id);
+        if (!current.senderId().equals(self)) throw notFound();
+        if (current.status() != FriendRequestStatus.PENDING) return current;
+        if (repository.withdrawPendingRequest(id, self, current.recipientId(), clock.instant()) == 1) {
+            changed(self, current.recipientId(), id, SocketEventType.FRIEND_REQUEST_UPDATED);
+        }
+        return find(id);
+    }
+
     private SendResult replay(UUID self, SendFriendRequestRequest body, FriendRequestDto saved) {
         if (!saved.senderId().equals(self) || !saved.recipientId().equals(body.recipientId())) {
             throw new ApiException(ErrorCode.IDEMPOTENCY_CONFLICT, "Mã lời mời đã được sử dụng.");

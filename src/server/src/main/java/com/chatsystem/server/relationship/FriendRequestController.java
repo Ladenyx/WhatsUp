@@ -38,4 +38,9 @@ public class FriendRequestController {
     public FriendRequestDto decline(@PathVariable UUID requestId, HttpServletRequest request) {
         return service.resolve(RelationshipController.userId(request), requestId, false);
     }
+
+    @PostMapping("/friend-requests/{requestId}/cancel")
+    public FriendRequestDto cancel(@PathVariable UUID requestId, HttpServletRequest request) {
+        return service.cancel(RelationshipController.userId(request), requestId);
+    }
 }

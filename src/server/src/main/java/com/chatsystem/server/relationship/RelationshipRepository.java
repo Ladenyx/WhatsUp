@@ -166,6 +166,15 @@ public class RelationshipRepository {
                 """, decision.name(), Timestamp.from(now), requestId, sender, recipient);
     }
 
+    /** Sender withdrawal is distinct from cancellation caused by blocking. */
+    public int withdrawPendingRequest(UUID requestId, UUID sender, UUID recipient, Instant now) {
+        lockPair(sender, recipient);
+        return jdbc.update("""
+                UPDATE friend_requests SET status = 'CANCELLED', cancel_reason = 'SENDER_WITHDREW', resolved_at = ?
+                WHERE id = ? AND sender_id = ? AND recipient_id = ? AND status = 'PENDING'
+                """, Timestamp.from(now), requestId, sender, recipient);
+    }
+
     public int insertFriendship(UUID first, UUID second) {
         lockPair(first, second);
         return jdbc.update("""
