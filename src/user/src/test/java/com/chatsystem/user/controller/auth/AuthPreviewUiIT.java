@@ -312,9 +312,11 @@ class AuthPreviewUiIT {
                 click(root, "authOpenForgotPassword");
                 assertAuthRoute(navigator, UserViews.FORGOT_PASSWORD);
                 captureAuth(stage, "U-SCR-04-forgot-username" + preview.suffix());
+                authField(root, "authForgotUsername").setText("demo_user");
                 click(root, "authForgotContinue");
                 shownNode(root, "authForgotEmail");
                 captureAuth(stage, "U-SCR-04-forgot-email" + preview.suffix());
+                authField(root, "authForgotEmail").setText("demo@example.test");
                 click(root, "authForgotContinue");
                 shownNode(root, "checkEmailStep");
                 assertPreviewResendDisabled(root, "authForgotResend");
@@ -322,6 +324,7 @@ class AuthPreviewUiIT {
                 click(root, "authForgotContinue");
                 assertAuthRoute(navigator, UserViews.FORCE_CHANGE_PASSWORD);
                 captureAuth(stage, "U-SCR-05-temporary-password" + preview.suffix());
+                authField(root, "authTemporaryPassword").setText("Temporary@123");
                 click(root, "authForceContinue");
                 shownNode(root, "authNewPassword");
                 assertPasswordRulesShown(root);
@@ -730,6 +733,81 @@ class AuthPreviewUiIT {
     }
 
     @Test
+    void liveForgotPasswordUsesUniformAcceptedCopyThenVerifiesTemporaryPasswordAndSaves() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var json = JsonMapper.builder().build();
+        var resets = new java.util.concurrent.atomic.AtomicInteger();
+        var verified = new java.util.concurrent.atomic.AtomicInteger();
+        var saved = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/api/v1/auth/password-resets", exchange -> {
+            if (exchange.getRequestURI().getPath().endsWith("/verify")) {
+                var body = json.readValue(exchange.getRequestBody(), VerifyTemporaryPasswordRequest.class);
+                assertEquals("demo_user", body.username());
+                assertEquals("Temporary@123", body.temporaryPassword());
+                verified.incrementAndGet();
+                respond(exchange, 200, json.writeValueAsBytes(LoginResponse.forcePasswordChangeRequired("reset-transition", Instant.now().plusSeconds(600))));
+            } else {
+                var body = json.readValue(exchange.getRequestBody(), PasswordResetRequest.class);
+                assertEquals("demo_user", body.username());
+                assertEquals("demo@example.test", body.email());
+                if (resets.incrementAndGet() == 1) {
+                    exchange.getResponseHeaders().set("Retry-After", "1");
+                    respond(exchange, 429, json.writeValueAsBytes(ApiError.of(ErrorCode.RATE_LIMITED, "Thử lại sau", Instant.now(), "/password-resets", "test")));
+                    return;
+                }
+                respond(exchange, 202, json.writeValueAsBytes(new PasswordResetAcceptedResponse("ACCEPTED", "Nếu thông tin khớp, bạn sẽ nhận được email hướng dẫn.")));
+            }
+        });
+        server.createContext("/api/v1/auth/force-password-change", exchange -> {
+            assertEquals("Bearer reset-transition", exchange.getRequestHeaders().getFirst("Authorization"));
+            saved.incrementAndGet(); exchange.sendResponseHeaders(204, -1); exchange.close();
+        });
+        server.start();
+        var auth = new UserAuthService(new ClientConfig(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(5), null, null));
+        try {
+            withAuthWindow(PREVIEWS.getFirst(), auth, (stage, navigator) -> {
+                var root = navigator.getRoot();
+                click(root, "authOpenForgotPassword");
+                click(root, "authForgotContinue");
+                assertEquals("Nhập tên đăng nhập", labelText(root, "authForgotUsernameError"));
+                authField(root, "authForgotUsername").setText("demo_user");
+                click(root, "authForgotContinue");
+                assertFalse(requireNode(root, "authForgotMaskedEmail").isVisible());
+                click(root, "authForgotContinue");
+                assertEquals("Nhập email hợp lệ", labelText(root, "authForgotEmailError"));
+                authField(root, "authForgotEmail").setText("demo@example.test");
+                click(root, "authForgotContinue");
+                awaitFx(() -> requireNode(root, "formError").isVisible());
+                assertTrue(labelText(root, "formError").contains("Thử lại sau"));
+                assertTrue(requireNode(root, "authForgotContinue").isDisabled());
+                awaitFx(() -> !requireNode(root, "authForgotContinue").isDisabled());
+                click(root, "authForgotContinue");
+                awaitFx(() -> requireNode(root, "checkEmailStep").isVisible());
+                assertTrue(labelText(root, "stepHelp").contains("Nếu thông tin khớp"));
+                assertTrue(((Button) requireNode(root, "authForgotResend")).getText().startsWith("Gửi lại sau "));
+                assertEquals(2, resets.get());
+                click(root, "authForgotContinue");
+                assertAuthRoute(navigator, UserViews.FORCE_CHANGE_PASSWORD);
+                click(root, "authForceContinue");
+                assertEquals("Nhập mật khẩu tạm", labelText(root, "authTemporaryPasswordError"));
+                authField(root, "authTemporaryPassword").setText("Temporary@123");
+                click(root, "authForceContinue");
+                assertEquals("Đang xác nhận...", ((Button) requireNode(root, "authForceContinue")).getText());
+                assertTrue(requireNode(root, "temporaryStep").isDisabled());
+                ((Button) requireNode(root, "authForceContinue")).fire();
+                awaitFx(() -> requireNode(root, "passwordStep").isVisible());
+                assertEquals("", ((TextInputControl) requireNode(root, "authTemporaryPassword")).getText());
+                authField(root, "authNewPassword").setText("Changed@123");
+                authField(root, "authConfirmNewPassword").setText("Changed@123");
+                click(root, "authForceContinue");
+                awaitFx(() -> UserViews.SIGN_IN.equals(navigator.currentViewProperty().get()));
+                assertEquals(1, verified.get()); assertEquals(1, saved.get());
+                assertFalse(auth.sessionStore().isAuthenticated());
+            });
+        } finally { server.stop(0); }
+    }
+
+    @Test
     void profileEmailOtpReturnsToWorkspaceAndReopensProfileWithNewEmailOrCancellation() throws Exception {
         for (boolean cancel : List.of(false, true)) {
             try (var fixture = new EmailFixture()) {
@@ -786,6 +864,42 @@ class AuthPreviewUiIT {
                 });
             }
         }
+    }
+
+    @Test
+    void temporaryStepShowsInvalidExpiredAndRateLimitedErrorsWithoutAdvancing() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var json = JsonMapper.builder().build();
+        server.createContext("/api/v1/auth/password-resets/verify", exchange -> {
+            String password = json.readValue(exchange.getRequestBody(), VerifyTemporaryPasswordRequest.class).temporaryPassword();
+            int status = password.equals("expired") ? 410 : password.equals("rate") ? 429 : 400;
+            if (status == 429) exchange.getResponseHeaders().set("Retry-After", "1");
+            respond(exchange, status, json.writeValueAsBytes(ApiError.of(status == 410 ? ErrorCode.RESOURCE_EXPIRED : status == 429 ? ErrorCode.RATE_LIMITED : ErrorCode.VALIDATION_ERROR,
+                    status == 410 ? "Mật khẩu tạm đã hết hạn" : status == 429 ? "Thử lại sau" : "Mật khẩu tạm không hợp lệ", Instant.now(), "/password-resets/verify", "test")));
+        });
+        server.start();
+        var auth = new UserAuthService(new ClientConfig(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(5), null, null));
+        try {
+            withAuthWindow(PREVIEWS.getFirst(), auth, (stage, navigator) -> {
+                navigator.reset(UserViews.FORCE_CHANGE_PASSWORD, new UserViewInputs.ForgotUsername("demo_user"));
+                var root = navigator.getRoot();
+                for (String password : List.of("wrong", "expired", "rate")) {
+                    authField(root, "authTemporaryPassword").setText(password);
+                    click(root, "authForceContinue");
+                    if (password.equals("rate")) {
+                        awaitFx(() -> requireNode(root, "formError").isVisible());
+                        assertTrue(labelText(root, "formError").contains("Thử lại sau"));
+                        assertTrue(requireNode(root, "authForceContinue").isDisabled());
+                        awaitFx(() -> !requireNode(root, "authForceContinue").isDisabled());
+                    } else {
+                        awaitFx(() -> requireNode(root, "authTemporaryPasswordError").isVisible());
+                        assertEquals(password.equals("expired") ? "Mật khẩu tạm đã hết hạn" : "Mật khẩu tạm không hợp lệ", labelText(root, "authTemporaryPasswordError"));
+                    }
+                    assertFalse(requireNode(root, "passwordStep").isVisible());
+                    assertFalse(auth.sessionStore().isAuthenticated());
+                }
+            });
+        } finally { server.stop(0); }
     }
 
     private static void openEmailChallenge(ViewNavigator navigator) {
