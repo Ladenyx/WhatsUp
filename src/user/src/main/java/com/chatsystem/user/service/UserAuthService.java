@@ -1,6 +1,7 @@
 package com.chatsystem.user.service;
 
 import com.chatsystem.common.api.ApiHeaders;
+import com.chatsystem.common.dto.profile.ChangePasswordRequest;
 import com.chatsystem.common.dto.profile.ProfileData;
 import com.chatsystem.common.dto.profile.ProfileUpdateRequest;
 import com.chatsystem.common.domain.SessionScope;
@@ -104,6 +105,10 @@ public final class UserAuthService {
 
     public CompletableFuture<ProfileData> updateProfile(ProfileUpdateRequest request) {
         return restApiClient.patchAsync(ApiHeaders.API_V1_PREFIX + "/profile", request, ProfileData.class);
+    }
+
+    public CompletableFuture<Void> changePassword(String current, String next) {
+        return restApiClient.postAsync(ApiHeaders.API_V1_PREFIX + "/profile/password", new ChangePasswordRequest(current, next), Void.class);
     }
 
     public CompletableFuture<Void> logout() {

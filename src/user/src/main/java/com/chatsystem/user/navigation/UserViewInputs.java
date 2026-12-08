@@ -82,6 +82,7 @@ public final class UserViewInputs {
 
     public enum SignInNotice implements ViewInput { EMAIL_VERIFIED, PASSWORD_CHANGED, REQUEST_EXPIRED }
     public record ForgotUsername(String username) implements ViewInput {}
+    public record SignInReason(String message) implements ViewInput {}
 
     public enum RegistrationStep implements ViewInput { EMAIL, PROFILE, EXPIRED }
 

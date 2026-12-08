@@ -287,15 +287,17 @@ Account-email login transitions include a masked address and server-provided res
 `POST /api/v1/auth/resend-account-email` with the transition bearer token (60s / five codes per hour).
 
 Public forgotten-password issuance (`POST /api/v1/auth/password-resets`, U-05) is still out of scope;
-its screen opens with the current username hint but does not automatically send email. Offline mock
-preview remains server/SMTP-free, including the two-step U-SCR-04 → U-SCR-05 preview.
+its screen opens with the current username hint but does not automatically send email. Authenticated
+password changes (`POST /api/v1/profile/password`, `U-04`) validate the current password as a `400` field
+error without dropping the caller's session, and revoke all other User/Admin sessions after commit.
+Offline mock preview remains server/SMTP-free, including the two-step U-SCR-04 → U-SCR-05 preview.
 
 For opt-in PostgreSQL acceptance, use a disposable database loaded from `script/schema.sql`, with a local
 role named `pr90test`, and run (SMTP is captured by the tests, not delivered):
 
 ```sh
 CHATSYSTEM_TEST_JDBC_URL=jdbc:postgresql://127.0.0.1:55590/pr90_test \
-  ./mvnw -pl src/server -am -Dtest=RegistrationPostgresTest,AuthApiPostgresTest \
+  ./mvnw -pl src/server -am -Dtest=RegistrationPostgresTest,AuthApiPostgresTest,ProfileSecurityPostgresTest \
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 

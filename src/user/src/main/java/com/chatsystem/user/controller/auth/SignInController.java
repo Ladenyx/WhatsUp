@@ -67,6 +67,7 @@ public final class SignInController extends AuthFormController {
     @Override public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
         onEnter(navigator, view);
         if (input == UserViewInputs.SignInNotice.REQUEST_EXPIRED) { error("Yêu cầu đã hết hạn. Vui lòng bắt đầu lại."); }
+        if (input instanceof UserViewInputs.SignInReason reason) { error(reason.message()); }
         if (input instanceof UserViewInputs.RegisteredUser) {
             showMessage(authSignInSuccess, "Đăng ký thành công. Bạn có thể đăng nhập.");
         } else if (input == UserViewInputs.SignInNotice.EMAIL_VERIFIED) {
