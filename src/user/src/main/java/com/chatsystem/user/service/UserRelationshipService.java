@@ -1,7 +1,10 @@
 package com.chatsystem.user.service;
 
 import com.chatsystem.common.domain.PresenceStatus;
-import com.chatsystem.common.dto.relationship.FriendDto;
+import com.chatsystem.common.dto.relationship.*;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import com.chatsystem.common.socket.SocketEvent;
 import com.chatsystem.common.socket.SocketEventType;
 import com.chatsystem.desktop.client.ClientConfig;
@@ -112,9 +115,38 @@ public final class UserRelationshipService implements AutoCloseable {
     }
 
     public CompletableFuture<List<ContactItem>> load(String tab, String query) {
-        String path = tab.equals("ONLINE") ? "/friends/online" : "/friends";
-        return rest.getAsync(API + path, new TypeReference<List<FriendDto>>() {})
-                .thenApply(rows -> rows.stream().map(this::friend).toList());
+        var friends = rest.getAsync(API + "/friends", new TypeReference<List<FriendDto>>() {});
+        var online = tab.equals("ONLINE")
+                ? rest.getAsync(API + "/friends/online", new TypeReference<List<FriendDto>>() {})
+                : CompletableFuture.completedFuture(List.<FriendDto>of());
+        var incoming = rest.getAsync(API + "/friend-requests", new TypeReference<List<FriendRequestDto>>() {});
+        var search = tab.equals("SEARCH") && !query.isBlank() && !query.equals("@")
+                ? rest.getAsync(API + "/users/search?query=" + URLEncoder.encode(query, StandardCharsets.UTF_8),
+                        new TypeReference<List<UserSearchResultDto>>() {})
+                : CompletableFuture.completedFuture(List.<UserSearchResultDto>of());
+        return CompletableFuture.allOf(friends, online, incoming, search).thenApply(ignored -> {
+            Map<String, ContactItem> rows = new LinkedHashMap<>();
+            var onlineIds = online.join().stream().map(FriendDto::userId).collect(java.util.stream.Collectors.toSet());
+            for (FriendDto f : friends.join()) {
+                var value = tab.equals("ONLINE") ? new FriendDto(f.userId(), f.username(), f.fullName(),
+                        onlineIds.contains(f.userId()) ? PresenceStatus.ONLINE : PresenceStatus.OFFLINE) : f;
+                var item = friend(value);
+                rows.put(item.id(), item);
+            }
+            incoming.join().stream().map(ContactItem::incoming).forEach(item -> rows.put(item.id(), item));
+            search.join().stream().map(ContactItem::search).forEach(item -> {
+                if (item.relationship() != ContactItem.Relationship.FRIEND || !rows.containsKey(item.id())) rows.put(item.id(), item);
+            });
+            return List.copyOf(rows.values());
+        });
+    }
+
+    public CompletableFuture<FriendRequestDto> send(UUID recipient, UUID requestId) {
+        return rest.postAsync(API + "/friend-requests", new SendFriendRequestRequest(requestId, recipient), FriendRequestDto.class);
+    }
+
+    public CompletableFuture<FriendRequestDto> resolve(UUID requestId, boolean accept) {
+        return rest.postAsync(API + "/friend-requests/" + requestId + (accept ? "/accept" : "/decline"), null, FriendRequestDto.class);
     }
 
     private ContactItem friend(FriendDto row) {
