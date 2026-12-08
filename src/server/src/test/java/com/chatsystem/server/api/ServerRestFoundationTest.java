@@ -13,6 +13,10 @@ import com.chatsystem.common.domain.AccountStatus;
 import com.chatsystem.common.domain.SessionScope;
 import com.chatsystem.common.domain.UserRole;
 import com.chatsystem.common.dto.auth.SessionInfo;
+import com.chatsystem.common.dto.ai.*;
+import com.chatsystem.common.domain.AiAssistMode;
+import com.chatsystem.server.ai.AiAssistService;
+import java.util.List;
 import com.chatsystem.common.dto.messaging.SyncEventsResponse;
 import com.chatsystem.common.socket.SocketEventType;
 import com.chatsystem.server.auth.AuthenticatedSession;
@@ -63,6 +67,9 @@ class ServerRestFoundationTest {
 
     @MockitoBean
     private PresenceRepository presenceRepository;
+
+    @MockitoBean
+    private AiAssistService aiAssistService;
 
     private final HttpClient http = HttpClient.newHttpClient();
 
@@ -188,6 +195,34 @@ class ServerRestFoundationTest {
         assertThat(forbiddenAdmin.statusCode()).isEqualTo(403);
         assertThat(objectMapper.readValue(forbiddenAdmin.body(), ApiError.class).code())
                 .isEqualTo(ErrorCode.SESSION_SCOPE_MISMATCH);
+    }
+
+    @Test
+    void aiEndpointRequiresUserSessionAndRejectsInvalidRefine() throws Exception {
+        var request = new AiAssistRequest(UUID.randomUUID(), AiAssistMode.REFINE, "Nháp", List.of());
+        String body = objectMapper.writeValueAsString(request);
+        var endpoint = uri("/api/v1/ai/assist");
+        assertThat(http.send(HttpRequest.newBuilder(endpoint).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
+        var admin = activeSession(SessionScope.ADMIN_APP, UserRole.ADMIN);
+        when(sessionRepository.findByTokenHash(SessionTokenHasher.sha256Hex("ai-admin"))).thenReturn(Optional.of(admin));
+        assertThat(http.send(HttpRequest.newBuilder(endpoint).header("Content-Type", "application/json")
+                .header(ApiHeaders.AUTHORIZATION, "Bearer ai-admin").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+        var user = activeSession(SessionScope.USER_CLIENT, UserRole.USER);
+        when(sessionRepository.findByTokenHash(SessionTokenHasher.sha256Hex("ai-user"))).thenReturn(Optional.of(user));
+        when(aiAssistService.assist(eq(user.userId()), any())).thenReturn(new AiAssistResponse(AiAssistMode.REFINE, List.of("Một", "Hai", "Ba")));
+        var ok = http.send(HttpRequest.newBuilder(endpoint).header("Content-Type", "application/json")
+                .header(ApiHeaders.AUTHORIZATION, "Bearer ai-user").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(ok.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readValue(ok.body(), AiAssistResponse.class).suggestions()).hasSize(3);
+        String invalid = objectMapper.writeValueAsString(Map.of("conversationId", request.conversationId(),
+                "mode", "REFINE", "draft", " ", "contextMessages", List.of()));
+        assertThat(http.send(HttpRequest.newBuilder(endpoint).header("Content-Type", "application/json")
+                .header(ApiHeaders.AUTHORIZATION, "Bearer ai-user").POST(HttpRequest.BodyPublishers.ofString(invalid)).build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(400);
+        verify(aiAssistService).assist(eq(user.userId()), any());
     }
 
     private URI uri(String path) {
