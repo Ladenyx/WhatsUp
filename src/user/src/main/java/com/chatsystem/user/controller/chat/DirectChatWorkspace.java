@@ -76,7 +76,8 @@ public final class DirectChatWorkspace {
     private final Button aiRecommend;
     private final Button older = new Button("Tải tin cũ");
     private final Button newer = new Button("Tải tin mới hơn");
-    private final Button latest = new Button("Tin mới nhất");
+    private final Button latest = new Button(null, new FontIcon("fth-arrow-down"));
+    private final Label newMessagesAlert = new Label("Tin mới nhất");
     private final Button deleteSelected;
     private final Button groupInfo;
     private final Label groupStatus;
@@ -116,6 +117,7 @@ public final class DirectChatWorkspace {
     private boolean mutating;
     private boolean permissionDenied;
     private boolean viewingSearchResults;
+    private boolean newMessagesPending;
     private boolean refreshingList;
     private boolean updatingConversations;
     private HistoryLoad historyLoad = HistoryLoad.LATEST;
@@ -248,6 +250,7 @@ public final class DirectChatWorkspace {
 
     public void leave() {
         active = false;
+        newMessagesPending = false;
         navigator.closePopover();
         service.removeListener(listener);
         if (peerDialog != null) peerDialog.close();
@@ -367,9 +370,19 @@ public final class DirectChatWorkspace {
         notice.getChildren().setAll(feedback, paging, olderStatus);
         var historyStack = (StackPane) historyPane.getParent();
         latest.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        StackPane.setAlignment(latest, Pos.BOTTOM_RIGHT);
-        StackPane.setMargin(latest, new Insets(0, 20, 12, 0));
-        historyStack.getChildren().add(latest);
+        latest.setAccessibleText("Cuộn xuống tin nhắn gần nhất");
+        latest.setTooltip(new Tooltip("Cuộn xuống tin nhắn gần nhất"));
+        newMessagesAlert.setId("newMessagesAlert");
+        newMessagesAlert.getStyleClass().add("chat-info-role-badge");
+        newMessagesAlert.setMouseTransparent(true);
+        newMessagesAlert.setFocusTraversable(false);
+        newMessagesAlert.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        newMessagesAlert.managedProperty().bind(newMessagesAlert.visibleProperty());
+        StackPane.setAlignment(latest, Pos.BOTTOM_CENTER);
+        StackPane.setMargin(latest, new Insets(0, 0, 12, 0));
+        StackPane.setAlignment(newMessagesAlert, Pos.BOTTOM_RIGHT);
+        StackPane.setMargin(newMessagesAlert, new Insets(0, 20, 12, 0));
+        historyStack.getChildren().addAll(newMessagesAlert, latest);
         historyPane.setEmptyState("Chưa có tin nhắn", "Gửi lời chào để bắt đầu cuộc trò chuyện.");
         historyPane.setOnRetry(() -> loadLatest());
         historyPane.apply(ViewLoadState.empty());
@@ -387,7 +400,7 @@ public final class DirectChatWorkspace {
         infoButton.setOnAction(event -> showConversationInfo());
 
         newer.setId("loadNewerMessages"); latest.setId("loadLatestMessages");
-        newer.getStyleClass().add("chat-outline"); latest.getStyleClass().add("chat-outline");
+        newer.getStyleClass().add("chat-outline"); latest.getStyleClass().addAll("chat-outline", "chat-composer-icon");
         newer.setOnAction(event -> loadPage(HistoryLoad.NEWER)); latest.setOnAction(event -> loadLatest());
         older.managedProperty().bind(older.visibleProperty()); older.visibleProperty().bind(older.disabledProperty().not());
         newer.managedProperty().bind(newer.visibleProperty()); newer.visibleProperty().bind(newer.disabledProperty().not());
@@ -545,6 +558,7 @@ public final class DirectChatWorkspace {
 
     private void select(UUID conversation) {
         selected = conversation;
+        newMessagesPending = false;
         permissionDenied = false;
         var summary = summaries.get(conversation);
         selectedGroup = summary != null && summary.type() == ConversationType.GROUP;
@@ -570,6 +584,7 @@ public final class DirectChatWorkspace {
 
     private void loadLatest() {
         if (!active || selected == null) return;
+        newMessagesPending = false;
         viewingSearchResults = false;
         highlightedMessage = null;
         if (selectedGroup) {
@@ -633,6 +648,7 @@ public final class DirectChatWorkspace {
         }
         if (state.data() == null || state.refreshing()) return;
         historyBusy = false;
+        if (historyLoad == HistoryLoad.LATEST) newMessagesPending = false;
         olderStatus.showIdle();
         state.data().items().forEach(this::storeMessage);
         if (historyLoad != HistoryLoad.NEWER) nextHistoryCursor = state.data().nextCursor();
@@ -926,7 +942,8 @@ public final class DirectChatWorkspace {
     }
 
     private void updateLatestVisibility() {
-        latest.setVisible(selected != null && (viewingSearchResults || highlightedMessage != null || isHistoryScrolledUp()));
+        latest.setVisible(selected != null && (newMessagesPending || newerHistoryCursor != null || isHistoryScrolledUp()));
+        newMessagesAlert.setVisible(selected != null && newMessagesPending);
     }
 
     private void onEvent(SocketEvent<JsonNode> event) {
@@ -958,8 +975,17 @@ public final class DirectChatWorkspace {
             UUID conversation = UUID.fromString(event.payload().get("conversationId").asString());
             // Reload visible data from DB: delayed push events must never reintroduce self-deleted content.
             // Keep the displayed search/history window until the user chooses Latest.
-            if (conversation.equals(selected) && !viewingSearchResults && !isHistoryScrolledUp()) {
-                requestHistory(HistoryLoad.LATEST, () -> service.history(conversation, null));
+            if (conversation.equals(selected)) {
+                boolean keepPosition = viewingSearchResults || highlightedMessage != null || newMessagesPending || isHistoryScrolledUp();
+                if (keepPosition) {
+                    UUID self = service.session().sessionInfo().orElseThrow().user().id();
+                    if (!self.toString().equals(event.payload().path("senderUserId").asString())) {
+                        newMessagesPending = true;
+                        updateLatestVisibility();
+                    }
+                } else {
+                    requestHistory(HistoryLoad.LATEST, () -> service.history(conversation, null));
+                }
             }
             refreshConversations(null);
         }
@@ -1005,7 +1031,9 @@ public final class DirectChatWorkspace {
         title.setText(state.data().name());
         groupStatus.setText(service.groupReady(selected) ? state.data().members().size() + " thành viên · Mã hóa đầu cuối"
                 : "Đang chờ thành viên có khóa online để cấp khóa. Chưa thể gửi tin.");
-        if (viewingSearchResults) { renderMessages(false); revealHighlighted(); } else loadLatestHistory();
+        if (viewingSearchResults || newMessagesPending) {
+            renderMessages(false); revealHighlighted();
+        } else loadLatestHistory();
         renderConversations();
         updateActions();
     }
@@ -1019,6 +1047,7 @@ public final class DirectChatWorkspace {
         } else if (failure.isPermissionDenied()) {
             navigator.closePopover();
             permissionDenied = true;
+            newMessagesPending = false;
             messages.clear(); rows.getChildren().clear(); selectedMessageIds.clear();
             updateActions();
         }

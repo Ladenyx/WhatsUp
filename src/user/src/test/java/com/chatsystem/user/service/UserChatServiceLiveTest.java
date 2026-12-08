@@ -187,6 +187,7 @@ class UserChatServiceLiveTest {
                 long readyDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
                 while (!peer.prepareGroup(groupId).get(10, TimeUnit.SECONDS) && System.nanoTime() < readyDeadline) Thread.sleep(50);
                 assertTrue(peer.groupReady(groupId));
+                assertFalse(fx(() -> navigator.getRoot().lookup("#newMessagesAlert").isVisible()), "Searching alone must not show a new-message alert");
                 UUID incoming = UUID.randomUUID();
                 var delivered = new CompletableFuture<Void>();
                 java.util.function.Consumer<com.chatsystem.common.socket.SocketEvent<tools.jackson.databind.JsonNode>> listener = event -> {
@@ -208,12 +209,16 @@ class UserChatServiceLiveTest {
                     assertTrue(row.getStyleClass().contains("chat-search-highlight"), "Key refresh and incoming messages must keep the search anchor");
                     assertNull(navigator.getRoot().lookup("#message-" + incoming), "Wait for the user to choose Latest");
                     assertTrue(navigator.getRoot().lookup("#loadLatestMessages").isVisible());
+                    var alert = assertInstanceOf(javafx.scene.control.Label.class, navigator.getRoot().lookup("#newMessagesAlert"));
+                    assertTrue(alert.isVisible());
+                    assertTrue(alert.isMouseTransparent());
                     return null;
                 });
                 screenshot(stage, "group-search-anchor");
                 fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#loadLatestMessages")).fire(); return null; });
                 awaitFx(() -> navigator.getRoot().lookup("#message-" + incoming) != null
-                        && !navigator.getRoot().lookup("#loadLatestMessages").isVisible());
+                        && !navigator.getRoot().lookup("#loadLatestMessages").isVisible()
+                        && !navigator.getRoot().lookup("#newMessagesAlert").isVisible());
                 UUID clearedMessage = client.history(groupId, null).get(10, TimeUnit.SECONDS).items().getLast().id();
                 fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#conversationInfo")).fire(); return null; });
                 awaitFx(() -> navigator.getRoot().lookup("#liveGroupName") != null);
