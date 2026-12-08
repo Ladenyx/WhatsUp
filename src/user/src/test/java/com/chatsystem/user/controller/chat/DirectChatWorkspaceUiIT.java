@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.chatsystem.common.api.*;
 import com.chatsystem.common.domain.*;
 import com.chatsystem.common.dto.auth.*;
+import com.chatsystem.common.dto.ai.*;
 import com.chatsystem.common.dto.messaging.*;
 import com.chatsystem.common.socket.*;
 import com.chatsystem.desktop.client.ClientConfig;
@@ -47,6 +48,8 @@ class DirectChatWorkspaceUiIT {
     private static final UUID USER = UUID.randomUUID();
     private static final UUID CONVERSATION = UUID.randomUUID();
     private static final UUID MESSAGE = UUID.randomUUID();
+    private static final UUID OTHER_CONVERSATION = UUID.randomUUID();
+    private static final UUID OTHER_MESSAGE = UUID.randomUUID();
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     private HttpServer server;
     private ServerSocket socketServer;
@@ -63,6 +66,12 @@ class DirectChatWorkspaceUiIT {
     private BorderPane root;
     private Stage stage;
     private volatile ErrorCode responseError;
+    private volatile AiAssistRequest aiRequest;
+    private volatile ErrorCode aiError;
+    private volatile CountDownLatch aiGate;
+    private final CountDownLatch aiResponded = new CountDownLatch(1);
+    private volatile List<MessageDto> olderMessages;
+    private volatile boolean includeOtherConversation;
 
     @BeforeAll
     static void startJavaFx() throws Exception {
@@ -95,6 +104,7 @@ class DirectChatWorkspaceUiIT {
             }
         });
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
         var now = Instant.now();
         var summary = new ConversationSummaryDto(CONVERSATION, ConversationType.DIRECT, "Existing peer",
                 UUID.randomUUID(), PresenceStatus.OFFLINE, false, 0, 2, "Existing message", now, now, null);
@@ -116,22 +126,42 @@ class DirectChatWorkspaceUiIT {
                         MESSAGE, CONVERSATION, USER, now, "Existing message")), null, false);
             } else if (exchange.getRequestURI().getPath().endsWith("/messages")) {
                 String query = exchange.getRequestURI().getQuery();
-                if (query.contains("aroundMessageId=")) {
+                if (exchange.getRequestURI().getPath().contains(OTHER_CONVERSATION.toString())) {
+                    response = new MessageWindowResponse(List.of(new MessageDto(OTHER_MESSAGE, OTHER_CONVERSATION,
+                            USER, now, "Other conversation message", null, null, null, MessageDeliveryState.STORED)),
+                            null, false, null, false, null);
+                } else if (query.contains("aroundMessageId=")) {
                     response = new MessageWindowResponse(anchorMessages, "older-page", true,
                             anchorHasMoreNewer ? "newer-page" : null, anchorHasMoreNewer, MESSAGE);
                 } else if (query.contains("cursor=")) {
-                    response = new MessageWindowResponse(List.of(message), null, false, "newer-page", true, null);
+                    response = new MessageWindowResponse(olderMessages == null ? List.of(message) : olderMessages, null, false, "newer-page", true, null);
                 } else {
                     response = new MessageWindowResponse(latestMessages, "older-page", true, null, false, null);
                 }
             } else {
-                response = new CursorPage<>(List.of(summary), null, false);
+                var other = new ConversationSummaryDto(OTHER_CONVERSATION, ConversationType.DIRECT, "Other peer",
+                        UUID.randomUUID(), PresenceStatus.OFFLINE, false, 0, 2, "Other conversation message",
+                        now.minusSeconds(60), now.minusSeconds(60), null);
+                response = new CursorPage<>(includeOtherConversation ? List.of(summary, other) : List.of(summary), null, false);
             }
             byte[] bytes = MAPPER.writeValueAsBytes(response);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(status, bytes.length);
             exchange.getResponseBody().write(bytes);
             exchange.close();
+        });
+        server.createContext("/api/v1/ai/assist", exchange -> {
+            aiRequest = MAPPER.readValue(exchange.getRequestBody(), AiAssistRequest.class);
+            try {
+                if (aiGate != null) aiGate.await(5, TimeUnit.SECONDS);
+                Object response = aiError == null ? new AiAssistResponse(aiRequest.mode(), List.of("AI one", "AI two", "AI three"))
+                        : ApiError.of(aiError, "AI unavailable", Instant.now(), "/api/v1/ai/assist", "test");
+                byte[] bytes = MAPPER.writeValueAsBytes(response);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(aiError == null ? 200 : aiError.defaultStatus(), bytes.length);
+                exchange.getResponseBody().write(bytes);
+            } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+            finally { exchange.close(); aiResponded.countDown(); }
         });
         server.start();
         service = new UserChatService(new ClientConfig(
@@ -295,6 +325,130 @@ class DirectChatWorkspaceUiIT {
             assertNotNull(root.lookup("#message-" + MESSAGE));
             return null;
         });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"aiRefineButton, REFINE", "aiAssistantButton, RECOMMEND"})
+    void twoAiButtonsUseLiveApiAndOnlyInsertSelectedSuggestion(String button, AiAssistMode mode) throws Exception {
+        fx(() -> { ((Button) root.lookup("#" + button)).fire(); return null; });
+        awaitFx(() -> aiRequest != null && popupNode("#aiSuggestions") != null
+                && ((VBox) popupNode("#aiSuggestions")).getChildren().size() == 3);
+        awaitFx(() -> {
+            var options = popupNode("#aiSuggestions");
+            return options.lookupAll(".chat-ai-option").stream().allMatch(option ->
+                    option.localToScene(option.getBoundsInLocal()).getMaxY() <= options.getScene().getHeight());
+        });
+        assertEquals(mode, aiRequest.mode());
+        assertEquals("Unsent draft", aiRequest.draft());
+        assertEquals(List.of("Existing message"), aiRequest.contextMessages().stream().map(AiAssistContextMessageDto::text).toList());
+        fx(() -> {
+            assertEquals("Unsent draft", draft().getText());
+            ((Button) popupNode("#aiSuggestions").lookup(".chat-ai-option")).fire();
+            assertEquals("AI one", draft().getText());
+            assertEquals(1, ((VBox) root.lookup("#messageRows")).getChildren().size(), "Selecting AI must not send a message");
+            return null;
+        });
+    }
+
+    @Test
+    void aiErrorKeepsDraftAndManualChatAvailable() throws Exception {
+        aiError = ErrorCode.RATE_LIMITED;
+        fx(() -> { ((Button) root.lookup("#aiAssistantButton")).fire(); return null; });
+        awaitFx(() -> popupNode("#aiError") instanceof Label error && error.isVisible());
+        fx(() -> {
+            assertEquals("Unsent draft", draft().getText());
+            assertFalse(draft().isDisabled());
+            assertFalse(root.lookup("#sendMessage").isDisabled());
+            return null;
+        });
+    }
+
+    @Test
+    void lostConversationPermissionCancelsAiAndDisablesCompose() throws Exception {
+        aiError = ErrorCode.BLOCKED_BY_RELATIONSHIP;
+        fx(() -> { ((Button) root.lookup("#aiAssistantButton")).fire(); return null; });
+        awaitFx(() -> draft().isDisabled());
+        fx(() -> {
+            assertEquals("Unsent draft", draft().getText());
+            assertTrue(root.lookup("#sendMessage").isDisabled());
+            assertTrue(root.lookup("#aiAssistantButton").isDisabled());
+            assertTrue(root.lookup("#aiRefineButton").isDisabled());
+            assertNull(popupNode("#aiAssistant"));
+            return null;
+        });
+    }
+
+    @Test
+    void changingDraftDiscardsPendingAiResult() throws Exception {
+        aiGate = new CountDownLatch(1);
+        fx(() -> { ((Button) root.lookup("#aiRefineButton")).fire(); return null; });
+        awaitFx(() -> aiRequest != null);
+        fx(() -> { draft().setText("New draft while waiting"); return null; });
+        aiGate.countDown();
+        assertTrue(aiResponded.await(5, TimeUnit.SECONDS));
+        awaitFx(() -> popupNode("#aiAssistant") == null);
+        fx(() -> { assertEquals("New draft while waiting", draft().getText()); return null; });
+    }
+
+    @Test
+    void changingConversationDiscardsPendingAiResult() throws Exception {
+        includeOtherConversation = true;
+        fx(() -> { ((Button) root.lookup("#refreshConversations")).fire(); return null; });
+        awaitFx(() -> conversations().getItems().size() == 2);
+        aiGate = new CountDownLatch(1);
+        fx(() -> { ((Button) root.lookup("#aiRefineButton")).fire(); return null; });
+        awaitFx(() -> aiRequest != null);
+        fx(() -> { conversations().getSelectionModel().select(1); return null; });
+        awaitFx(() -> root.lookup("#message-" + OTHER_MESSAGE) != null);
+        fx(() -> { draft().setText("Draft for other conversation"); return null; });
+        aiGate.countDown();
+        assertTrue(aiResponded.await(5, TimeUnit.SECONDS));
+        fx(() -> {
+            assertNull(popupNode("#aiAssistant"));
+            assertEquals("Draft for other conversation", draft().getText());
+            assertEquals(OTHER_CONVERSATION, conversations().getSelectionModel().getSelectedItem().id());
+            return null;
+        });
+    }
+
+    @Test
+    void aiContextUsesLatestFiftyReadableStoredMessagesOnly() throws Exception {
+        var original = latestMessages.getFirst();
+        var recent = new java.util.ArrayList<MessageDto>();
+        for (int index = 0; index < 48; index++) recent.add(new MessageDto(index == 0 ? MESSAGE : UUID.randomUUID(),
+                CONVERSATION, USER, original.createdAt().plusSeconds(index), "valid " + index,
+                null, null, null, MessageDeliveryState.STORED));
+        recent.add(new MessageDto(UUID.randomUUID(), CONVERSATION, USER, original.createdAt().plusSeconds(49),
+                "pending", null, null, null, MessageDeliveryState.PENDING));
+        recent.add(new MessageDto(UUID.randomUUID(), CONVERSATION, USER, original.createdAt().plusSeconds(50),
+                "failed", null, null, null, MessageDeliveryState.FAILED));
+        latestMessages = List.copyOf(recent);
+        var older = new java.util.ArrayList<MessageDto>();
+        for (int index = -8; index < 0; index++) older.add(new MessageDto(UUID.randomUUID(), CONVERSATION, USER,
+                original.createdAt().plusSeconds(index), "valid " + index, null, null, null, MessageDeliveryState.STORED));
+        older.add(new MessageDto(UUID.randomUUID(), CONVERSATION, USER, original.createdAt().minusSeconds(9),
+                null, null, null, Instant.now(), MessageDeliveryState.RECALLED));
+        older.add(new MessageDto(UUID.randomUUID(), CONVERSATION, USER, original.createdAt().minusSeconds(10),
+                null, "unreadable", java.util.Map.of("epochId", UUID.randomUUID().toString()), null, MessageDeliveryState.STORED));
+        older.add(new MessageDto(UUID.randomUUID(), UUID.randomUUID(), USER, original.createdAt().plusSeconds(100),
+                "another conversation", null, null, null, MessageDeliveryState.STORED));
+        olderMessages = List.copyOf(older);
+        fx(() -> { ((Button) root.lookup("#refreshConversations")).fire(); return null; });
+        awaitFx(() -> ((VBox) root.lookup("#messageRows")).getChildren().size() == 50 && !root.lookup("#loadOlderMessages").isDisabled());
+        fx(() -> { ((Button) root.lookup("#loadOlderMessages")).fire(); return null; });
+        awaitFx(() -> ((VBox) root.lookup("#messageRows")).getChildren().size() == 61);
+        fx(() -> { ((Button) root.lookup("#aiAssistantButton")).fire(); return null; });
+        awaitFx(() -> aiRequest != null);
+        assertEquals(50, aiRequest.contextMessages().size());
+        assertEquals("valid -2", aiRequest.contextMessages().getFirst().text());
+        assertEquals("valid 47", aiRequest.contextMessages().getLast().text());
+        assertTrue(aiRequest.contextMessages().stream().allMatch(message -> message.text().startsWith("valid ")));
+    }
+
+    private javafx.scene.Node popupNode(String selector) {
+        return Window.getWindows().stream().filter(window -> window != stage && window.isShowing())
+                .map(window -> window.getScene().getRoot().lookup(selector)).filter(java.util.Objects::nonNull)
+                .findFirst().orElse(null);
     }
 
     @Test

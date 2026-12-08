@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import com.chatsystem.common.domain.SessionScope;
 import com.chatsystem.common.domain.MessageDeliveryState;
 import com.chatsystem.common.dto.auth.*;
+import com.chatsystem.common.dto.ai.*;
 import com.chatsystem.common.dto.messaging.*;
 import com.chatsystem.common.dto.group.GroupDetailDto;
 import com.chatsystem.common.dto.group.GroupRequests;
@@ -85,6 +86,13 @@ public final class UserChatService implements AutoCloseable {
     public CompletableFuture<Boolean> prepareGroup(UUID group) { return encryption.prepare(group); }
     public boolean groupReady(UUID group) { return encryption != null && encryption.ready(group); }
     public String messageText(MessageDto message) { return encryption == null ? message.contentPlain() : encryption.text(message); }
+    public Optional<String> searchableText(MessageDto message) {
+        if (message.recalledAt() != null) return Optional.empty();
+        return encryption == null ? Optional.ofNullable(message.contentPlain()) : encryption.searchableText(message);
+    }
+    public CompletableFuture<AiAssistResponse> aiAssist(AiAssistRequest request) {
+        return rest.postAsync("/api/v1/ai/assist", request, AiAssistResponse.class).orTimeout(15, TimeUnit.SECONDS);
+    }
     public void forgetGroup(UUID group) { if (encryption != null) encryption.forget(group); }
     private CompletableFuture<MessageWindowResponse> decode(MessageWindowResponse window) {
         return encryption == null ? CompletableFuture.completedFuture(window) : encryption.decode(window);

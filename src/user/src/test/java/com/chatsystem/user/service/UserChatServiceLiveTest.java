@@ -70,6 +70,7 @@ class UserChatServiceLiveTest {
             assertTrue(fx(() -> navigator.getRoot().lookupAll(".chat-message-row").size() > 0));
             assertTrue(fx(() -> navigator.getRoot().lookupAll(".conversation-cell").size() > 0));
             screenshot(stage, "direct");
+            verifyAiButtons(navigator, stage, "direct");
             fx(() -> { ((javafx.scene.control.TitledPane) navigator.getRoot().lookup("#messageSearchPanel")).setExpanded(true); return null; });
             fx(() -> {
                 ((javafx.scene.control.TextField) navigator.getRoot().lookup("#messageSearchQuery")).setText(text);
@@ -160,6 +161,7 @@ class UserChatServiceLiveTest {
                     ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#conversationItems"))
                             .getSelectionModel().getSelectedItem()).id());
             UUID clearedMessage = client.history(groupId, null).get(10, TimeUnit.SECONDS).items().getLast().id();
+            verifyAiButtons(navigator, stage, "encrypted-group");
             fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#conversationInfo")).fire(); return null; });
             awaitFx(() -> navigator.getRoot().lookup("#liveGroupName") != null);
             awaitFx(() -> navigator.getRoot().lookup("#drawer").getTranslateX() == 0);
@@ -238,10 +240,60 @@ class UserChatServiceLiveTest {
     }
 
     private static void screenshot(javafx.stage.Stage stage, String name) throws Exception {
+        screenshot(stage.getScene(), name);
+    }
+
+    private static void verifyAiButtons(com.chatsystem.desktop.navigation.ViewNavigator navigator,
+                                       javafx.stage.Stage stage, String name) throws Exception {
+        for (String button : List.of("aiRefineButton", "aiAssistantButton")) {
+            String draft = "AI smoke draft " + name;
+            int rows = fx(() -> ((javafx.scene.layout.VBox) navigator.getRoot().lookup("#messageRows")).getChildren().size());
+            fx(() -> {
+                ((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).setText(draft);
+                var trigger = (javafx.scene.control.Button) navigator.getRoot().lookup("#" + button);
+                assertFalse(trigger.isDisabled());
+                trigger.fire();
+                // Desktop focus changes must not dismiss this network smoke test's popover.
+                ((javafx.stage.PopupWindow) windowNode("#aiAssistant").getScene().getWindow()).setAutoHide(false);
+                return null;
+            });
+            awaitFx(() -> {
+                assertNotNull(windowNode("#aiAssistant"), "AI popover closed while waiting; draft unchanged: "
+                        + draft.equals(((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).getText()));
+                return windowNode("#aiError") != null || (windowNode("#aiSuggestions") != null
+                        && windowNode("#aiSuggestions").lookupAll(".chat-ai-option").size() == 3);
+            }, 20);
+            fx(() -> {
+                if (windowNode("#aiError") instanceof javafx.scene.control.Label error) fail(error.getText());
+                return null;
+            });
+            awaitFx(() -> {
+                var options = windowNode("#aiSuggestions");
+                return options.lookupAll(".chat-ai-option").stream().allMatch(option ->
+                        option.localToScene(option.getBoundsInLocal()).getMaxY() <= options.getScene().getHeight());
+            });
+            var popup = fx(() -> windowNode("#aiSuggestions").getScene());
+            screenshot(stage, name + "-compose");
+            screenshot(popup, name + "-" + button);
+            fx(() -> {
+                assertEquals(draft, ((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).getText());
+                assertTrue(windowNode("#aiPrivacy").isVisible());
+                var option = (javafx.scene.control.Button) windowNode("#aiSuggestions").lookup(".chat-ai-option");
+                String suggestion = option.getText();
+                option.fire();
+                assertEquals(suggestion, ((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).getText());
+                assertEquals(rows, ((javafx.scene.layout.VBox) navigator.getRoot().lookup("#messageRows")).getChildren().size());
+                assertNull(windowNode("#aiAssistant"));
+                return null;
+            });
+        }
+    }
+
+    private static void screenshot(javafx.scene.Scene scene, String name) throws Exception {
         String directory = System.getProperty("chatsystem.uiScreenshotDir");
         if (directory == null) return;
         fx(() -> {
-            var snapshot = stage.getScene().snapshot(null);
+            var snapshot = scene.snapshot(null);
             var image = new java.awt.image.BufferedImage((int) snapshot.getWidth(), (int) snapshot.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
             for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++)
                 image.setRGB(x, y, snapshot.getPixelReader().getArgb(x, y));
@@ -276,12 +328,16 @@ class UserChatServiceLiveTest {
     }
 
     private static void awaitFx(Callable<Boolean> check) throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        awaitFx(check, 10);
+    }
+
+    private static void awaitFx(Callable<Boolean> check, int seconds) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
         while (System.nanoTime() < deadline) {
             if (fx(check)) return;
             Thread.sleep(50);
         }
-        fail("Desktop state did not arrive within 10 seconds");
+        fail("Desktop state did not arrive within " + seconds + " seconds");
     }
 
     @Test

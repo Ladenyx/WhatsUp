@@ -15,9 +15,10 @@ public final class E2eeClientService implements AutoCloseable {
     private final Identity identity;
     private final Map<UUID, byte[]> keys = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> active = new ConcurrentHashMap<>();
-    private final Map<UUID, Map<UUID, String>> plaintext = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<UUID, Decoded>> plaintext = new ConcurrentHashMap<>();
     private final Map<UUID, SendMessageRequest> outgoing = new ConcurrentHashMap<>();
     private final Map<UUID, CompletableFuture<?>> work = new HashMap<>();
+    private record Decoded(String text, boolean readable) {}
     private volatile boolean closed;
     public E2eeClientService(RestApiClient rest, Identity identity) { this.rest = rest; this.identity = identity; }
 
@@ -115,7 +116,7 @@ public final class E2eeClientService implements AutoCloseable {
         UUID group = window.items().getFirst().conversationId();
         return queued(group, () -> {
             prepareNow(group);
-            Map<UUID, String> texts;
+            Map<UUID, Decoded> texts;
             synchronized (this) {
                 if (closed) throw new CancellationException();
                 texts = plaintext.computeIfAbsent(group, ignored -> new ConcurrentHashMap<>());
@@ -125,9 +126,9 @@ public final class E2eeClientService implements AutoCloseable {
                 try {
                     UUID epoch = GroupCrypto.epoch(message.cryptoMetadata());
                     byte[] key = keys.get(epoch);
-                    if (key != null) texts.put(message.id(), GroupCrypto.decrypt(group, message.id(), message.senderUserId(), key,
-                            new Content(message.contentCipher(), message.cryptoMetadata())));
-                } catch (IllegalArgumentException e) { texts.put(message.id(), "Không thể xác thực nội dung tin nhắn."); }
+                    if (key != null) texts.put(message.id(), new Decoded(GroupCrypto.decrypt(group, message.id(), message.senderUserId(), key,
+                            new Content(message.contentCipher(), message.cryptoMetadata())), true));
+                } catch (IllegalArgumentException e) { texts.put(message.id(), new Decoded("Không thể xác thực nội dung tin nhắn.", false)); }
             }
             return window;
         });
@@ -135,7 +136,14 @@ public final class E2eeClientService implements AutoCloseable {
     public String text(MessageDto message) {
         if (message.recalledAt() != null) return "Tin đã thu hồi";
         if (message.contentPlain() != null) return message.contentPlain();
-        return plaintext.getOrDefault(message.conversationId(), Map.of()).getOrDefault(message.id(), "Đang chờ khóa để đọc tin nhắn.");
+        var decoded = plaintext.getOrDefault(message.conversationId(), Map.of()).get(message.id());
+        return decoded == null ? "Đang chờ khóa để đọc tin nhắn." : decoded.text();
+    }
+    public Optional<String> searchableText(MessageDto message) {
+        if (message.recalledAt() != null) return Optional.empty();
+        if (message.contentPlain() != null) return Optional.of(message.contentPlain());
+        var decoded = plaintext.getOrDefault(message.conversationId(), Map.of()).get(message.id());
+        return decoded == null || !decoded.readable() ? Optional.empty() : Optional.of(decoded.text());
     }
     public void clearPlaintext(UUID group) { plaintext.remove(group); }
     public void forget(UUID group) {

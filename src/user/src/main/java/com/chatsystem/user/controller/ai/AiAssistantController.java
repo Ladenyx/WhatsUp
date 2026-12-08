@@ -5,6 +5,12 @@ import com.chatsystem.desktop.navigation.ViewController;
 import com.chatsystem.desktop.navigation.ViewInput;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.user.navigation.UserViewInputs;
+import com.chatsystem.user.UserApplication;
+import com.chatsystem.desktop.async.LoadFailure;
+import com.chatsystem.common.dto.ai.AiAssistResponse;
+import java.util.concurrent.CompletableFuture;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.layout.HBox;
 import java.util.List;
 import javafx.application.Platform;
 import javafx.css.PseudoClass;
@@ -27,12 +33,17 @@ public final class AiAssistantController implements ViewController {
 
     @FXML private Label heading;
     @FXML private VBox suggestions;
+    @FXML private Label privacy;
 
     private ViewNavigator navigator;
+    private CompletableFuture<AiAssistResponse> pending;
+    private long generation;
+    private boolean active;
 
     @Override
     public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
         this.navigator = navigator;
+        active = true;
         if (!(input instanceof UserViewInputs.AiAssistant preview)) {
             heading.setText(view.title());
             return;
@@ -42,13 +53,67 @@ public final class AiAssistantController implements ViewController {
         boolean refine = preview.mode() == UserViewInputs.AiMode.REFINE && !draft.isEmpty();
         heading.setText(refine ? "Viết lại bản nháp" : "Gợi ý trả lời");
 
-        var examples = refine ? draftExamples(draft) : REPLY_EXAMPLES;
+        privacy.setVisible(preview.load() != null);
+        privacy.setManaged(preview.load() != null);
+        suggestions.pseudoClassStateChanged(REFINE, refine);
+        if (preview.load() != null) { load(preview); return; }
+        if (UserApplication.isLiveMode()) {
+            showFailure(new IllegalStateException("Mở trợ lý AI từ hội thoại đang chọn."), preview);
+            return;
+        }
+        showOptions(refine ? draftExamples(draft) : REPLY_EXAMPLES, preview);
+    }
+
+    @Override
+    public void onLeave() {
+        active = false;
+        generation++;
+        if (pending != null) pending.cancel(true);
+        navigator = null;
+    }
+
+    private void load(UserViewInputs.AiAssistant input) {
+        if (!input.isCurrent().getAsBoolean()) { close(); return; }
+        long expected = ++generation;
+        var spinner = new ProgressIndicator(); spinner.setPrefSize(18, 18);
+        var loading = new Label("Đang tạo gợi ý..."); loading.getStyleClass().add("chat-caption");
+        suggestions.getChildren().setAll(new HBox(8, spinner, loading));
+        try { pending = input.load().get(); }
+        catch (RuntimeException failure) { showFailure(failure, input); return; }
+        pending.whenComplete((response, error) -> Platform.runLater(() -> {
+            if (!active || expected != generation) return;
+            if (!input.isCurrent().getAsBoolean()) { close(); return; }
+            if (error != null) { showFailure(error, input); return; }
+            if (!response.mode().name().equals(input.mode().name())) {
+                showFailure(new IllegalStateException("Kết quả AI không đúng chế độ yêu cầu."), input);
+                return;
+            }
+            showOptions(response.suggestions(), input);
+        }));
+    }
+
+    private void showFailure(Throwable error, UserViewInputs.AiAssistant input) {
+        var cause = error;
+        while (cause.getCause() != null && (cause instanceof java.util.concurrent.CompletionException
+                || cause instanceof java.util.concurrent.ExecutionException)) cause = cause.getCause();
+        var message = new Label(cause instanceof java.util.concurrent.TimeoutException
+                ? "AI phản hồi quá chậm. Bạn vẫn có thể soạn tin thủ công."
+                : LoadFailure.fromThrowable(error).message());
+        message.setId("aiError"); message.setWrapText(true);
+        message.getStyleClass().addAll("chat-caption", "chat-selection-warning");
+        suggestions.getChildren().setAll(message);
+        if (input.load() != null) {
+            var retry = new Button("Thử lại"); retry.setId("aiRetry"); retry.getStyleClass().add("chat-outline");
+            retry.setOnAction(event -> load(input)); suggestions.getChildren().add(retry);
+        }
+    }
+
+    private void showOptions(List<String> examples, UserViewInputs.AiAssistant preview) {
         var options = examples.stream()
                 .map(example -> option(example, preview))
                 .toList();
-        suggestions.pseudoClassStateChanged(REFINE, refine);
         suggestions.getChildren().setAll(options.stream().map(AiAssistantController::optionRow).toList());
-        Platform.runLater(options.getFirst()::requestFocus);
+        Platform.runLater(() -> { if (active && preview.isCurrent().getAsBoolean()) options.getFirst().requestFocus(); });
     }
 
     private static List<String> draftExamples(String draft) {
@@ -65,8 +130,9 @@ public final class AiAssistantController implements ViewController {
         option.setWrapText(true);
         option.setMaxWidth(Double.MAX_VALUE);
         option.setOnAction(event -> {
+            boolean current = active && preview.isCurrent().getAsBoolean();
             close();
-            preview.useSuggestion().accept(example);
+            if (current) preview.useSuggestion().accept(example);
         });
         return option;
     }
@@ -85,6 +151,6 @@ public final class AiAssistantController implements ViewController {
 
     @FXML
     private void close() {
-        navigator.closePopover();
+        if (navigator != null) navigator.closePopover();
     }
 }
