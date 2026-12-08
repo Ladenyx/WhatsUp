@@ -1,0 +1,20 @@
+$kind: http-request
+name: 04-invalid-profile
+order: 4000
+url: '{{baseUrl}}/profile'
+method: PATCH
+headers:
+  Content-Type: application/json
+  Authorization: 'Bearer {{userToken}}'
+body:
+  type: json
+  content: |-
+    {"fullName":" ","address":null,"dateOfBirth":null,"gender":"OTHER"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('blank name rejected', () => {
+        pm.response.to.have.status(400);
+        pm.expect(pm.response.json().code).to.eql('VALIDATION_ERROR');
+      });

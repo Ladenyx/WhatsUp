@@ -1,6 +1,8 @@
 package com.chatsystem.user.service;
 
 import com.chatsystem.common.api.ApiHeaders;
+import com.chatsystem.common.dto.profile.ProfileData;
+import com.chatsystem.common.dto.profile.ProfileUpdateRequest;
 import com.chatsystem.common.domain.SessionScope;
 import com.chatsystem.common.dto.auth.AuthNextAction;
 import com.chatsystem.common.dto.auth.UsernameAvailabilityResponse;
@@ -94,6 +96,14 @@ public final class UserAuthService {
 
     public CompletableFuture<Void> forcePasswordChange(String token, String password) {
         return restApiClient.postTransitionAsync(AUTH_PATH + "/force-password-change", token, new ForcePasswordChangeRequest(password), Void.class);
+    }
+
+    public CompletableFuture<ProfileData> getProfile() {
+        return restApiClient.getAsync(ApiHeaders.API_V1_PREFIX + "/profile", ProfileData.class);
+    }
+
+    public CompletableFuture<ProfileData> updateProfile(ProfileUpdateRequest request) {
+        return restApiClient.patchAsync(ApiHeaders.API_V1_PREFIX + "/profile", request, ProfileData.class);
     }
 
     public CompletableFuture<Void> logout() {

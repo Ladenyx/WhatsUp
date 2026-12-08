@@ -1,0 +1,12 @@
+$kind: http-request
+name: 07-missing-session
+order: 7000
+url: '{{baseUrl}}/profile'
+method: GET
+headers:
+  Content-Type: application/json
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('missing session rejected', () => pm.response.to.have.status(401));

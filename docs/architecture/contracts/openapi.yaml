@@ -17,6 +17,8 @@ servers:
 tags:
   - name: Auth
     description: Đăng nhập, phiên User/Admin, đăng ký tạm, xác minh email, khôi phục mật khẩu (U-01..U-05, A-SCR-01)
+  - name: Profile
+    description: Xem và cập nhật thông tin cá nhân của phiên User Client hiện tại (U-03, luồng cơ bản)
   - name: Messaging
     description: Hội thoại, lịch sử phân trang cursor, gửi/thu hồi/xóa/tìm tin nhắn 1-1 & nhóm (U-12..U-18, U-24)
   - name: Sync
@@ -308,6 +310,65 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimitedResponse'
         '502':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /profile:
+    get:
+      tags: [Profile]
+      summary: Xem hồ sơ của tài khoản đang đăng nhập
+      operationId: getCurrentProfile
+      description: |
+        Chỉ chấp nhận phiên USER_CLIENT đang hợp lệ; tài khoản đích lấy từ phiên,
+        không nhận userId. Username và email chỉ đọc trong luồng cơ bản U-03.
+        Quy trình đổi email và xác minh email mới là luồng riêng, chưa thuộc operation này.
+      responses:
+        '200':
+          description: Hồ sơ hiện tại từ CSDL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileData'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+    patch:
+      tags: [Profile]
+      summary: Lưu thông tin cá nhân của tài khoản đang đăng nhập
+      operationId: updateCurrentProfile
+      description: |
+        Chỉ chấp nhận phiên USER_CLIENT đang hợp lệ. Gửi toàn bộ nhóm trường có thể sửa;
+        trường tùy chọn bị bỏ qua hoặc null sẽ được xóa. Không thay đổi username, email,
+        mật khẩu hay tài khoản khác bằng payload. Họ tên/địa chỉ được cắt khoảng trắng
+        Unicode hai đầu, kiểm tra độ dài theo code point; không chấp nhận ký tự NUL.
+        Ngày sinh nếu có phải thuộc năm từ 1 và không sau ngày hiện tại ở Asia/Ho_Chi_Minh.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileUpdateRequest'
+            example:
+              fullName: Nguyễn Văn An
+              address: Thành phố Hồ Chí Minh
+              dateOfBirth: '2005-01-15'
+              gender: MALE
+      responses:
+        '200':
+          description: Hồ sơ sau khi lưu, không đổi email hoặc username
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileData'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
           $ref: '#/components/responses/ApiErrorResponse'
 
   /auth/password-resets:
@@ -1257,6 +1318,52 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    ProfileData:
+      type: object
+      required: [username, email, fullName]
+      properties:
+        username:
+          type: string
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        fullName:
+          type: string
+        address:
+          type: [string, 'null']
+        dateOfBirth:
+          type: [string, 'null']
+          format: date
+        gender:
+          oneOf:
+            - $ref: '#/components/schemas/Gender'
+            - type: 'null'
+
+    ProfileUpdateRequest:
+      type: object
+      required: [fullName]
+      properties:
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Bắt buộc, sau cắt khoảng trắng Unicode hai đầu không được rỗng.
+        address:
+          type: [string, 'null']
+          maxLength: 255
+          description: Tùy chọn; chuỗi rỗng sau cắt khoảng trắng được lưu null.
+        dateOfBirth:
+          type: [string, 'null']
+          format: date
+          description: Tùy chọn; năm từ 1, không ở tương lai theo Asia/Ho_Chi_Minh.
+        gender:
+          description: Tùy chọn theo DEC-07, không tự gán giá trị mặc định.
+          oneOf:
+            - $ref: '#/components/schemas/Gender'
+            - type: 'null'
+
     UserRole:
       type: string
       enum: [USER, ADMIN]

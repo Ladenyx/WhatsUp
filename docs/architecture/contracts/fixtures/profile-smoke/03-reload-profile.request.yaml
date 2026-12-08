@@ -1,0 +1,17 @@
+$kind: http-request
+name: 03-reload-profile
+order: 3000
+url: '{{baseUrl}}/profile'
+method: GET
+headers:
+  Content-Type: application/json
+  Authorization: 'Bearer {{userToken}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('saved profile survives reload', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().fullName).to.eql('U03 Smoke');
+        pm.expect(pm.response.json().address).to.eql('Demo address');
+      });
