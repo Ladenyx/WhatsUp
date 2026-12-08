@@ -1,6 +1,8 @@
 package com.chatsystem.user.controller.profile;
 
 import com.chatsystem.common.domain.Gender;
+import com.chatsystem.desktop.client.ApiClientException;
+import com.chatsystem.user.navigation.UserViewInputs;
 import com.chatsystem.common.dto.profile.ProfileData;
 import com.chatsystem.common.dto.profile.ProfileUpdateRequest;
 import com.chatsystem.desktop.async.SubmitActionGuard;
@@ -66,7 +68,7 @@ public final class ProfileController implements ViewController {
     @FXML private RadioButton genderOther;
     private final ToggleGroup gender = new ToggleGroup();
 
-    @FXML private Button changeEmailButton;
+    @FXML private Button changeEmailButton, passwordSave;
     @FXML private VBox emailChangeForm;
     @FXML private TextField newEmail;
     @FXML private PasswordField emailPassword;
@@ -119,6 +121,8 @@ public final class ProfileController implements ViewController {
     private Object loadedProfileSession;
     private ProfileUpdateRequest savedProfile;
     private SubmitActionGuard profileGuard;
+    private SubmitActionGuard securityGuard;
+    private boolean securityBusy;
 
     @FXML
     private void initialize() {
@@ -160,10 +164,27 @@ public final class ProfileController implements ViewController {
         confirmPassword.textProperty().addListener((observable, old, value) -> updateConfirmation());
 
         setupDatePicker();
+        securityGuard = new SubmitActionGuard(this::profileSessionMarker, busy -> {
+            securityBusy = busy;
+            updateSecurityControls();
+            updateProfileControls();
+        });
         profileGuard = new SubmitActionGuard(this::profileSessionMarker, busy -> {
             profileBusy = busy;
             updateProfileControls();
         });
+    }
+
+    private void updateSecurityControls() {
+        boolean unavailable = !profileActive || profileBusy || securityBusy || (liveProfile && (!profileLoaded
+                || !Objects.equals(loadedProfileSession, profileSessionMarker())));
+        passwordSave.setDisable(unavailable);
+        for (var field : List.of(currentPassword, newPassword, confirmPassword, currentPasswordVisible, newPasswordVisible, confirmPasswordVisible)) {
+            field.setDisable(unavailable);
+        }
+        for (var button : List.of(showCurrentPassword, showNewPassword, showConfirmPassword)) {
+            button.setDisable(unavailable);
+        }
     }
 
     private void showIdentity(String name) {
@@ -251,7 +272,7 @@ public final class ProfileController implements ViewController {
     private void updateProfileControls() {
         boolean unavailable = liveProfile && (!profileLoaded
                 || !Objects.equals(loadedProfileSession, profileSessionMarker()));
-        boolean disabled = !profileActive || profileBusy || unavailable;
+        boolean disabled = !profileActive || profileBusy || securityBusy || unavailable;
         fullName.setDisable(disabled);
         address.setDisable(disabled);
         birthDate.setDisable(disabled);
@@ -261,7 +282,8 @@ public final class ProfileController implements ViewController {
         clearGenderButton.setDisable(disabled);
         profileSave.setDisable(disabled);
         profileSave.setText(profileBusy && profileLoaded ? "Đang lưu..." : "Lưu thay đổi");
-        profileRetry.setDisable(profileBusy);
+        profileRetry.setDisable(profileBusy || securityBusy);
+        updateSecurityControls();
     }
 
     private void clearProfileFields() {
@@ -459,13 +481,52 @@ public final class ProfileController implements ViewController {
 
     @FXML
     private void changePassword() {
-        if (!validatePassword()) {
+        if (!profileActive || securityGuard.isSubmitting() || (liveProfile && !profileLoaded) || !validatePassword()) {
             return;
         }
+        passwordNotice.setText("");
+        if (liveProfile) {
+            String current = currentPassword.getText();
+            String next = newPassword.getText();
+            securityGuard.submit(() -> UserApplication.getAuthService(navigator).orElseThrow().changePassword(current, next),
+                    ignored -> passwordChanged(), failure -> {
+                        if (sessionLost(failure)) {
+                            return;
+                        }
+                        if (failure.cause() instanceof ApiClientException error && error.apiError().isPresent()) {
+                            for (var detail : error.apiError().orElseThrow().details()) {
+                                if (detail.field().equals("currentPassword")) {
+                                    currentPasswordError.setText(detail.message());
+                                    return;
+                                }
+                                if (detail.field().equals("newPassword")) {
+                                    newPasswordError.setText(detail.message());
+                                    return;
+                                }
+                            }
+                        }
+                        passwordNotice.setText(failure.message());
+                    });
+            return;
+        }
+        passwordChanged();
+    }
+
+    private void passwordChanged() {
         passwordNotice.setText("Đã đổi mật khẩu");
         currentPassword.clear();
         newPassword.clear();
         confirmPassword.clear();
+    }
+
+    private boolean sessionLost(LoadFailure failure) {
+        if (!failure.isPermissionOrSessionLoss()) {
+            return false;
+        }
+        closeDialog();
+        UserApplication.getAuthService(navigator).ifPresent(auth -> auth.sessionStore().clear());
+        navigator.reset(UserViews.SIGN_IN, new UserViewInputs.SignInReason(failure.message()));
+        return true;
     }
 
     private boolean validatePassword() {
@@ -641,9 +702,11 @@ public final class ProfileController implements ViewController {
         });
 
         if (confirm.showAndWait().orElse(cancel) == proceed) {
+            String hint = username.getText();
             closeDialog();
             if (navigator != null) {
-                navigator.reset(UserViews.FORGOT_PASSWORD);
+                UserApplication.getAuthService(navigator).ifPresent(auth -> auth.logout().exceptionally(failure -> null));
+                navigator.reset(UserViews.FORGOT_PASSWORD, new UserViewInputs.ForgotUsername(hint));
             }
         }
     }
@@ -707,6 +770,7 @@ public final class ProfileController implements ViewController {
     public void onLeave() {
         profileActive = false;
         profileGuard.cancel();
+        securityGuard.cancel();
         profileLoaded = false;
         loadedProfileSession = null;
         if (liveProfile) {

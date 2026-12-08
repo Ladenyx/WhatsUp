@@ -190,7 +190,7 @@
                 <HBox spacing="12" alignment="CENTER_LEFT" styleClass="profile-actions">
                     <Button text="Quên mật khẩu?" onAction="#forgotPassword" styleClass="profile-quiet"/>
                     <Region HBox.hgrow="ALWAYS"/>
-                    <Button id="passwordSave" text="Đổi mật khẩu" onAction="#changePassword"
+                    <Button fx:id="passwordSave" text="Đổi mật khẩu" onAction="#changePassword"
                             styleClass="profile-button,accent"/>
                 </HBox>
             </VBox>

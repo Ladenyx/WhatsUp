@@ -251,6 +251,42 @@ class ProfileLiveUiIT {
         }
     }
 
+    @Test
+    void passwordChangeUsesInlineCurrentPasswordErrorAndKeepsCurrentSession() throws Exception {
+        try (var server = new Fixture(); var view = open(server)) {
+            server.loadRelease.countDown();
+            await(() -> view.text("#fullName").getText().equals("Alice Original"));
+            fx(() -> {
+                view.text("#currentPassword").setText("Current@123");
+                view.text("#newPassword").setText("weak");
+                view.text("#confirmPassword").setText("weak");
+                ((Button) view.root.lookup("#passwordSave")).fire();
+                assertFalse(((Label) view.root.lookup("#newPasswordError")).getText().isEmpty());
+                assertEquals(0, server.passwordCount.get());
+                view.text("#currentPassword").setText("Wrong@123");
+                view.text("#newPassword").setText("Changed@123");
+                view.text("#confirmPassword").setText("Changed@123");
+                ((Button) view.root.lookup("#passwordSave")).fire();
+                for (String id : java.util.List.of("#currentPassword", "#newPassword", "#confirmPassword", "#showCurrentPassword", "#showNewPassword", "#showConfirmPassword", "#passwordSave")) {
+                    assertTrue(view.root.lookup(id).isDisabled(), id);
+                }
+                ((Button) view.root.lookup("#passwordSave")).fire();
+                return null;
+            });
+            await(() -> ((Label) view.root.lookup("#currentPasswordError")).getText().contains("không đúng"));
+            assertEquals(1, server.passwordCount.get());
+            assertTrue(view.service.sessionStore().isAuthenticated());
+            fx(() -> { view.text("#currentPassword").setText("Current@123"); ((Button) view.root.lookup("#passwordSave")).fire(); return null; });
+            await(() -> ((Label) view.root.lookup("#passwordNotice")).getText().equals("Đã đổi mật khẩu"));
+            fx(() -> {
+                for (String id : java.util.List.of("#currentPassword", "#newPassword", "#confirmPassword")) assertEquals("", view.text(id).getText());
+                return null;
+            });
+            assertEquals(2, server.passwordCount.get());
+            assertTrue(view.service.sessionStore().isAuthenticated());
+        }
+    }
+
     private static View open(Fixture fixture) throws Exception {
         return fx(() -> {
             var service = new UserAuthService(new ClientConfig(
@@ -311,12 +347,26 @@ class ProfileLiveUiIT {
         final CountDownLatch responded = new CountDownLatch(1);
         final AtomicInteger status = new AtomicInteger(200);
         final AtomicInteger patchCount = new AtomicInteger();
+        final AtomicInteger passwordCount = new AtomicInteger();
         final AtomicReference<String> saved = new AtomicReference<>(PROFILE);
 
         Fixture() throws Exception {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.setExecutor(executor);
             server.createContext("/api/v1/profile", this::handle);
+            server.createContext("/api/v1/profile/password", exchange -> {
+                passwordCount.incrementAndGet();
+                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                if (body.contains("Wrong@123")) {
+                    byte[] error = ("{\"code\":\"VALIDATION_ERROR\",\"status\":400,\"message\":\"Mật khẩu hiện tại không đúng.\",\"timestamp\":\"2026-12-08T00:00:00Z\",\"path\":\"/profile/password\",\"requestId\":\"test\",\"retryable\":false,\"details\":[{\"field\":\"currentPassword\",\"code\":\"INVALID_PASSWORD\",\"message\":\"Mật khẩu hiện tại không đúng.\"}]}").getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(400, error.length);
+                    exchange.getResponseBody().write(error);
+                } else {
+                    exchange.sendResponseHeaders(204, -1);
+                }
+                exchange.close();
+            });
             server.start();
         }
 
