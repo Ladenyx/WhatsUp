@@ -55,6 +55,8 @@ class DirectChatWorkspaceUiIT {
     private final CountDownLatch socketReady = new CountDownLatch(1);
     private volatile boolean anchorHasMoreNewer;
     private volatile List<MessageDto> latestMessages;
+    private volatile List<MessageDto> anchorMessages;
+    private long eventSequence;
     private UserChatService service;
     private ViewNavigator navigator;
     private DirectChatWorkspace controller;
@@ -99,6 +101,7 @@ class DirectChatWorkspaceUiIT {
         var message = new MessageDto(MESSAGE, CONVERSATION, USER, now, "Existing message",
                 null, null, null, MessageDeliveryState.STORED);
         latestMessages = List.of(message);
+        anchorMessages = latestMessages;
         server.createContext("/api/v1/conversations", exchange -> {
             Object response;
             int status = 200;
@@ -114,7 +117,7 @@ class DirectChatWorkspaceUiIT {
             } else if (exchange.getRequestURI().getPath().endsWith("/messages")) {
                 String query = exchange.getRequestURI().getQuery();
                 if (query.contains("aroundMessageId=")) {
-                    response = new MessageWindowResponse(List.of(message), "older-page", true,
+                    response = new MessageWindowResponse(anchorMessages, "older-page", true,
                             anchorHasMoreNewer ? "newer-page" : null, anchorHasMoreNewer, MESSAGE);
                 } else if (query.contains("cursor=")) {
                     response = new MessageWindowResponse(List.of(message), null, false, "newer-page", true, null);
@@ -145,6 +148,11 @@ class DirectChatWorkspaceUiIT {
             navigator = UserApplication.createNavigator();
             root = FXMLLoader.load(UserApplication.class.getResource(
                     "/com/chatsystem/user/fxml/messaging/conversations.fxml"));
+            root.getStyleClass().add("user-shell");
+            navigator.themes().apply(root);
+            root.getStylesheets().addAll(
+                    UserApplication.class.getResource("/com/chatsystem/user/css/chat-tokens.css").toExternalForm(),
+                    UserApplication.class.getResource("/com/chatsystem/user/css/chat.css").toExternalForm());
             controller = new DirectChatWorkspace(service, navigator, root);
             stage = new Stage();
             stage.setScene(new Scene(root, 1200, 720));
@@ -251,13 +259,16 @@ class DirectChatWorkspaceUiIT {
     }
 
     @Test
-    void nearEndSearchHitKeepsReceivingRealtimeMessages() throws Exception {
+    void nearEndSearchHitKeepsPositionUntilLatestIsClicked() throws Exception {
+        loadLongHistory();
+        anchorMessages = latestMessages;
         openSearchHit(false);
+        assertRealtimeWaitsForLatestClick();
         assertRealtimeMessageAppears();
     }
 
     @Test
-    void pagingNewerToEndResumesRealtimeEvenAfterLoadingOlder() throws Exception {
+    void pagingNewerToEndStillWaitsForLatestClick() throws Exception {
         openSearchHit(true);
         fx(() -> { ((Button) root.lookup("#loadNewerMessages")).fire(); return null; });
         awaitFx(() -> !root.lookup("#loadNewerMessages").isVisible()
@@ -265,26 +276,102 @@ class DirectChatWorkspaceUiIT {
         fx(() -> { ((Button) root.lookup("#loadOlderMessages")).fire(); return null; });
         awaitFx(() -> !root.lookup("#loadOlderMessages").isVisible()
                 && !root.lookup("#loadLatestMessages").isDisabled());
+        assertRealtimeWaitsForLatestClick();
         assertRealtimeMessageAppears();
     }
 
     @Test
-    void olderSearchHitOffersReturnToLatestAndResumesRealtime() throws Exception {
+    void olderSearchHitKeepsPositionUntilLatestIsClicked() throws Exception {
         openSearchHit(true);
-        fx(() -> {
-            var latest = (Button) root.lookup("#loadLatestMessages");
-            assertTrue(latest.isVisible());
-            assertTrue(latest.isManaged());
-            latest.fire();
-            return null;
-        });
-        awaitFx(() -> !root.lookup("#loadLatestMessages").isDisabled());
+        assertRealtimeWaitsForLatestClick();
         assertRealtimeMessageAppears();
     }
 
-    @SuppressWarnings("unchecked")
-    private void openSearchHit(boolean hasMoreNewer) throws Exception {
-        anchorHasMoreNewer = hasMoreNewer;
+    @Test
+    void activeSearchWithoutOpeningResultWaitsForLatestClick() throws Exception {
+        loadLongHistory();
+        runSearch();
+        assertRealtimeWaitsForLatestClick();
+        assertRealtimeMessageAppears();
+    }
+
+    @Test
+    void scrollingUpShowsLatestButtonAndWaitsForClick() throws Exception {
+        loadLongHistory();
+        fx(() -> { ((ScrollPane) root.lookup("#historyScroll")).setVvalue(0.25); return null; });
+        assertRealtimeWaitsForLatestClick();
+        assertRealtimeMessageAppears();
+    }
+
+    private void loadLongHistory() throws Exception {
+        var original = latestMessages.getFirst();
+        var history = new java.util.ArrayList<MessageDto>();
+        history.add(original);
+        for (int index = 1; index < 20; index++) {
+            history.add(new MessageDto(UUID.randomUUID(), CONVERSATION, USER,
+                    original.createdAt().plusSeconds(index), "History message " + index,
+                    null, null, null, MessageDeliveryState.STORED));
+        }
+        latestMessages = List.copyOf(history);
+        fx(() -> { ((Button) root.lookup("#refreshConversations")).fire(); return null; });
+        awaitFx(() -> ((VBox) root.lookup("#messageRows")).getChildren().size() == 20
+                && !root.lookup("#loadLatestMessages").isDisabled());
+        fx(() -> {
+            root.applyCss();
+            root.layout();
+            ((ScrollPane) root.lookup("#historyScroll")).setVvalue(1);
+            return null;
+        });
+    }
+
+    private void assertRealtimeWaitsForLatestClick() throws Exception {
+        // Drain the search highlight's deferred scroll before recording the viewport.
+        fx(() -> { root.applyCss(); root.layout(); return null; });
+        double previousScroll = fx(() -> ((ScrollPane) root.lookup("#historyScroll")).getVvalue());
+        var previousRow = fx(() -> root.lookup("#message-" + MESSAGE));
+        UUID incoming = pushRealtimeMessage();
+        awaitFx(() -> !root.lookup("#loadLatestMessages").isDisabled());
+        fx(() -> {
+            root.applyCss();
+            root.layout();
+            assertEquals(previousScroll, ((ScrollPane) root.lookup("#historyScroll")).getVvalue(), 0.001,
+                    "Incoming messages must not move the viewport while reading history/search");
+            assertSame(previousRow, root.lookup("#message-" + MESSAGE), "Keep the currently displayed history");
+            assertNull(root.lookup("#message-" + incoming), "Only load new messages after Latest is clicked");
+            return null;
+        });
+        assertLatestButtonVisible();
+        fx(() -> { ((Button) root.lookup("#loadLatestMessages")).fire(); return null; });
+        awaitFx(() -> root.lookup("#message-" + incoming) != null
+                && ((ScrollPane) root.lookup("#historyScroll")).getVvalue() == 1
+                && !root.lookup("#loadLatestMessages").isVisible());
+    }
+
+    private void assertLatestButtonVisible() throws Exception {
+        fx(() -> {
+            root.applyCss();
+            root.layout();
+            var button = (Button) root.lookup("#loadLatestMessages");
+            assertTrue(button.isVisible(), "Latest button must stay visible after search or scrolling up");
+            assertTrue(button.isManaged());
+            assertFalse(button.isDisabled());
+            for (javafx.scene.Node node = button; node != null; node = node.getParent()) {
+                assertTrue(node.isVisible(), "Button ancestors must be visible");
+            }
+            var bounds = button.localToScene(button.getBoundsInLocal());
+            assertTrue(bounds.getWidth() > 0 && bounds.getHeight() > 0);
+            assertTrue(bounds.getMinX() >= 0 && bounds.getMaxX() <= root.getScene().getWidth());
+            assertTrue(bounds.getMinY() >= 0 && bounds.getMaxY() <= root.getScene().getHeight());
+            var sendBounds = root.lookup("#sendMessage").localToScene(root.lookup("#sendMessage").getBoundsInLocal());
+            assertEquals(sendBounds.getMaxX(), bounds.getMaxX(), 1,
+                    "Latest button must align with the right edge of Send");
+            assertTrue(bounds.getMaxY() < sendBounds.getMinY(), "Latest button must sit above Send");
+            assertTrue(sendBounds.getMinY() - bounds.getMaxY() <= 48, "Latest button must stay close to Send");
+            return null;
+        });
+    }
+
+    private void runSearch() throws Exception {
         fx(() -> {
             ((TitledPane) root.lookup("#messageSearchPanel")).setExpanded(true);
             ((TextField) root.lookup("#messageSearchQuery")).setText("Existing");
@@ -292,6 +379,12 @@ class DirectChatWorkspaceUiIT {
             return null;
         });
         awaitFx(() -> !((ListView<?>) root.lookup("#messageSearchResults")).getItems().isEmpty());
+    }
+
+    @SuppressWarnings("unchecked")
+    private void openSearchHit(boolean hasMoreNewer) throws Exception {
+        anchorHasMoreNewer = hasMoreNewer;
+        runSearch();
         fx(() -> {
             var results = (ListView<MessageSearchHitDto>) root.lookup("#messageSearchResults");
             results.getSelectionModel().selectFirst();
@@ -308,13 +401,31 @@ class DirectChatWorkspaceUiIT {
     }
 
     private void assertRealtimeMessageAppears() throws Exception {
-        var incoming = new MessageDto(UUID.randomUUID(), CONVERSATION, UUID.randomUUID(), Instant.now().plusSeconds(1),
+        UUID incoming = pushRealtimeMessage();
+        awaitFx(() -> root.lookup("#message-" + incoming) != null);
+    }
+
+    private UUID pushRealtimeMessage() throws Exception {
+        var incoming = new MessageDto(UUID.randomUUID(), CONVERSATION, UUID.randomUUID(),
+                latestMessages.getLast().createdAt().plusSeconds(1),
                 "Realtime after search", null, null, null, MessageDeliveryState.STORED);
-        latestMessages = List.of(latestMessages.getFirst(), incoming);
-        SocketFrameCodec.writeFrame(socketOutput, MAPPER.writeValueAsString(SocketEvent.sequenced(
-                SocketEventType.MESSAGE_CREATED, UUID.randomUUID(), 1, null, Instant.now(),
-                java.util.Map.of("conversationId", CONVERSATION, "messageId", incoming.id()))));
-        awaitFx(() -> root.lookup("#message-" + incoming.id()) != null);
+        var history = new java.util.ArrayList<>(latestMessages);
+        history.add(incoming);
+        latestMessages = List.copyOf(history);
+        var delivered = new CountDownLatch(1);
+        java.util.function.Consumer<SocketEvent<tools.jackson.databind.JsonNode>> listener = event -> {
+            if (event.eventType() == SocketEventType.MESSAGE_CREATED) Platform.runLater(delivered::countDown);
+        };
+        service.addListener(listener);
+        try {
+            SocketFrameCodec.writeFrame(socketOutput, MAPPER.writeValueAsString(SocketEvent.sequenced(
+                    SocketEventType.MESSAGE_CREATED, UUID.randomUUID(), ++eventSequence, null, Instant.now(),
+                    java.util.Map.of("conversationId", CONVERSATION, "messageId", incoming.id()))));
+            assertTrue(delivered.await(5, TimeUnit.SECONDS));
+        } finally {
+            service.removeListener(listener);
+        }
+        return incoming.id();
     }
 
     private DialogPane openDialog(String username) throws Exception {

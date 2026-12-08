@@ -95,7 +95,7 @@ public final class DirectChatWorkspace {
     private boolean active;
     private boolean historyBusy;
     private boolean mutating;
-    private boolean viewingAnchor;
+    private boolean viewingSearchResults;
     private boolean refreshingList;
     private boolean updatingConversations;
     private HistoryLoad historyLoad = HistoryLoad.LATEST;
@@ -320,9 +320,14 @@ public final class DirectChatWorkspace {
         feedback.visibleProperty().bind(feedback.textProperty().isNotEmpty());
         older.setId("loadOlderMessages"); older.getStyleClass().add("chat-outline"); older.setDisable(true);
         older.setOnAction(event -> loadPage(HistoryLoad.OLDER));
-        var paging = new FlowPane(8, 8, older , newer, latest);
+        var paging = new FlowPane(8, 8, older, newer);
         var notice = node(chat, "historyNotice", VBox.class);
         notice.getChildren().setAll(feedback, paging, olderStatus);
+        var historyStack = (StackPane) historyPane.getParent();
+        latest.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        StackPane.setAlignment(latest, Pos.BOTTOM_RIGHT);
+        StackPane.setMargin(latest, new Insets(0, 20, 12, 0));
+        historyStack.getChildren().add(latest);
         historyPane.setEmptyState("Chưa có tin nhắn", "Gửi lời chào để bắt đầu cuộc trò chuyện.");
         historyPane.setOnRetry(() -> loadLatest());
         historyPane.apply(ViewLoadState.empty());
@@ -350,6 +355,9 @@ public final class DirectChatWorkspace {
         older.managedProperty().bind(older.visibleProperty()); older.visibleProperty().bind(older.disabledProperty().not());
         newer.managedProperty().bind(newer.visibleProperty()); newer.visibleProperty().bind(newer.disabledProperty().not());
         latest.managedProperty().bind(latest.visibleProperty());
+        scroll.vvalueProperty().addListener((obs, old, value) -> updateLatestVisibility());
+        scroll.viewportBoundsProperty().addListener((obs, old, value) -> updateLatestVisibility());
+        rows.layoutBoundsProperty().addListener((obs, old, value) -> updateLatestVisibility());
         deleteSelected.setId("deleteSelectedMessages");
         deleteSelected.setOnAction(event -> confirmDelete(List.copyOf(selectedMessageIds)));
         clearHistory.setId("clearHistoryForSelf"); clearHistory.getStyleClass().add("chat-drawer-action");
@@ -439,7 +447,7 @@ public final class DirectChatWorkspace {
 
     private void loadLatest() {
         if (!active || selected == null) return;
-        viewingAnchor = false;
+        viewingSearchResults = false;
         highlightedMessage = null;
         messages.entrySet().removeIf(entry -> entry.getValue().state().isAcceptedByServer());
         selectedMessageIds.clear();
@@ -489,8 +497,6 @@ public final class DirectChatWorkspace {
         if (historyLoad != HistoryLoad.NEWER) nextHistoryCursor = state.data().nextCursor();
         if (historyLoad != HistoryLoad.OLDER) {
             newerHistoryCursor = state.data().newerCursor();
-            // Once this window reaches the end, allow realtime refreshes again.
-            viewingAnchor = state.data().hasMoreNewer();
         }
         updateActions();
         renderMessages(historyLoad == HistoryLoad.LATEST);
@@ -511,6 +517,8 @@ public final class DirectChatWorkspace {
         }
         searchedText = searchText.getText().strip();
         searchedConversation = searchScope.getSelectionModel().getSelectedIndex() == 0 ? selected : null;
+        viewingSearchResults = true;
+        updateActions();
         loadSearch(null);
     }
 
@@ -547,7 +555,7 @@ public final class DirectChatWorkspace {
         var hit = searchResults.getSelectionModel().getSelectedItem();
         if (hit == null || !active) return;
         if (!hit.conversationId().equals(selected)) select(hit.conversationId());
-        viewingAnchor = true;
+        viewingSearchResults = true;
         highlightedMessage = hit.messageId();
         messages.clear();
         selectedMessageIds.clear();
@@ -685,7 +693,7 @@ public final class DirectChatWorkspace {
                 }
                 showFailure(error);
             }
-            renderMessages(!viewingAnchor);
+            renderMessages(!viewingSearchResults);
         }));
     }
 
@@ -695,7 +703,12 @@ public final class DirectChatWorkspace {
         messages.values().stream().sorted(Comparator.comparing(MessageDto::createdAt).thenComparing(message -> message.id().toString()))
                 .forEach(message -> rows.getChildren().add(messageRow(message, user)));
         historyPane.apply(messages.isEmpty() ? ViewLoadState.empty() : ViewLoadState.content(messages));
-        if (bottom) Platform.runLater(() -> { if (active) scroll.setVvalue(1); });
+        if (bottom) Platform.runLater(() -> {
+            if (!active || viewingSearchResults) return;
+            workspace.applyCss();
+            workspace.layout();
+            scroll.setVvalue(scroll.getVmax());
+        });
     }
 
     private Node messageRow(MessageDto message, UUID user) {
@@ -735,10 +748,19 @@ public final class DirectChatWorkspace {
         older.setDisable(selected == null || historyBusy || nextHistoryCursor == null);
         newer.setDisable(selected == null || historyBusy || newerHistoryCursor == null);
         latest.setDisable(selected == null || historyBusy);
-        latest.setVisible(viewingAnchor);
+        updateLatestVisibility();
         clearHistory.setDisable(selected == null || mutating);
         deleteSelected.setText("Xóa phía mình (" + selectedMessageIds.size() + ")");
         deleteSelected.setDisable(mutating || selectedMessageIds.isEmpty());
+    }
+
+    private boolean isHistoryScrolledUp() {
+        return rows.getLayoutBounds().getHeight() > scroll.getViewportBounds().getHeight() + 1
+                && scroll.getVvalue() < scroll.getVmax() - 0.01;
+    }
+
+    private void updateLatestVisibility() {
+        latest.setVisible(selected != null && (viewingSearchResults || highlightedMessage != null || isHistoryScrolledUp()));
     }
 
     private void onEvent(SocketEvent<JsonNode> event) {
@@ -754,7 +776,8 @@ public final class DirectChatWorkspace {
         if (event.eventType() == SocketEventType.MESSAGE_CREATED) {
             UUID conversation = UUID.fromString(event.payload().get("conversationId").asString());
             // Reload visible data from DB: delayed push events must never reintroduce self-deleted content.
-            if (conversation.equals(selected) && !viewingAnchor) {
+            // Keep the displayed search/history window until the user chooses Latest.
+            if (conversation.equals(selected) && !viewingSearchResults && !isHistoryScrolledUp()) {
                 requestHistory(HistoryLoad.LATEST, () -> service.history(conversation, null));
             }
             refreshConversations(null);
