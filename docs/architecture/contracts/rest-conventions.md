@@ -323,7 +323,7 @@ Chi tiết schema request/response cho Đợt 1 nằm tại [openapi.yaml](opena
 
 | Cụm | Đường dẫn chuẩn | Scope | Feature | Phụ trách |
 | --- | --- | --- | --- | --- |
-| Contacts | `GET /api/v1/friends`, `DELETE /api/v1/friends/{friendId}`, `GET /api/v1/users/search`, `GET/POST /api/v1/friend-requests`, `POST /api/v1/friend-requests/{id}/accept\|reject\|cancel`, `GET/POST/DELETE /api/v1/blocks` | `USER_CLIENT` | `U-06`–`U-11` | Bảo |
+| Contacts | `GET /api/v1/friends`, `GET /api/v1/friends/online`, `DELETE /api/v1/friends/{userId}`, `GET /api/v1/users/search`, `GET/POST /api/v1/friend-requests`, `GET /api/v1/friend-requests/{requestId}`, `POST /api/v1/friend-requests/{requestId}/accept\|decline` (alias `reject`), `GET/POST /api/v1/blocks`, `DELETE /api/v1/blocks/{userId}` (alias query `DELETE /blocks?userId=...`) | `USER_CLIENT` | `U-06`–`U-11` | Bảo |
 | Groups | `POST /api/v1/groups`, `PATCH /api/v1/groups/{groupId}`, `POST/DELETE /api/v1/groups/{groupId}/members`, `PATCH /api/v1/groups/{groupId}/members/{userId}/role`, `POST /api/v1/groups/{groupId}/leave` | `USER_CLIENT` | `U-19`–`U-23` | Kiệt |
 | E2EE | `POST/GET /api/v1/e2ee/devices`, `POST /api/v1/e2ee/devices/{deviceId}/trust\|revoke`, `GET/PUT /api/v1/e2ee/backups`, `GET/POST /api/v1/groups/{groupId}/epochs`, `GET/POST /api/v1/groups/{groupId}/epochs/{epochId}/envelopes` | `USER_CLIENT` | `U-25` | Bảo & Kiệt |
 | Spam | `POST /api/v1/spam-reports`, `GET /api/v1/admin/spam-reports`, `GET /api/v1/admin/spam-reports/{reportId}`, `POST /api/v1/admin/spam-reports/{reportId}/review` | `USER_CLIENT` / `ADMIN_APP` | `U-26`, `A-10`, `A-11` | Bảo |

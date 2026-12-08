@@ -687,17 +687,17 @@ paths:
         '403':
           $ref: '#/components/responses/ApiErrorResponse'
 
-  /friends/{friendId}:
+  /friends/{userId}:
     delete:
       tags: [Relationships]
       summary: Hủy kết bạn (U-09)
       description: |
-        Chỉ USER_CLIENT; friendId là UUID tài khoản đối phương, không phải UUID quan hệ.
+        Chỉ USER_CLIENT; userId là UUID tài khoản đối phương, không phải UUID quan hệ.
         Khóa cặp theo DEC-03 rồi xóa quan hệ hai chiều; lặp khi không còn là bạn vẫn trả 204.
         Giữ nguyên lịch sử chat, bản nháp, quan hệ chặn và nhóm chung. Không tự phục hồi tình bạn.
       operationId: unfriend
       parameters:
-        - name: friendId
+        - name: userId
           in: path
           required: true
           schema:
@@ -715,8 +715,6 @@ paths:
         '401':
           $ref: '#/components/responses/ApiErrorResponse'
         '403':
-          $ref: '#/components/responses/ApiErrorResponse'
-        '404':
           $ref: '#/components/responses/ApiErrorResponse'
 
   /users/search:
@@ -984,6 +982,28 @@ paths:
         '404':
           $ref: '#/components/responses/ApiErrorResponse'
 
+    delete:
+      tags: [Relationships]
+      summary: Bỏ chặn qua query userId (alias của DELETE /blocks/{userId})
+      operationId: unblockUserByQuery
+      description: Chỉ USER_CLIENT; cùng transaction, quyền sở hữu chiều chặn và tính idempotent như path alias. Không khôi phục tình bạn/lời mời.
+      parameters:
+        - name: userId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Chiều chặn của mình không còn
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+
   /blocks/{userId}:
     delete:
       tags: [Relationships]
@@ -1003,8 +1023,6 @@ paths:
         '401':
           $ref: '#/components/responses/ApiErrorResponse'
         '403':
-          $ref: '#/components/responses/ApiErrorResponse'
-        '404':
           $ref: '#/components/responses/ApiErrorResponse'
 
   /conversations:
