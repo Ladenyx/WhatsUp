@@ -727,8 +727,8 @@ paths:
         query rỗng hoặc chỉ có @ trả 400 VALIDATION_ERROR. Không trả chính mình, tài khoản không ACTIVE
         hoặc tài khoản có chiều chặn bất kỳ với người tìm; không tiết lộ lý do bị ẩn.
         Trả toàn bộ kết quả, không phân trang; sắp theo lower(fullName), lower(username), userId tăng dần.
-        requestId chỉ khác null với INCOMING/OUTGOING. OUTGOING chỉ hiển thị trạng thái đã gửi,
-        không bổ sung nút hủy ngoài Figma WF-08-07.
+        requestId chỉ khác null với INCOMING/OUTGOING. OUTGOING hiển thị trạng thái đã gửi
+        và cho phép người gửi Thu hồi lời mời theo UC-USR-FRD-03 A4/BR-04.
       operationId: searchRelationshipUsers
       parameters:
         - name: query
@@ -910,6 +910,38 @@ paths:
         Lời mời đã kết thúc trả 200 trạng thái hiện tại, không ghi đè quyết định cũ hoặc tái tạo tình bạn.
         Sai người nhận hoặc không tồn tại đều trả 404. Client chỉ thông báo thành công nếu status khớp thao tác.
       operationId: declineFriendRequest
+      parameters:
+        - $ref: '#/components/parameters/FriendRequestId'
+      responses:
+        '200':
+          description: Lời mời với trạng thái đã lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestDto'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '404':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /friend-requests/{requestId}/cancel:
+    post:
+      tags: [Relationships]
+      summary: Người gửi thu hồi lời mời đang chờ (U-07)
+      description: |
+        Chỉ USER_CLIENT là sender được thao tác; sai người gửi hoặc không tồn tại đều trả 404.
+        Khóa cặp theo DEC-03, đọc lại trạng thái rồi chuyển PENDING sang CANCELLED,
+        cancelReason=SENDER_WITHDREW và ghi resolvedAt. Gọi lặp trả trạng thái hiện tại,
+        không ghi đè quyết định đã có hoặc đổi thời điểm/lý do hủy; không tạo thông báo trùng.
+        Không xóa tình bạn đã được chấp nhận, chat, nhóm hoặc quan hệ chặn.
+        Client chỉ báo thu hồi thành công khi status=CANCELLED và cancelReason=SENDER_WITHDREW;
+        nếu lời mời đã được chấp nhận/từ chối/hủy do chặn thì đối chiếu trạng thái mới nhất.
+        Muốn gửi lại sau thu hồi cần requestId mới. Người nhận không cần online.
+      operationId: cancelFriendRequest
       parameters:
         - $ref: '#/components/parameters/FriendRequestId'
       responses:

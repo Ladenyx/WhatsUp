@@ -3,7 +3,7 @@
 ## Thông tin chung (Metadata)
 
 - **Use Case ID**: UC-USR-FRD-03
-- **Use Case Name**: Gửi lời mời kết bạn
+- **Use Case Name**: Gửi và thu hồi lời mời kết bạn
 - **Author / Create by**: tkiet24
 - **Date Create**: 04/11/2026
 - **Last Updated by / Date**: tkiet24 / 09/11/2026
@@ -34,6 +34,8 @@
 - **A1 — Đã gửi lời mời**: Tại bước 2, đã có lời mời cùng chiều đang chờ. Hệ thống trả trạng thái hiện tại; kết thúc.
 - **A2 — Đã nhận lời mời từ đối phương**: Tại bước 2, hệ thống giữ lời mời nhận vào để người dùng [chấp nhận hoặc từ chối](UC-USR-FRD-04-process-friend-request.md); kết thúc yêu cầu gửi.
 - **A3 — Đã là bạn bè**: Tại bước 2, hệ thống thông báo quan hệ hiện tại; kết thúc.
+- **A4 — Thu hồi lời mời đã gửi**: Từ trạng thái `OUTGOING` trong Tìm người dùng, người gửi chọn **Thu hồi lời mời**. Hệ thống kiểm tra người gửi, khóa cặp theo DEC-03, đọc lại trạng thái và chỉ chuyển lời mời còn `PENDING` sang `CANCELLED`, `cancel_reason = SENDER_WITHDREW`, ghi thời điểm giải quyết. Lời mời không còn trong danh sách nhận của đối phương; không tạo tình bạn hay chiều chặn.
+- **A5 — Lời mời đã được xử lý trước khi thu hồi**: Trả trạng thái hiện tại; không ghi đè `ACCEPTED`, `REJECTED` hoặc `CANCELLED`, không hủy một tình bạn đã hình thành. Client chỉ báo đã thu hồi khi server trả `CANCELLED/SENDER_WITHDREW`.
 
 ### Exception Flows
 
@@ -47,6 +49,12 @@
   - **BR-01**: Hai tài khoản phải khác nhau, được phép tương tác, chưa là bạn, không có quan hệ chặn ở bất kỳ chiều nào và không có lời mời đang chờ giữa hai bên.
   - **BR-02**: Có lời mời nhận vào thì chỉ được chấp nhận hoặc từ chối; không tạo lời mời ngược chiều hay tự chấp nhận.
   - **BR-03**: Người nhận không cần online để nhận lời mời.
+  - **BR-04**: Chỉ người gửi được thu hồi lời mời của mình. Thu hồi không cần người nhận online; không ảnh hưởng chat hoặc nhóm chung. Muốn gửi lại sau khi thu hồi phải tạo lời mời với UUID mới.
+  - **BR-05**: Thu hồi đồng thời với đồng ý, từ chối hoặc chặn được tuần tự hóa bằng cùng khóa cặp. Chỉ chuyển tiếp đầu tiên còn hợp lệ được ghi; yêu cầu lặp không đổi thời điểm/lý do giải quyết hoặc tạo thông báo trùng.
 - **Non-Functional Requirements (NFR)**:
   - **NFR-01**: Server kiểm tra điều kiện tại thời điểm ghi nhận; yêu cầu lặp hoặc đồng thời không tạo lời mời trùng.
   - **NFR-02**: Trạng thái lời mời gửi và nhận phải nhất quán giữa hai bên.
+
+## Ghi chú đồng bộ UI — 09/12/2026
+
+Ưu tiên đặc tả nghiệp vụ theo xác nhận của người phụ trách: bổ sung **Thu hồi lời mời** ở trạng thái đã gửi. Schema đã có `SENDER_WITHDREW` và DEC-03 đã liệt kê `cancelFriendRequest`. Frame WF-08-07 hiện chưa có nút này; cần đồng bộ thiết kế sau, không dùng sự thiếu sót của frame để loại bỏ nghiệp vụ trong docs. Không thêm tab hoặc dialog mới.
