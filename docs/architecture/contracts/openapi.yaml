@@ -18,7 +18,7 @@ tags:
   - name: Auth
     description: Đăng nhập, phiên User/Admin, đăng ký tạm, xác minh email, khôi phục mật khẩu (U-01..U-05, A-SCR-01)
   - name: Profile
-    description: Xem và cập nhật thông tin cá nhân của phiên User Client hiện tại (U-03, luồng cơ bản)
+    description: Xem và cập nhật thông tin cá nhân và đổi mật khẩu của phiên User Client hiện tại (U-03 cơ bản, U-04)
   - name: Messaging
     description: Hội thoại, lịch sử phân trang cursor, gửi/thu hồi/xóa/tìm tin nhắn 1-1 & nhóm (U-12..U-18, U-24)
   - name: Sync
@@ -362,6 +362,35 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProfileData'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /profile/password:
+    post:
+      tags: [Profile]
+      operationId: changeProfilePassword
+      summary: Chủ động đổi mật khẩu (U-04)
+      description: |
+        Cần phiên USER_CLIENT còn sống, ACTIVE và email đã xác minh. Khóa users và kiểm tra lại phiên.
+        Sai currentPassword trả 400 VALIDATION_ERROR với FieldError(currentPassword), không trả 401.
+        Mật khẩu mới tuân thủ đủ 5 quy tắc DEC-07; không trim mật khẩu.
+        Cập nhật password_hash, thu hồi reset token chưa hoàn tất và mọi phiên khác (kể cả ADMIN_APP),
+        giữ phiên USER_CLIENT hiện tại. SESSION_REVOKED chỉ phát sau khi commit thành công.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '204':
+          description: Đã đổi mật khẩu; giữ phiên hiện tại
         '400':
           $ref: '#/components/responses/ApiErrorResponse'
         '401':
@@ -1627,6 +1656,21 @@ components:
           description: Giữ nguyên hoa thường/khoảng trắng; phải có chữ hoa ASCII, chữ thường ASCII, chữ số và ký hiệu ASCII in được (không tính khoảng trắng), theo DEC-07
           minLength: 8
           maxLength: 128
+
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+          writeOnly: true
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          writeOnly: true
+          description: Giữ nguyên khoảng trắng/hoa thường, có chữ hoa ASCII, chữ thường ASCII, chữ số và ký hiệu ASCII in được không tính khoảng trắng (DEC-07).
 
     PasswordResetRequest:
       type: object

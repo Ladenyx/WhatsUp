@@ -2,7 +2,7 @@
 
 Progress tracker for the Java Real-Time Chat System. The project overview and setup instructions are in [README.md](README.md).
 
-**Last updated:** 2026-11-28
+**Last updated:** 2026-12-08
 
 ## Contents
 
@@ -126,7 +126,7 @@ X-02–X-04: Spring Boot server foundation, external configuration loading (`X-0
 | U-01 | Register an account | ✅ | ✅ |
 | U-02 | Log in | ✅ | ✅ |
 | U-03 | Update profile information | ✅ | ⬜ |
-| U-04 | Change password | ✅ | ⬜ |
+| U-04 | Change password | ✅ | ✅ |
 | U-05 | Reset password: random password sent by email | ✅ | ⬜ |
 | **Relationship management** | | | |
 | U-06 | Friend list with name filter and online/offline status | ✅ | ⬜ |

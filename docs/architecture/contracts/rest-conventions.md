@@ -285,6 +285,8 @@ Chi tiết schema request/response cho Đợt 1 nằm tại [openapi.yaml](opena
 | Auth | `POST /api/v1/auth/verify-account-email` | Transition token | `U-02` | Bảo |
 | Auth | `POST /api/v1/auth/password-resets` | Public | `U-05` | Bảo |
 | Auth | `POST /api/v1/auth/force-password-change` | Transition token | `U-05`, `A-04` | Bảo |
+| Profile | `GET/PATCH /api/v1/profile` | `USER_CLIENT` | `U-03` | Bảo |
+| Profile | `POST /api/v1/profile/password` | `USER_CLIENT` | `U-04` | Bảo |
 | Messaging | `GET /api/v1/conversations` | `USER_CLIENT` | `U-14`, `U-SCR-07` | Kiệt |
 | Messaging | `POST /api/v1/conversations/direct` | `USER_CLIENT` | `U-12` | Kiệt |
 | Messaging | `GET /api/v1/conversations/{conversationId}/messages` | `USER_CLIENT` | `U-14`, `U-17`, `U-18` | Kiệt |
@@ -309,7 +311,7 @@ Chi tiết schema request/response cho Đợt 1 nằm tại [openapi.yaml](opena
 
 | Cụm | Đường dẫn chuẩn | Scope | Feature | Phụ trách |
 | --- | --- | --- | --- | --- |
-| Profile | `GET/PATCH /api/v1/profile`, `POST /api/v1/profile/password`, `POST /api/v1/profile/email-change`, `POST /api/v1/profile/email-change/verify` | `USER_CLIENT` | `U-03`, `U-04` | Bảo |
+| Profile | `POST /api/v1/profile/email-change`, `POST /api/v1/profile/email-change/verify` | `USER_CLIENT` | `U-03` | Bảo |
 | Contacts | `GET /api/v1/friends`, `DELETE /api/v1/friends/{friendId}`, `GET /api/v1/users/search`, `GET/POST /api/v1/friend-requests`, `POST /api/v1/friend-requests/{id}/accept\|reject\|cancel`, `GET/POST/DELETE /api/v1/blocks` | `USER_CLIENT` | `U-06`–`U-11` | Bảo |
 | Groups | `POST /api/v1/groups`, `PATCH /api/v1/groups/{groupId}`, `POST/DELETE /api/v1/groups/{groupId}/members`, `PATCH /api/v1/groups/{groupId}/members/{userId}/role`, `POST /api/v1/groups/{groupId}/leave` | `USER_CLIENT` | `U-19`–`U-23` | Kiệt |
 | E2EE | `POST/GET /api/v1/e2ee/devices`, `POST /api/v1/e2ee/devices/{deviceId}/trust\|revoke`, `GET/PUT /api/v1/e2ee/backups`, `GET/POST /api/v1/groups/{groupId}/epochs`, `GET/POST /api/v1/groups/{groupId}/epochs/{epochId}/envelopes` | `USER_CLIENT` | `U-25` | Bảo & Kiệt |
