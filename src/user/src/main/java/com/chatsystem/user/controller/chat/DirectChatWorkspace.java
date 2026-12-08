@@ -349,7 +349,7 @@ public final class DirectChatWorkspace {
         newer.setOnAction(event -> loadPage(HistoryLoad.NEWER)); latest.setOnAction(event -> loadLatest());
         older.managedProperty().bind(older.visibleProperty()); older.visibleProperty().bind(older.disabledProperty().not());
         newer.managedProperty().bind(newer.visibleProperty()); newer.visibleProperty().bind(newer.disabledProperty().not());
-        latest.managedProperty().bind(latest.visibleProperty()); latest.visibleProperty().bind(latest.disabledProperty().not().and(newer.visibleProperty()));
+        latest.managedProperty().bind(latest.visibleProperty());
         deleteSelected.setId("deleteSelectedMessages");
         deleteSelected.setOnAction(event -> confirmDelete(List.copyOf(selectedMessageIds)));
         clearHistory.setId("clearHistoryForSelf"); clearHistory.getStyleClass().add("chat-drawer-action");
@@ -487,7 +487,11 @@ public final class DirectChatWorkspace {
         olderStatus.showIdle();
         state.data().items().forEach(this::storeMessage);
         if (historyLoad != HistoryLoad.NEWER) nextHistoryCursor = state.data().nextCursor();
-        if (historyLoad != HistoryLoad.OLDER) newerHistoryCursor = state.data().newerCursor();
+        if (historyLoad != HistoryLoad.OLDER) {
+            newerHistoryCursor = state.data().newerCursor();
+            // Once this window reaches the end, allow realtime refreshes again.
+            viewingAnchor = state.data().hasMoreNewer();
+        }
         updateActions();
         renderMessages(historyLoad == HistoryLoad.LATEST);
         if (historyLoad == HistoryLoad.OLDER) {
@@ -731,6 +735,7 @@ public final class DirectChatWorkspace {
         older.setDisable(selected == null || historyBusy || nextHistoryCursor == null);
         newer.setDisable(selected == null || historyBusy || newerHistoryCursor == null);
         latest.setDisable(selected == null || historyBusy);
+        latest.setVisible(viewingAnchor);
         clearHistory.setDisable(selected == null || mutating);
         deleteSelected.setText("Xóa phía mình (" + selectedMessageIds.size() + ")");
         deleteSelected.setDisable(mutating || selectedMessageIds.isEmpty());
