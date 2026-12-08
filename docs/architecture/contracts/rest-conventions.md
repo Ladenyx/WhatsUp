@@ -74,6 +74,13 @@ Theo [DEC-06](../../decisions/password-reset-and-email.md) và [DEC-07](../../de
 - Khi gọi `POST /api/v1/auth/login` với `scope = USER_CLIENT`, client gửi kèm `launchId`. Sau khi cấp phiên thành công, Server gọi `public.record_app_open(user_id, launch_id, 'USER_CLIENT')` trong cùng transaction cấp phiên.
 - Reconnect WSS hoặc đăng nhập lại cùng tiến trình tái sử dụng cùng `launchId`, không làm tăng số lượt mở ứng dụng ([Thống kê và thời gian](../../decisions/statistics-and-time.md)).
 
+### 2.6. Bảo mật hồ sơ (`U-03`, `U-04`)
+
+- `POST /profile/password` cần `USER_CLIENT`, tài khoản `ACTIVE`, email đã xác minh; `currentPassword` sai là **400 VALIDATION_ERROR + FieldError(currentPassword)**, không phải mất phiên. Mật khẩu mới giữ nguyên khoảng trắng/hoa thường, đạt đủ 5 quy tắc DEC-07. Trong transaction khóa `users`, kiểm tra lại phiên, đổi hash và thu hồi reset token chưa hoàn tất cùng mọi phiên khác (gồm `ADMIN_APP`), **giữ phiên đang thao tác**. TCP `SESSION_REVOKED` chỉ phát sau commit.
+- `POST /profile/email-change` nhận `newEmail/currentPassword`; email được chuẩn hóa, khác email hiện tại và duy nhất không phân biệt hoa thường. OTP `EMAIL_CHANGE` 6 số được hash, hạn 10 phút; chờ 60 giây, tối đa 5 mã/giờ/tài khoản (kể cả mã đã hủy). `POST /resend` dùng cùng target email và vô hiệu mã cũ; SMTP lỗi rollback. Challenge gồm `maskedEmail`, `codeExpiresAt`, `resendAvailableAt`.
+- `POST /profile/email-change/verify` commit lượt sai, lần thứ 5 vô hiệu mã; mã hết hạn/đã hủy/đã dùng trả `410`. Khi mã đúng, khóa tài khoản trước mã, kiểm tra lại duy nhất (`409 EMAIL_ALREADY_EXISTS`, “Không thể sử dụng email này”), cập nhật email/xác minh/tiêu thụ mã và thu hồi token mật khẩu tạm cũ cùng transaction. Trả `200 ProfileData`; email cũ không đổi trước khi thành công. `DELETE /profile/email-change` hủy mã chờ, trả `204`.
+- Profile OTP thành công trên JavaFX cập nhật `ClientSessionStore`, trở lại workspace và mở lại Hồ sơ; hủy giữ email cũ; `409/410` quay lại Hồ sơ với lỗi, `401/403` xóa phiên và về đăng nhập.
+
 ---
 
 ## 3. Quy ước JSON, Kiểu dữ liệu và Thời gian
@@ -287,6 +294,7 @@ Chi tiết schema request/response cho Đợt 1 nằm tại [openapi.yaml](opena
 | Auth | `POST /api/v1/auth/force-password-change` | Transition token | `U-05`, `A-04` | Bảo |
 | Profile | `GET/PATCH /api/v1/profile` | `USER_CLIENT` | `U-03` | Bảo |
 | Profile | `POST /api/v1/profile/password` | `USER_CLIENT` | `U-04` | Bảo |
+| Profile | `POST/DELETE /api/v1/profile/email-change`, `POST /api/v1/profile/email-change/resend`, `POST /api/v1/profile/email-change/verify` | `USER_CLIENT` | `U-03` | Bảo |
 | Messaging | `GET /api/v1/conversations` | `USER_CLIENT` | `U-14`, `U-SCR-07` | Kiệt |
 | Messaging | `POST /api/v1/conversations/direct` | `USER_CLIENT` | `U-12` | Kiệt |
 | Messaging | `GET /api/v1/conversations/{conversationId}/messages` | `USER_CLIENT` | `U-14`, `U-17`, `U-18` | Kiệt |
@@ -311,7 +319,6 @@ Chi tiết schema request/response cho Đợt 1 nằm tại [openapi.yaml](opena
 
 | Cụm | Đường dẫn chuẩn | Scope | Feature | Phụ trách |
 | --- | --- | --- | --- | --- |
-| Profile | `POST /api/v1/profile/email-change`, `POST /api/v1/profile/email-change/verify` | `USER_CLIENT` | `U-03` | Bảo |
 | Contacts | `GET /api/v1/friends`, `DELETE /api/v1/friends/{friendId}`, `GET /api/v1/users/search`, `GET/POST /api/v1/friend-requests`, `POST /api/v1/friend-requests/{id}/accept\|reject\|cancel`, `GET/POST/DELETE /api/v1/blocks` | `USER_CLIENT` | `U-06`–`U-11` | Bảo |
 | Groups | `POST /api/v1/groups`, `PATCH /api/v1/groups/{groupId}`, `POST/DELETE /api/v1/groups/{groupId}/members`, `PATCH /api/v1/groups/{groupId}/members/{userId}/role`, `POST /api/v1/groups/{groupId}/leave` | `USER_CLIENT` | `U-19`–`U-23` | Kiệt |
 | E2EE | `POST/GET /api/v1/e2ee/devices`, `POST /api/v1/e2ee/devices/{deviceId}/trust\|revoke`, `GET/PUT /api/v1/e2ee/backups`, `GET/POST /api/v1/groups/{groupId}/epochs`, `GET/POST /api/v1/groups/{groupId}/epochs/{epochId}/envelopes` | `USER_CLIENT` | `U-25` | Bảo & Kiệt |

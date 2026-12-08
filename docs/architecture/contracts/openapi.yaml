@@ -18,7 +18,7 @@ tags:
   - name: Auth
     description: Đăng nhập, phiên User/Admin, đăng ký tạm, xác minh email, khôi phục mật khẩu (U-01..U-05, A-SCR-01)
   - name: Profile
-    description: Xem và cập nhật thông tin cá nhân và đổi mật khẩu của phiên User Client hiện tại (U-03 cơ bản, U-04)
+    description: Xem và cập nhật hồ sơ, đổi email có OTP và đổi mật khẩu của phiên User Client hiện tại (U-03, U-04)
   - name: Messaging
     description: Hội thoại, lịch sử phân trang cursor, gửi/thu hồi/xóa/tìm tin nhắn 1-1 & nhóm (U-12..U-18, U-24)
   - name: Sync
@@ -396,6 +396,127 @@ paths:
         '401':
           $ref: '#/components/responses/ApiErrorResponse'
         '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /profile/email-change:
+    post:
+      tags: [Profile]
+      operationId: requestProfileEmailChange
+      summary: Xác thực mật khẩu và gửi OTP tới email mới (U-03)
+      description: |
+        Cần phiên USER_CLIENT hợp lệ, ACTIVE và email đã xác minh. newEmail được trim/chuyển chữ thường,
+        tối đa 254 ký tự, phải khác email hiện tại. Sai currentPassword trả 400 FieldError(currentPassword).
+        Email đã thuộc bất kỳ tài khoản nào trả 409 EMAIL_ALREADY_EXISTS (Không thể sử dụng email này).
+        EMAIL_CHANGE dùng OTP 6 số được hash, hạn 10 phút; giãn cách 60 giây, tối đa 5 mã/giờ/tài khoản.
+        Mã cũ bị vô hiệu trong cùng transaction. SMTP lỗi rollback cả việc cấp mã, email cũ không đổi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeEmailRequest'
+      responses:
+        '200':
+          description: Đã cấp mã tới email mới; chưa đổi email tài khoản
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailChangeChallengeResponse'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+    delete:
+      tags: [Profile]
+      operationId: cancelProfileEmailChange
+      summary: Hủy mã EMAIL_CHANGE đang chờ (U-03)
+      description: Cần phiên USER_CLIENT hợp lệ. Vô hiệu mã chưa dùng; không thay email cũ. Gọi lặp trả 204.
+      responses:
+        '204':
+          description: Đã hủy mã đang chờ
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /profile/email-change/resend:
+    post:
+      tags: [Profile]
+      operationId: resendProfileEmailChange
+      summary: Gửi OTP mới tới target_email của yêu cầu chờ (U-03)
+      description: |
+        Cần phiên USER_CLIENT hợp lệ và mã yêu cầu chưa tiêu thụ/vô hiệu/hết hạn; không có trả 410.
+        Chờ 60 giây, tối đa 5 mã/giờ; 429 có Retry-After. Mã mới hạn 10 phút và thay mã cũ.
+        Kiểm tra lại email chưa thuộc tài khoản khác. SMTP lỗi rollback, không khẳng định đã cấp mã mới.
+      responses:
+        '200':
+          description: Mã mới được cấp cho cùng email đích
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailChangeChallengeResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '503':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /profile/email-change/verify:
+    post:
+      tags: [Profile]
+      operationId: verifyProfileEmailChange
+      summary: Xác minh OTP và cập nhật email (U-03)
+      description: |
+        Cần phiên USER_CLIENT hợp lệ. Sai mã trả 400 và commit failed_attempts; lần thứ 5 vô hiệu mã
+        với thông báo Mã không còn hiệu lực. Mã hết hạn/vô hiệu/đã dùng trả 410 RESOURCE_EXPIRED.
+        Khóa users trước mã, kiểm tra lại email duy nhất không phân biệt hoa thường (409 nếu bị chiếm).
+        Thành công cập nhật email, email_verified_at=COALESCE(email_verified_at, now), consumed_at và
+        thu hồi mọi password_reset_tokens chưa hoàn tất trong cùng transaction; không thu hồi phiên hiện tại.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailCodeRequest'
+      responses:
+        '200':
+          description: Hồ sơ sau khi đổi email thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileData'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '410':
           $ref: '#/components/responses/ApiErrorResponse'
         '503':
           $ref: '#/components/responses/ApiErrorResponse'
@@ -1671,6 +1792,35 @@ components:
           maxLength: 128
           writeOnly: true
           description: Giữ nguyên khoảng trắng/hoa thường, có chữ hoa ASCII, chữ thường ASCII, chữ số và ký hiệu ASCII in được không tính khoảng trắng (DEC-07).
+
+    ChangeEmailRequest:
+      type: object
+      required: [newEmail, currentPassword]
+      properties:
+        newEmail:
+          type: string
+          format: email
+          maxLength: 254
+        currentPassword:
+          type: string
+          minLength: 1
+          writeOnly: true
+
+    EmailChangeChallengeResponse:
+      type: object
+      required: [maskedEmail, codeExpiresAt, resendAvailableAt]
+      properties:
+        maskedEmail:
+          type: string
+          example: n***@example.test
+        codeExpiresAt:
+          type: string
+          format: date-time
+          description: Hạn OTP 10 phút kể từ lúc cấp; Client không hiển thị đếm ngược hết hạn mã.
+        resendAvailableAt:
+          type: string
+          format: date-time
+          description: Chờ ít nhất 60 giây; Server còn kiểm tra giới hạn 5 mã/giờ.
 
     PasswordResetRequest:
       type: object
