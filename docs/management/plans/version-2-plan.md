@@ -68,7 +68,9 @@ Triển khai song song với Giai đoạn 3 sau khi có phiên đăng nhập và
 - [x] **4.4. Nối Dashboard Tổng quan và thống kê (`A-12` đến `A-16`)** *(PR #93: `A-SCR-02`, `A-12`, `A-13`; PR #94: `A-14`, `A-15`, `A-16`)*
   - Nối số liệu thật cho bảng và biểu đồ đăng ký mới, hoạt động và mạng lưới bạn bè. Áp dụng bộ lọc và múi giờ `Asia/Ho_Chi_Minh`, hiển thị đủ 12 tháng (tháng không có dữ liệu ghi 0) và kiểm tra để việc gửi lại tin không làm tăng số liệu. [Thống kê và thời gian](../../decisions/statistics-and-time.md)
 - [ ] **4.5. Chạy tác vụ dọn dữ liệu theo các DEC**
-  - Dọn tài khoản, bản sao lưu khóa và bằng chứng spam theo thời hạn, sau đó kiểm tra lại quyền sau khi dọn và đối chiếu các số liệu thống kê cần giữ.
+  - Cụm 3 đã triển khai trong `server/retention/` trên nhánh `feature/v2-retention-cleanup` (chờ review/merge): purge tài khoản xóa mềm đủ 720 giờ, backup đã thay đủ 720 giờ và auth hết hạn; giữ lịch sử chat/khóa của peer và thống kê. OTP vẫn được giữ trong cửa sổ tính giới hạn gửi 1 giờ, không gia hạn hiệu lực mã.
+  - Scheduler bật bằng `chatsystem.retention.enabled=true`, mặc định tắt để không tự dọn DB local ngoài ý muốn. Đã kiểm chứng unit test, SQL/FK với fixture rollback và startup trên DB hiện có; chưa chạy sweep commit trên dữ liệu local thật. [Hướng dẫn kiểm tra](../../testing/retention-manual-test.md)
+  - Dọn spam 180 ngày và archive trước purge thuộc PR #109; không triển khai lại trong Cụm 3. Trước khi có trigger đó, FK spam hoãn riêng tài khoản còn tham chiếu, không ngăn user khác được purge. Giữ trạng thái mục này chưa hoàn tất cho đến khi tích hợp/review các phần liên quan.
 
 ---
 
