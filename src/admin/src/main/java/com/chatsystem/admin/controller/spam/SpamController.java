@@ -684,6 +684,7 @@ public final class SpamController implements ViewController {
     }
     private void loadLiveReports() {
         if(live==null || !currentSession()) return;
+        String restoreId=activeReport==null?null:activeReport.id();
         long generation=++listGeneration;
         clearLiveDetail();
         reportCount.setText("Đang tải báo cáo");
@@ -705,6 +706,8 @@ public final class SpamController implements ViewController {
             sourceReports.setAll(items.stream().map(preview::summary).toList());
             reportCount.setText(items.size()+" báo cáo");
             reportsTable.setPlaceholder(new Label("Không có báo cáo phù hợp"));
+            if(restoreId!=null) sourceReports.stream().filter(r->r.id().equals(restoreId)).findFirst()
+                    .ifPresent(r->reportsTable.getSelectionModel().select(r));
         }));
     }
     private CompletableFuture<List<AdminSpamReportListItemDto>> loadPages(LocalDate from,LocalDate to,String username,
