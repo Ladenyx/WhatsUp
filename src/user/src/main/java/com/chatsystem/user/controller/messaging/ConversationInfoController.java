@@ -277,7 +277,12 @@ public final class ConversationInfoController implements ViewController {
         liveTasks.track(request).whenComplete((value, error) -> Platform.runLater(() -> {
             if (navigator == null || !group.equals(liveGroupId)) return;
             infoContent.setDisable(false);
-            if (error != null) liveFeedback.setText(LoadFailure.fromThrowable(error).message());
+            if (error != null) {
+                var failure = LoadFailure.fromThrowable(error);
+                liveFeedback.setText(failure.cause() instanceof IllegalStateException
+                        ? Objects.toString(failure.cause().getMessage(), failure.message()) : failure.message());
+                return;
+            }
             loadLiveGroup();
         }));
     }

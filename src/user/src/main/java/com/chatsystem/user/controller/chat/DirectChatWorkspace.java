@@ -72,8 +72,7 @@ public final class DirectChatWorkspace {
     private final Label title;
     private final Label feedback = new Label();
     private final Button send;
-    private final Button aiRefine;
-    private final Button aiRecommend;
+    private final Button aiButton;
     private final Button older = new Button("Tải tin cũ");
     private final Button newer = new Button("Tải tin mới hơn");
     private final Button latest = new Button(null, new FontIcon("fth-arrow-down"));
@@ -140,8 +139,7 @@ public final class DirectChatWorkspace {
         status = node(chat, "conversationStatus", Label.class);
         avatar = node(chat, "conversationAvatar", ConversationAvatar.class);
         send = node(chat, "sendMessage", Button.class);
-        aiRefine = node(chat, "aiRefineButton", Button.class);
-        aiRecommend = node(chat, "aiAssistantButton", Button.class);
+        aiButton = node(chat, "aiAssistantButton", Button.class);
         infoButton = node(chat, "conversationInfo", Button.class);
         historyArea = (VBox) chat.getCenter();
         var historyStack = (StackPane) scroll.getParent();
@@ -395,8 +393,8 @@ public final class DirectChatWorkspace {
             if (event.getCode() == KeyCode.ENTER && !event.isShiftDown()) { event.consume(); sendDraft(); }
         });
         send.setOnAction(event -> sendDraft());
-        aiRefine.setOnAction(event -> openAssistant(AiAssistMode.REFINE, aiRefine));
-        aiRecommend.setOnAction(event -> openAssistant(AiAssistMode.RECOMMEND, aiRecommend));
+        aiButton.setOnAction(event -> openAssistant(
+                draft.getText().isBlank() ? AiAssistMode.RECOMMEND : AiAssistMode.REFINE, aiButton));
         infoButton.setOnAction(event -> showConversationInfo());
 
         newer.setId("loadNewerMessages"); latest.setId("loadLatestMessages");
@@ -426,8 +424,7 @@ public final class DirectChatWorkspace {
                         && message.state().isAcceptedByServer())
                 .sorted(Comparator.comparing(MessageDto::createdAt).thenComparing(message -> message.id().toString()).reversed())
                 .flatMap(message -> service.searchableText(message).filter(text -> !text.isBlank())
-                        .map(text -> new AiAssistContextMessageDto(Objects.equals(user, message.senderUserId()) ? "Bạn"
-                                : groupMemberNames.getOrDefault(message.senderUserId(), title.getText()), message.createdAt(), text)).stream())
+                        .map(text -> new AiAssistContextMessageDto(senderName(message.senderUserId(), user), message.createdAt(), text)).stream())
                 .limit(50).toList().reversed();
     }
 
@@ -862,7 +859,8 @@ public final class DirectChatWorkspace {
             if (error == null) {
                 // An ACK can arrive after deletion on another session. Reload DB rather than restoring its old payload.
                 messages.remove(request.messageId());
-                loadLatest();
+                if (selectedGroup) loadLatestHistory();
+                else loadLatest();
                 refreshConversations(null);
             } else {
                 var previous = messages.get(request.messageId());
@@ -890,8 +888,13 @@ public final class DirectChatWorkspace {
         });
     }
 
+    private String senderName(UUID sender, UUID user) {
+        if (Objects.equals(user, sender)) return "Bạn";
+        return groupMemberNames.getOrDefault(sender, selectedGroup ? "Thành viên cũ" : title.getText());
+    }
+
     private Node messageRow(MessageDto message, UUID user) {
-        String sender = user.equals(message.senderUserId()) ? "Bạn" : groupMemberNames.getOrDefault(message.senderUserId(), title.getText());
+        String sender = senderName(message.senderUserId(), user);
         var display = new ChatMessageRow.Message(message.id().toString(), Objects.toString(service.messageText(message), "Tin đã thu hồi"), message.createdAt(), message.state());
         var row = new ChatMessageRow(display, sender, user.equals(message.senderUserId()), button -> messageMenu(button, message), selectionMode && message.state().isAcceptedByServer(), selectedMessageIds.contains(message.id()), selected -> { if (selected) { if (selectedMessageIds.size() >= 50) { showError("Chỉ chọn tối đa 50 tin."); renderMessages(false); return; } selectedMessageIds.add(message.id()); } else selectedMessageIds.remove(message.id()); updateActions(); });
         row.setId("message-" + message.id());
@@ -930,8 +933,7 @@ public final class DirectChatWorkspace {
         groupInfo.setDisable(selected == null);
         draft.setDisable(selected == null || permissionDenied || (selectedGroup && !service.groupReady(selected)));
         send.setDisable(draft.isDisabled() || draft.getText().isBlank());
-        aiRefine.setDisable(draft.isDisabled() || draft.getText().isBlank());
-        aiRecommend.setDisable(draft.isDisabled() || aiContext().isEmpty());
+        aiButton.setDisable(draft.isDisabled() || (draft.getText().isBlank() && aiContext().isEmpty()));
         deleteSelected.setText("Xóa phía mình (" + selectedMessageIds.size() + ")");
         deleteSelected.setDisable(mutating || selectedMessageIds.isEmpty());
     }

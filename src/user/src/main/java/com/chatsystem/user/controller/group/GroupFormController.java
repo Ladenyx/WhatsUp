@@ -22,6 +22,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import javafx.beans.binding.Bindings;
 import javafx.event.ActionEvent;
@@ -381,7 +382,12 @@ public final class GroupFormController implements DialogViewController {
             if (!liveActive) return;
             liveBusy = false;
             updateFormState();
-            if (error != null) { footnote.setText(LoadFailure.fromThrowable(error).message()); return; }
+            if (error != null) {
+                var failure = LoadFailure.fromThrowable(error);
+                footnote.setText(failure.cause() instanceof IllegalStateException
+                        ? Objects.toString(failure.cause().getMessage(), failure.message()) : failure.message());
+                return;
+            }
             onSaved.accept(group);
             dialog.setResult(result);
             dialog.close();

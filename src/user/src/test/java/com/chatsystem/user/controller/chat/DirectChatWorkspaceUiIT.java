@@ -7,12 +7,17 @@ import com.chatsystem.common.domain.*;
 import com.chatsystem.common.dto.auth.*;
 import com.chatsystem.common.dto.ai.*;
 import com.chatsystem.common.dto.messaging.*;
+import com.chatsystem.common.crypto.GroupCrypto;
+import com.chatsystem.common.dto.e2ee.E2eeModels.*;
+import com.chatsystem.common.dto.group.GroupDetailDto;
 import com.chatsystem.common.socket.*;
 import com.chatsystem.desktop.client.ClientConfig;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.user.UserApplication;
 import com.chatsystem.user.UserViews;
 import com.chatsystem.user.service.UserChatService;
+import com.chatsystem.user.service.UserAuthService;
+import com.chatsystem.user.e2ee.LocalKeyStore;
 import com.sun.net.httpserver.HttpServer;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -20,6 +25,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -28,6 +34,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
@@ -38,6 +45,7 @@ import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.json.JsonMapper;
@@ -50,6 +58,9 @@ class DirectChatWorkspaceUiIT {
     private static final UUID MESSAGE = UUID.randomUUID();
     private static final UUID OTHER_CONVERSATION = UUID.randomUUID();
     private static final UUID OTHER_MESSAGE = UUID.randomUUID();
+    private static final UUID GROUP = UUID.randomUUID();
+    private static final UUID MEMBER = UUID.randomUUID();
+    private static final UUID CANDIDATE = UUID.randomUUID();
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     private HttpServer server;
     private ServerSocket socketServer;
@@ -72,6 +83,11 @@ class DirectChatWorkspaceUiIT {
     private final CountDownLatch aiResponded = new CountDownLatch(1);
     private volatile List<MessageDto> olderMessages;
     private volatile boolean includeOtherConversation;
+    private volatile GroupDetailDto group;
+    private volatile Context groupKeys;
+    private final AtomicInteger groupDetailRequests = new AtomicInteger();
+    private final AtomicInteger historyRequests = new AtomicInteger();
+    @TempDir Path keys;
 
     @BeforeAll
     static void startJavaFx() throws Exception {
@@ -125,6 +141,7 @@ class DirectChatWorkspaceUiIT {
                 response = new CursorPage<>(List.of(new MessageSearchHitDto(
                         MESSAGE, CONVERSATION, USER, now, "Existing message")), null, false);
             } else if (exchange.getRequestURI().getPath().endsWith("/messages")) {
+                historyRequests.incrementAndGet();
                 String query = exchange.getRequestURI().getQuery();
                 if (exchange.getRequestURI().getPath().contains(OTHER_CONVERSATION.toString())) {
                     response = new MessageWindowResponse(List.of(new MessageDto(OTHER_MESSAGE, OTHER_CONVERSATION,
@@ -139,14 +156,39 @@ class DirectChatWorkspaceUiIT {
                     response = new MessageWindowResponse(latestMessages, "older-page", true, null, false, null);
                 }
             } else {
+                var groupSummary = new ConversationSummaryDto(GROUP, ConversationType.GROUP, "Test group",
+                        null, null, true, 0, 2, null, now, now, null);
                 var other = new ConversationSummaryDto(OTHER_CONVERSATION, ConversationType.DIRECT, "Other peer",
                         UUID.randomUUID(), PresenceStatus.OFFLINE, false, 0, 2, "Other conversation message",
                         now.minusSeconds(60), now.minusSeconds(60), null);
-                response = new CursorPage<>(includeOtherConversation ? List.of(summary, other) : List.of(summary), null, false);
+                response = new CursorPage<>(group != null ? List.of(summary, groupSummary)
+                        : includeOtherConversation ? List.of(summary, other) : List.of(summary), null, false);
             }
             byte[] bytes = MAPPER.writeValueAsBytes(response);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(status, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.createContext("/api/v1/e2ee/devices", exchange -> {
+            byte[] bytes = exchange.getRequestBody().readAllBytes();
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.createContext("/api/v1/groups", exchange -> {
+            Object response;
+            if (exchange.getRequestURI().getPath().endsWith("/e2ee")) response = groupKeys;
+            else if (exchange.getRequestURI().getPath().endsWith("/candidates")) {
+                response = List.of(new GroupDetailDto.Candidate(CANDIDATE, "candidate", "New member"));
+            } else {
+                groupDetailRequests.incrementAndGet();
+                response = group;
+            }
+            byte[] bytes = MAPPER.writeValueAsBytes(response);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
             exchange.getResponseBody().write(bytes);
             exchange.close();
         });
@@ -164,9 +206,12 @@ class DirectChatWorkspaceUiIT {
             finally { exchange.close(); aiResponded.countDown(); }
         });
         server.start();
-        service = new UserChatService(new ClientConfig(
+        var config = new ClientConfig(
                 URI.create("http://127.0.0.1:" + server.getAddress().getPort()), "127.0.0.1", socketServer.getLocalPort(),
-                Duration.ofSeconds(1), Duration.ofSeconds(3), null, null));
+                Duration.ofSeconds(1), Duration.ofSeconds(3), null, null);
+        System.setProperty("chatsystem.keys.dir", keys.toString());
+        var auth = new UserAuthService(config);
+        service = UserApplication.newChatSession(auth);
         service.addListener(event -> {
             if (event.eventType() == SocketEventType.SYSTEM_CONNECTED) Platform.runLater(socketReady::countDown);
         });
@@ -176,7 +221,7 @@ class DirectChatWorkspaceUiIT {
         fx(() -> {
             System.setProperty("chatsystem.mock", "false");
             UserApplication.configureClient();
-            navigator = UserApplication.createNavigator();
+            navigator = UserApplication.createNavigator(new UserAuthService(config));
             root = FXMLLoader.load(UserApplication.class.getResource(
                     "/com/chatsystem/user/fxml/messaging/conversations.fxml"));
             root.getStyleClass().add("user-shell");
@@ -211,7 +256,8 @@ class DirectChatWorkspaceUiIT {
                 return null;
             });
         } finally {
-            if (service != null) service.close();
+            UserApplication.closeChatSession();
+            System.clearProperty("chatsystem.keys.dir");
             if (server != null) server.stop(0);
             if (socket != null) socket.close();
             if (socketServer != null) socketServer.close();
@@ -328,10 +374,121 @@ class DirectChatWorkspaceUiIT {
         });
     }
 
+    @Test
+    void oldGroupMessagesUseFormerMemberLabelAfterRemoval() throws Exception {
+        openGroup(true);
+        awaitFx(() -> "Known member".equals(((Label) root.lookup("#message-" + MESSAGE)
+                .lookup(".chat-message-author")).getText()));
+        group = new GroupDetailDto(GROUP, group.name(), USER, group.createdAt(), List.of(group.members().getFirst()));
+        int requests = historyRequests.get();
+        SocketFrameCodec.writeFrame(socketOutput, MAPPER.writeValueAsString(SocketEvent.sequenced(
+                SocketEventType.GROUP_MEMBERS_CHANGED, UUID.randomUUID(), ++eventSequence, null, Instant.now(),
+                MAPPER.valueToTree(java.util.Map.of("conversationId", GROUP)))));
+        awaitFx(() -> historyRequests.get() > requests);
+        awaitFx(() -> "Thành viên cũ".equals(((Label) root.lookup("#message-" + MESSAGE)
+                .lookup(".chat-message-author")).getText()));
+    }
+
+    @Test
+    void groupSendAcknowledgementReloadsHistoryWithoutReloadingGroupHeader() throws Exception {
+        openGroup(true);
+        int detailsBefore = groupDetailRequests.get();
+        int historyBefore = historyRequests.get();
+        fx(() -> { draft().setText("New group message"); ((Button) root.lookup("#sendMessage")).fire(); return null; });
+        socket.setSoTimeout(5000);
+        var command = MAPPER.readTree(SocketFrameCodec.readFrame(new DataInputStream(socket.getInputStream())));
+        var sent = MAPPER.treeToValue(command.path("payload"), SendMessageRequest.class);
+        var stored = new MessageDto(sent.messageId(), GROUP, USER, Instant.now(), "New group message",
+                null, null, null, MessageDeliveryState.STORED);
+        latestMessages = List.of(latestMessages.getFirst(), stored);
+        var statusChanges = new java.util.ArrayList<String>();
+        fx(() -> {
+            ((Label) root.lookup("#conversationStatus")).textProperty().addListener((obs, old, value) -> statusChanges.add(value));
+            return null;
+        });
+        SocketFrameCodec.writeFrame(socketOutput, MAPPER.writeValueAsString(SocketEvent.sequenced(
+                SocketEventType.MESSAGE_ACK, UUID.randomUUID(), ++eventSequence, UUID.fromString(command.path("requestId").asString()),
+                Instant.now(), new SendMessageAckDto(sent.messageId(), GROUP, stored.createdAt(), MessageDeliveryState.STORED, 1))));
+        awaitFx(() -> historyRequests.get() > historyBefore && root.lookup("#message-" + sent.messageId()) != null
+                && ((Label) root.lookup("#message-" + sent.messageId()).lookup(".chat-bubble")).getText().equals("New group message"));
+        fx(() -> {
+            assertEquals(detailsBefore, groupDetailRequests.get(), "ACK should refresh messages without fetching group metadata or keys");
+            assertFalse(statusChanges.contains("Đang tải thông tin nhóm..."));
+            return null;
+        });
+    }
+
     @ParameterizedTest
-    @CsvSource({"aiRefineButton, REFINE", "aiAssistantButton, RECOMMEND"})
-    void twoAiButtonsUseLiveApiAndOnlyInsertSelectedSuggestion(String button, AiAssistMode mode) throws Exception {
-        fx(() -> { ((Button) root.lookup("#" + button)).fire(); return null; });
+    @CsvSource({"ADD", "REMOVE"})
+    void memberChangesKeepSpecificWaitingForKeyErrorVisible(String action) throws Exception {
+        openGroup(false);
+        fx(() -> { ((Button) root.lookup("#conversationInfo")).fire(); return null; });
+        awaitFx(() -> navigator.getRoot().lookup("#liveGroupName") != null);
+        if (action.equals("ADD")) {
+            fx(() -> { ((Button) navigator.getRoot().lookup("#addConversationMember")).fire(); return null; });
+            awaitFx(() -> showingNode("#group-candidate-" + CANDIDATE) != null);
+            fx(() -> {
+                ((CheckBox) showingNode("#group-candidate-" + CANDIDATE)).fire();
+                ((Button) showingNode("#groupFormSubmit")).fire();
+                return null;
+            });
+            awaitFx(() -> showingNode("#footnote") instanceof Label label
+                    && label.getText().equals("Đang chờ khóa nhóm; chưa thể thay đổi thành viên."));
+        } else {
+            fx(() -> { ((Button) navigator.getRoot().lookup("#groupMemberActions-" + MEMBER)).fire(); return null; });
+            awaitFx(() -> showingNode("#removeGroupMember-" + MEMBER) != null);
+            fx(() -> { ((Button) showingNode("#removeGroupMember-" + MEMBER)).fire(); return null; });
+            awaitFx(() -> showingNode("#removeGroupMemberSubmit") != null);
+            fx(() -> { ((Button) showingNode("#removeGroupMemberSubmit")).fire(); return null; });
+            awaitFx(() -> navigator.getRoot().lookup("#liveGroupFeedback") instanceof Label label
+                    && label.getText().equals("Đang chờ khóa nhóm; chưa thể thay đổi thành viên."));
+            // A successful metadata reload must not immediately erase the mutation error.
+            service.groupDetail(GROUP).get(5, TimeUnit.SECONDS);
+            fx(() -> {
+                assertEquals("Đang chờ khóa nhóm; chưa thể thay đổi thành viên.",
+                        ((Label) navigator.getRoot().lookup("#liveGroupFeedback")).getText());
+                return null;
+            });
+        }
+    }
+
+    private void openGroup(boolean hasKey) throws Exception {
+        var now = Instant.now();
+        group = new GroupDetailDto(GROUP, "Test group", USER, now, List.of(
+                new GroupDetailDto.Member(USER, "self", "Self", GroupMemberRole.ADMIN),
+                new GroupDetailDto.Member(MEMBER, "member", "Known member", GroupMemberRole.MEMBER)));
+        var identity = new LocalKeyStore(keys).load(USER);
+        UUID epoch = UUID.randomUUID();
+        groupKeys = new Context(GROUP, true, epoch, List.of(new Epoch(epoch, 1)), List.of(identity.device()),
+                hasKey ? List.of(GroupCrypto.wrap(GROUP, epoch, identity, identity.device(), GroupCrypto.groupKey())) : List.of(), List.of());
+        service.initializeSession().get(5, TimeUnit.SECONDS);
+        latestMessages = List.of(new MessageDto(MESSAGE, GROUP, MEMBER, now, "Existing group message",
+                null, null, null, MessageDeliveryState.STORED));
+        fx(() -> { ((Button) root.lookup("#refreshConversations")).fire(); return null; });
+        awaitFx(() -> conversations().getItems().stream().anyMatch(row -> row.id().equals(GROUP)));
+        fx(() -> { conversations().getSelectionModel().select(conversations().getItems().stream()
+                .filter(row -> row.id().equals(GROUP)).findFirst().orElseThrow()); return null; });
+        awaitFx(() -> root.lookup("#message-" + MESSAGE) != null
+                && root.lookup("#message-" + MESSAGE).lookup(".chat-message-author") != null
+                && ((Label) root.lookup("#conversationTitle")).getText().equals("Test group")
+                && !((Label) root.lookup("#conversationStatus")).getText().equals("Đang tải thông tin nhóm..."));
+    }
+
+    private javafx.scene.Node showingNode(String selector) {
+        return Window.getWindows().stream().filter(Window::isShowing)
+                .map(window -> window.getScene().getRoot().lookup(selector)).filter(java.util.Objects::nonNull)
+                .findFirst().orElse(null);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"Unsent draft|REFINE", "''|RECOMMEND", "'   '|RECOMMEND"}, delimiter = '|')
+    void singleAiButtonChoosesModeFromDraftAndOnlyInsertsSelectedSuggestion(String text, AiAssistMode mode) throws Exception {
+        fx(() -> {
+            draft().setText(text);
+            assertNull(root.lookup("#aiRefineButton"));
+            ((Button) root.lookup("#aiAssistantButton")).fire();
+            return null;
+        });
         awaitFx(() -> aiRequest != null && popupNode("#aiSuggestions") != null
                 && ((VBox) popupNode("#aiSuggestions")).getChildren().size() == 3);
         awaitFx(() -> {
@@ -340,15 +497,34 @@ class DirectChatWorkspaceUiIT {
                     option.localToScene(option.getBoundsInLocal()).getMaxY() <= options.getScene().getHeight());
         });
         assertEquals(mode, aiRequest.mode());
-        assertEquals("Unsent draft", aiRequest.draft());
+        assertEquals(text, aiRequest.draft());
         assertEquals(List.of("Existing message"), aiRequest.contextMessages().stream().map(AiAssistContextMessageDto::text).toList());
         fx(() -> {
-            assertEquals("Unsent draft", draft().getText());
+            assertEquals(text, draft().getText());
             ((Button) popupNode("#aiSuggestions").lookup(".chat-ai-option")).fire();
             assertEquals("AI one", draft().getText());
             assertEquals(1, ((VBox) root.lookup("#messageRows")).getChildren().size(), "Selecting AI must not send a message");
             return null;
         });
+    }
+
+    @Test
+    void aiWithoutContextRequiresDraftButCanStillRefine() throws Exception {
+        latestMessages = List.of();
+        fx(() -> { ((Button) root.lookup("#refreshConversations")).fire(); return null; });
+        awaitFx(() -> ((VBox) root.lookup("#messageRows")).getChildren().isEmpty());
+        fx(() -> {
+            draft().setText("   ");
+            assertTrue(root.lookup("#aiAssistantButton").isDisabled());
+            assertNull(aiRequest);
+            draft().setText("Rewrite this draft");
+            assertFalse(root.lookup("#aiAssistantButton").isDisabled());
+            ((Button) root.lookup("#aiAssistantButton")).fire();
+            return null;
+        });
+        awaitFx(() -> aiRequest != null);
+        assertEquals(AiAssistMode.REFINE, aiRequest.mode());
+        assertTrue(aiRequest.contextMessages().isEmpty());
     }
 
     @Test
@@ -373,7 +549,6 @@ class DirectChatWorkspaceUiIT {
             assertEquals("Unsent draft", draft().getText());
             assertTrue(root.lookup("#sendMessage").isDisabled());
             assertTrue(root.lookup("#aiAssistantButton").isDisabled());
-            assertTrue(root.lookup("#aiRefineButton").isDisabled());
             assertNull(popupNode("#aiAssistant"));
             return null;
         });
@@ -382,7 +557,7 @@ class DirectChatWorkspaceUiIT {
     @Test
     void changingDraftDiscardsPendingAiResult() throws Exception {
         aiGate = new CountDownLatch(1);
-        fx(() -> { ((Button) root.lookup("#aiRefineButton")).fire(); return null; });
+        fx(() -> { ((Button) root.lookup("#aiAssistantButton")).fire(); return null; });
         awaitFx(() -> aiRequest != null);
         fx(() -> { draft().setText("New draft while waiting"); return null; });
         aiGate.countDown();
@@ -397,7 +572,7 @@ class DirectChatWorkspaceUiIT {
         fx(() -> { ((Button) root.lookup("#refreshConversations")).fire(); return null; });
         awaitFx(() -> conversations().getItems().size() == 2);
         aiGate = new CountDownLatch(1);
-        fx(() -> { ((Button) root.lookup("#aiRefineButton")).fire(); return null; });
+        fx(() -> { ((Button) root.lookup("#aiAssistantButton")).fire(); return null; });
         awaitFx(() -> aiRequest != null);
         fx(() -> { conversations().getSelectionModel().select(1); return null; });
         awaitFx(() -> root.lookup("#message-" + OTHER_MESSAGE) != null);

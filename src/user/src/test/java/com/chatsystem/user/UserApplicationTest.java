@@ -619,6 +619,8 @@ class UserApplicationTest {
             while (!onFx(() -> stageRef.get().isFocused()) && System.nanoTime() < focusDeadline) Thread.sleep(25);
             onFx(() -> {
                 var root = navRef.get().getRoot();
+                assertNull(root.lookup("#aiRefineButton"));
+                ((TextArea) root.lookup("#draftField")).clear();
                 ((Button) root.lookup("#aiAssistantButton")).fire();
                 return null;
             });
@@ -640,7 +642,7 @@ class UserApplicationTest {
                 draft.setText("mai mình gửi bản tổng hợp các màn hình. Bạn xem giúp mình phần Hội thoại trước nhé.");
                 root.applyCss();
                 root.layout();
-                ((Button) root.lookup("#aiRefineButton")).fire();
+                ((Button) root.lookup("#aiAssistantButton")).fire();
                 return null;
             });
 

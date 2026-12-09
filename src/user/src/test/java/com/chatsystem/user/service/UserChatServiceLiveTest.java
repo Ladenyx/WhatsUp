@@ -76,7 +76,7 @@ class UserChatServiceLiveTest {
             assertTrue(fx(() -> navigator.getRoot().lookupAll(".chat-message-row").size() > 0));
             assertTrue(fx(() -> navigator.getRoot().lookupAll(".conversation-cell").size() > 0));
             screenshot(stage, "direct");
-            verifyAiButtons(navigator, stage, "direct");
+            verifyAiModes(navigator, stage, "direct");
             fx(() -> { ((javafx.scene.control.TitledPane) navigator.getRoot().lookup("#messageSearchPanel")).setExpanded(true); return null; });
             fx(() -> {
                 ((javafx.scene.control.TextField) navigator.getRoot().lookup("#messageSearchQuery")).setText(text);
@@ -184,7 +184,7 @@ class UserChatServiceLiveTest {
             UUID groupId = fx(() -> ((com.chatsystem.common.dto.messaging.ConversationSummaryDto)
                     ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#conversationItems"))
                             .getSelectionModel().getSelectedItem()).id());
-            verifyAiButtons(navigator, stage, "encrypted-group");
+            verifyAiModes(navigator, stage, "encrypted-group");
             try (var peer = new UserChatService(ClientConfig.fromSystemPropertiesOrDefaults(), keys.resolve("peer"))) {
                 peer.login("user02", "User@123").get(10, TimeUnit.SECONDS);
                 peer.connect().get(10, TimeUnit.SECONDS);
@@ -320,14 +320,14 @@ class UserChatServiceLiveTest {
         screenshot(stage.getScene(), name);
     }
 
-    private static void verifyAiButtons(com.chatsystem.desktop.navigation.ViewNavigator navigator,
+    private static void verifyAiModes(com.chatsystem.desktop.navigation.ViewNavigator navigator,
                                        javafx.stage.Stage stage, String name) throws Exception {
-        for (String button : List.of("aiRefineButton", "aiAssistantButton")) {
-            String draft = "AI smoke draft " + name;
+        for (var mode : List.of(com.chatsystem.common.domain.AiAssistMode.REFINE, com.chatsystem.common.domain.AiAssistMode.RECOMMEND)) {
+            String draft = mode == com.chatsystem.common.domain.AiAssistMode.REFINE ? "AI smoke draft " + name : "";
             int rows = fx(() -> ((javafx.scene.layout.VBox) navigator.getRoot().lookup("#messageRows")).getChildren().size());
             fx(() -> {
                 ((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).setText(draft);
-                var trigger = (javafx.scene.control.Button) navigator.getRoot().lookup("#" + button);
+                var trigger = (javafx.scene.control.Button) navigator.getRoot().lookup("#aiAssistantButton");
                 assertFalse(trigger.isDisabled());
                 trigger.fire();
                 // Desktop focus changes must not dismiss this network smoke test's popover.
@@ -351,7 +351,7 @@ class UserChatServiceLiveTest {
             });
             var popup = fx(() -> windowNode("#aiSuggestions").getScene());
             screenshot(stage, name + "-compose");
-            screenshot(popup, name + "-" + button);
+            screenshot(popup, name + "-" + mode.name().toLowerCase(java.util.Locale.ROOT));
             fx(() -> {
                 assertEquals(draft, ((javafx.scene.control.TextArea) navigator.getRoot().lookup("#draftField")).getText());
                 assertTrue(windowNode("#aiPrivacy").isVisible());

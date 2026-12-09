@@ -69,13 +69,8 @@
             <HBox fx:id="composer" alignment="CENTER_LEFT" spacing="8" fillHeight="false" styleClass="chat-composer">
                 <TextArea fx:id="draftField" id="draftField" promptText="Nhập tin nhắn" wrapText="true"
                           prefRowCount="2" prefHeight="56" minWidth="0" HBox.hgrow="ALWAYS" accessibleText="Soạn tin nhắn"/>
-                <Button fx:id="aiRefineButton" id="aiRefineButton" onAction="#refineDraft"
-                        accessibleText="Viết lại bản nháp bằng AI" styleClass="chat-outline,chat-ai-trigger">
-                    <graphic><FontIcon iconLiteral="fth-edit-2" iconSize="16"/></graphic>
-                    <tooltip><Tooltip text="Viết lại nháp bằng AI. Nháp và tối đa 50 tin đọc được sẽ được gửi tới nhà cung cấp AI."/></tooltip>
-                </Button>
                 <Button fx:id="aiAssistantButton" id="aiAssistantButton" onAction="#openAssistant"
-                        accessibleText="Gợi ý trả lời bằng AI" styleClass="chat-outline,chat-ai-trigger">
+                        accessibleText="Trợ lý AI: gợi ý trả lời hoặc viết lại bản nháp" styleClass="chat-outline,chat-ai-trigger">
                     <graphic>
                         <Region styleClass="chat-icon" mouseTransparent="true">
                             <shape>
@@ -85,7 +80,7 @@
                             </shape>
                         </Region>
                     </graphic>
-                    <tooltip><Tooltip text="Gợi ý trả lời bằng AI. Tối đa 50 tin đọc được sẽ được gửi tới nhà cung cấp AI."/></tooltip>
+                    <tooltip><Tooltip text="AI: nháp trống để gợi ý trả lời, có nội dung để viết lại. Nháp và tối đa 50 tin đọc được sẽ được gửi tới nhà cung cấp AI."/></tooltip>
                 </Button>
                 <Button fx:id="sendButton" id="sendMessage" disable="true" accessibleText="Gửi tin nhắn"
                         styleClass="chat-primary,chat-composer-icon,chat-send">
