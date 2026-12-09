@@ -12,6 +12,7 @@ final class SpamReportViewData {
     private final Map<String,SpamModerationPreview.Review> reviews=new HashMap<>();
     private boolean live;
     void setLive(boolean live) { this.live=live;clear(); }
+    void clearReviews() { reviews.clear(); }
     void clear() { users.clear();reviews.clear(); }
     List<MockSpamReport> reports() { return live?List.of():offline.reports(); }
     MockUser user(String id) {

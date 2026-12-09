@@ -1,6 +1,19 @@
 package com.chatsystem.admin.controller.spam;
 
 import com.chatsystem.admin.AdminViews;
+import com.chatsystem.admin.AdminApplication;
+import com.chatsystem.admin.service.HttpAdminSpamService;
+import com.chatsystem.common.dto.spam.*;
+import com.chatsystem.desktop.async.LoadFailure;
+import javafx.application.Platform;
+import javafx.animation.PauseTransition;
+import javafx.animation.Timeline;
+import javafx.animation.KeyFrame;
+import javafx.util.Duration;
+import java.util.UUID;
+import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import com.chatsystem.admin.mock.SpamModerationPreview;
 import com.chatsystem.admin.navigation.AdminViewInputs;
 import com.chatsystem.desktop.mock.MockData;
@@ -116,13 +129,27 @@ public final class SpamController implements ViewController {
     @FXML private Label reviewedHeader;
     @FXML private Label reviewedNoteText;
 
-    private final SpamModerationPreview preview = new SpamModerationPreview();
+    private final SpamReportViewData preview = new SpamReportViewData();
+    private final javafx.collections.ObservableList<MockSpamReport> sourceReports =
+            FXCollections.observableArrayList(preview.reports());
+    private HttpAdminSpamService live;
+    private volatile long listGeneration;
+    private long detailGeneration;
+    private boolean actionInFlight;
+    private long actionGeneration;
+    private MockSpamReport activeReport;
+    private final PauseTransition searchDelay = new PauseTransition(Duration.millis(180));
+    private final PauseTransition expiryTimer = new PauseTransition();
+    private final Timeline sessionWatch = new Timeline(new KeyFrame(Duration.seconds(1), e -> checkSession()));
+    private String expectedToken;
+    private Dialog<ButtonType> lockDialog;
+
     private final FilteredList<MockSpamReport> filteredReports =
-            new FilteredList<>(FXCollections.observableArrayList(preview.reports()));
+            new FilteredList<>(sourceReports);
     private final SortedList<MockSpamReport> sortedReports = new SortedList<>(filteredReports);
     private DateRange appliedDates = new DateRange(null, null);
 
-    private ViewNavigator navigator;
+    private volatile ViewNavigator navigator;
     private Dialog<ButtonType> evidenceDialog;
 
     @FXML
@@ -171,10 +198,34 @@ public final class SpamController implements ViewController {
     @Override
     public void onEnter(ViewNavigator navigator, View view) {
         this.navigator = navigator;
+        boolean liveMode = AdminApplication.getServices().adminSessionService().isLiveBackend();
+        preview.setLive(liveMode);
+        if (liveMode) {
+            reportCount.textProperty().unbind();
+            expectedToken = sessionToken();
+            live = new HttpAdminSpamService(AdminApplication.getServices().restApiClient());
+            sourceReports.clear();
+            sessionWatch.setCycleCount(Timeline.INDEFINITE);
+            sessionWatch.play();
+            loadLiveReports();
+        } else {
+            live = null;
+            sourceReports.setAll(preview.reports());
+            applyFilter();
+        }
     }
 
     @Override
     public void onLeave() {
+        listGeneration++;
+        detailGeneration++;
+        actionGeneration++;
+        actionInFlight=false;
+        reportInspector.setDisable(false);
+        searchDelay.stop(); expiryTimer.stop(); sessionWatch.stop();
+        if (lockDialog != null) { lockDialog.close(); lockDialog = null; }
+        clearLiveDetail();
+        if (live != null) { sourceReports.clear(); preview.clear(); }
         navigator = null;
         if (evidenceDialog != null) {
             evidenceDialog.close();
@@ -298,6 +349,7 @@ public final class SpamController implements ViewController {
     }
 
     private void showDateError(String message, boolean invalidStart, boolean invalidEnd) {
+        if(live!=null && (invalidStart || invalidEnd)) {listGeneration++;searchDelay.stop();clearLiveDetail();}
         spamDateError.setText(message);
         spamDateError.setVisible(invalidStart || invalidEnd);
         startDateFilter.pseudoClassStateChanged(INVALID, invalidStart);
@@ -305,6 +357,14 @@ public final class SpamController implements ViewController {
     }
 
     private void applyFilter() {
+        if (live != null) {
+            listGeneration++;
+            clearLiveDetail();
+            searchDelay.stop();
+            searchDelay.setOnFinished(event -> loadLiveReports());
+            searchDelay.playFromStart();
+            return;
+        }
         String query = reportedUserFilter.getText() == null ? ""
                 : reportedUserFilter.getText().strip().toLowerCase(Locale.ROOT);
         String usernameQuery = query.startsWith("@") ? query.substring(1) : query;
@@ -353,6 +413,14 @@ public final class SpamController implements ViewController {
     }
 
     private void showReportDetails(MockSpamReport report) {
+        if (live != null) {
+            loadLiveDetail(report);
+            return;
+        }
+        renderReportDetails(report);
+    }
+
+    private void renderReportDetails(MockSpamReport report) {
         if (evidenceDialog != null) {
             evidenceDialog.close();
             evidenceDialog = null;
@@ -484,7 +552,7 @@ public final class SpamController implements ViewController {
     }
 
     private void openEvidenceConversationFor(String focusMessageId) {
-        MockSpamReport report = reportsTable.getSelectionModel().getSelectedItem();
+        MockSpamReport report = live == null ? reportsTable.getSelectionModel().getSelectedItem() : activeReport;
         if (report == null || navigator == null || report.evidence().isEmpty()) {
             return;
         }
@@ -515,7 +583,8 @@ public final class SpamController implements ViewController {
 
     @FXML
     private void openLockConfirmation() {
-        MockSpamReport report = reportsTable.getSelectionModel().getSelectedItem();
+        if (live != null) { lockLiveReportedUser(); return; }
+        MockSpamReport report = live == null ? reportsTable.getSelectionModel().getSelectedItem() : activeReport;
         if (report == null || navigator == null || !preview.canLockReportedAccount(report)) {
             return;
         }
@@ -536,8 +605,8 @@ public final class SpamController implements ViewController {
 
     @FXML
     private void markReviewed() {
-        MockSpamReport report = reportsTable.getSelectionModel().getSelectedItem();
-        if (report == null || preview.status(report) != MockSpamReport.Status.PENDING) {
+        MockSpamReport report = live == null ? reportsTable.getSelectionModel().getSelectedItem() : activeReport;
+        if (report == null || actionInFlight || preview.status(report) != MockSpamReport.Status.PENDING) {
             return;
         }
         String note = reviewNoteField.getText() == null ? "" : reviewNoteField.getText().strip();
@@ -550,6 +619,10 @@ public final class SpamController implements ViewController {
             return;
         }
 
+        if (live != null) {
+            runLiveAction(() -> live.review(UUID.fromString(report.id()), note), ignored -> loadLiveReports());
+            return;
+        }
         preview.markReviewed(report, note);
         applyFilter();
         reportsTable.refresh();
@@ -584,14 +657,131 @@ public final class SpamController implements ViewController {
         }
     }
 
+    private String sessionToken() {
+        return AdminApplication.getServices().sessionStore().sessionToken().orElse("");
+    }
+    private boolean currentSession() { return navigator != null && java.util.Objects.equals(expectedToken,sessionToken()); }
+    private void checkSession() {
+        if (live != null && !currentSession()) {
+            listGeneration++; detailGeneration++;
+            sourceReports.clear();preview.clear();clearLiveDetail();
+            reportCount.setText("Phiên đã thay đổi. Hãy đăng nhập lại.");
+            sessionWatch.stop();
+        }
+    }
+    private void clearLiveDetail() {
+        detailGeneration++;
+        expiryTimer.stop();
+        activeReport=null;
+        if(evidenceDialog!=null) {evidenceDialog.close();evidenceDialog=null;}
+        if(lockDialog!=null) {lockDialog.close();lockDialog=null;}
+        reportInspector.setVisible(false);reportInspector.setManaged(false);
+        unselectedReport.setVisible(true);unselectedReport.setManaged(true);
+        chatPreviewList.getChildren().clear();
+        for(var label:List.of(reportIdTitle,reportTimestamp,reporterName,reporterIdentity,reportedName,
+                reportedIdentity,reportReason,reviewedHeader,reviewedNoteText)) label.setText("");
+        reviewNoteField.clear();preview.clearReviews();
+    }
+    private void loadLiveReports() {
+        if(live==null || !currentSession()) return;
+        long generation=++listGeneration;
+        clearLiveDetail();
+        reportCount.setText("Đang tải báo cáo");
+        reportsTable.setPlaceholder(new Label("Đang tải"));
+        sourceReports.clear();
+        filteredReports.setPredicate(report->true);
+        sortedReports.setComparator(null);
+        int sort=sortOrder.getSelectionModel().getSelectedIndex();
+        String by=sort>=2?"username":"receivedAt";
+        String dir=sort==1 || sort==2?"ASC":"DESC";
+        String user=reportedUserFilter.getText();
+        var toggle=statusFilters.getSelectedToggle();
+        String status=toggle==null || toggle.getUserData()==null?null:toggle.getUserData().toString();
+        var from=appliedDates.start();var to=appliedDates.end();
+        loadPages(from,to,user,status,by,dir,0,new ArrayList<>(),generation).whenComplete((items,error)->Platform.runLater(()->{
+            if(!currentSession() || generation!=listGeneration) return;
+            if(error!=null) {liveFailure(error);return;}
+            preview.clear();
+            sourceReports.setAll(items.stream().map(preview::summary).toList());
+            reportCount.setText(items.size()+" báo cáo");
+            reportsTable.setPlaceholder(new Label("Không có báo cáo phù hợp"));
+        }));
+    }
+    private CompletableFuture<List<AdminSpamReportListItemDto>> loadPages(LocalDate from,LocalDate to,String username,
+            String status,String by,String dir,int page,List<AdminSpamReportListItemDto> rows,long generation) {
+        return live.list(from,to,username,status,by,dir,page).thenCompose(result->{
+            if(generation!=listGeneration || !currentSession()) return CompletableFuture.completedFuture(List.of());
+            rows.addAll(result.items());
+            if(page+1>=result.totalPages()) return CompletableFuture.completedFuture(List.copyOf(rows));
+            return loadPages(from,to,username,status,by,dir,page+1,rows,generation);
+        });
+    }
+    private void loadLiveDetail(MockSpamReport report) {
+        clearLiveDetail();
+        if(report==null || !currentSession()) return;
+        long generation=detailGeneration;
+        reportCount.setText("Đang tải bằng chứng");
+        live.detail(UUID.fromString(report.id())).whenComplete((detail,error)->Platform.runLater(()->{
+            if(!currentSession() || generation!=detailGeneration) return;
+            if(error!=null) {liveFailure(error);return;}
+            activeReport=preview.detail(detail);
+            renderReportDetails(activeReport);
+            reportCount.setText(sourceReports.size()+" báo cáo");
+            long remaining=java.time.Duration.between(Instant.now(),detail.summary().receivedAt().plus(java.time.Duration.ofDays(180))).toMillis();
+            if(remaining<=0) {clearLiveDetail();loadLiveReports();return;}
+            expiryTimer.setDuration(Duration.millis(remaining));
+            expiryTimer.setOnFinished(event->{clearLiveDetail();loadLiveReports();});
+            expiryTimer.playFromStart();
+        }));
+    }
+    private void liveFailure(Throwable error) {
+        var failure=LoadFailure.fromThrowable(error);
+        clearLiveDetail();
+        reportCount.setText(failure.message());
+        reportsTable.setPlaceholder(new Label("Không tải được báo cáo. Đổi bộ lọc hoặc mở lại màn hình để thử lại."));
+        if(failure.isSessionExpired() || failure.isPermissionDenied()) {
+            sourceReports.clear();preview.clear();
+            AdminApplication.getServices().sessionStore().clear();
+            if(navigator!=null) navigator.reset(AdminViews.SIGN_IN);
+        }
+    }
+    private <T> void runLiveAction(java.util.function.Supplier<CompletableFuture<T>> action,Consumer<T> success) {
+        if(actionInFlight || !currentSession()) return;
+        actionInFlight=true;reportInspector.setDisable(true);
+        long generation=detailGeneration;
+        long actionVersion=++actionGeneration;
+        CompletableFuture.supplyAsync(action).thenCompose(java.util.function.Function.identity()).whenComplete((value,error)->Platform.runLater(()->{
+            if(actionVersion!=actionGeneration) return;
+            actionInFlight=false;reportInspector.setDisable(false);
+            if(!currentSession()) return;
+            if(error!=null) {
+                if(generation==detailGeneration) liveFailure(error);
+                return;
+            }
+            success.accept(value);
+        }));
+    }
+    private void lockLiveReportedUser() {
+        var report=activeReport;
+        if(report==null || actionInFlight || !preview.canLockReportedAccount(report)) return;
+        long generation=detailGeneration;
+        runLiveAction(()->live.userDetail(UUID.fromString(report.reportedUserId())),detail->{
+            if(generation!=detailGeneration || activeReport!=report || navigator==null) return;
+            lockDialog=navigator.showModal(AdminViews.CONFIRM_ACTION,new AdminViewInputs.ConfirmAction(
+                    AdminViewInputs.Action.LOCK_REPORTED_USER,report.reportedUserId(),detail,
+                    ()->loadLiveDetail(reportsTable.getSelectionModel().getSelectedItem()),
+                    ()->live.lock(UUID.fromString(report.id()),UUID.fromString(report.reportedUserId()))));
+        });
+    }
+
     private static final class ReportIdentityCell extends TableCell<MockSpamReport, MockSpamReport> {
-        private final SpamModerationPreview preview;
+        private final SpamReportViewData preview;
         private final Label handle = new Label();
         private final Label reportId = new Label();
         private final VBox layout = new VBox(2, handle, reportId);
         private final Tooltip tooltip = new Tooltip();
 
-        private ReportIdentityCell(SpamModerationPreview preview) {
+        private ReportIdentityCell(SpamReportViewData preview) {
             this.preview = preview;
             handle.getStyleClass().add("admin-user-name");
             reportId.getStyleClass().add("caption");

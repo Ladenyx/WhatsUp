@@ -131,7 +131,9 @@ public final class ConfirmActionController implements DialogViewController {
             return;
         }
         submitGuard.submit(
-                () -> executeAction(inputAction.action(), targetUserId, resolvedEmail),
+                () -> inputAction.operation() == null
+                        ? executeAction(inputAction.action(), targetUserId, resolvedEmail)
+                        : inputAction.operation().get(),
                 ignored -> {
                     if (inputAction.onConfirmed() != null) {
                         inputAction.onConfirmed().run();
