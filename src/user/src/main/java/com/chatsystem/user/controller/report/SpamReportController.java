@@ -573,7 +573,7 @@ public final class SpamReportController implements DialogViewController {
         pane.setContent(new VBox(8, title, detail));
 
         ButtonType cancelType = new ButtonType("Hủy", ButtonBar.ButtonData.CANCEL_CLOSE);
-        ButtonType confirmType = new ButtonType("Gửi báo cáo", ButtonBar.ButtonData.OK_DONE);
+        ButtonType confirmType = new ButtonType("Xác nhận", ButtonBar.ButtonData.OK_DONE);
         pane.getButtonTypes().setAll(cancelType, confirmType);
 
         Button cancelButton = (Button) pane.lookupButton(cancelType);
@@ -639,7 +639,7 @@ public final class SpamReportController implements DialogViewController {
             } else if (failure.httpStatus() == 0 || failure.httpStatus() >= 500) {
                 showStatus("Chưa xác nhận được báo cáo",
                         "Yêu cầu có thể đã được tiếp nhận. Kiểm tra kết quả trước khi gửi lại.",
-                        "Kiểm tra lại", this::executeSubmitReport);
+                        "Thử lại", this::executeSubmitReport);
             } else {
                 showStep(pickPane);
                 pickFeedback.setText(failure.message());

@@ -14,7 +14,10 @@ class SpamReportLayoutTest {
         String fxml = markup();
         assertFalse(fxml.contains("chat-report-stepper"));
         assertTrue(fxml.contains("text=\"Đóng\""));
-        assertTrue(fxml.contains("text=\"Sửa lựa chọn / lý do\""));
+        assertTrue(fxml.contains("text=\"Sửa\""));
+        assertTrue(fxml.contains("text=\"Xem trước\""));
+        assertTrue(fxml.contains("text=\"Gửi\""));
+        assertFalse(fxml.contains("Chia sẻ và gửi báo cáo"));
     }
     @Test void previewShowsEvidenceBeforePlaintextConsent() throws Exception {
         String fxml = markup();

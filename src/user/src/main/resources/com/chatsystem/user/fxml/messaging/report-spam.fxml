@@ -39,7 +39,7 @@
         </HBox>
         <HBox fx:id="pickActions" alignment="CENTER_LEFT" spacing="12" styleClass="report-pick-actions">
             <Button fx:id="pickCancelButton" id="reportPickCancel" text="Hủy" prefWidth="100" styleClass="report-secondary"/>
-            <Button fx:id="previewButton" id="reportPreviewSubmit" text="Xem trước bằng chứng" prefWidth="240" styleClass="report-primary"/>
+            <Button fx:id="previewButton" id="reportPreviewSubmit" text="Xem trước" prefWidth="240" styleClass="report-primary"/>
         </HBox>
     </VBox>
     <VBox fx:id="previewPane" styleClass="chat-report-form" minWidth="0" spacing="16" visible="false" managed="false">
@@ -56,8 +56,8 @@
         </ScrollPane>
         <Label fx:id="previewConsentNotice" wrapText="true" minHeight="-Infinity"/>
         <HBox fx:id="previewActions" styleClass="report-preview-actions" alignment="CENTER_LEFT" spacing="12">
-            <Button fx:id="editPickButton" id="reportEditPick" text="Sửa lựa chọn / lý do" prefWidth="220" styleClass="report-secondary"/>
-            <Button fx:id="submitReportButton" id="reportSubmitConfirmed" text="Chia sẻ và gửi báo cáo" prefWidth="260" styleClass="report-primary"/>
+            <Button fx:id="editPickButton" id="reportEditPick" text="Sửa" prefWidth="220" styleClass="report-secondary"/>
+            <Button fx:id="submitReportButton" id="reportSubmitConfirmed" text="Gửi" prefWidth="260" styleClass="report-primary"/>
         </HBox>
     </VBox>
     <VBox fx:id="acceptedPane" styleClass="chat-report-form" minWidth="0" spacing="16" visible="false" managed="false">
@@ -80,7 +80,7 @@
         <Label fx:id="statusMessage" wrapText="true" minHeight="-Infinity" styleClass="report-secondary-text"/>
         <HBox alignment="CENTER_RIGHT" spacing="8">
             <Button fx:id="statusSecondaryButton" text="Đóng" prefWidth="128" styleClass="report-secondary"/>
-            <Button fx:id="statusPrimaryButton" text="Kiểm tra lại" prefWidth="128" styleClass="report-primary"/>
+            <Button fx:id="statusPrimaryButton" text="Thử lại" prefWidth="128" styleClass="report-primary"/>
         </HBox>
     </VBox>
 </StackPane>
