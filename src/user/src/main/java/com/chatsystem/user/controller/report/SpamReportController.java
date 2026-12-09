@@ -51,7 +51,10 @@ public final class SpamReportController implements DialogViewController {
     private static final PseudoClass INVALID = PseudoClass.getPseudoClass("invalid");
     private static final int MAX_SELECTED_MESSAGES = 20;
 
-    public record ReportContext(String conversationId, String conversationTitle) {}
+    public record ReportContext(String conversationId, String conversationTitle,
+                                com.chatsystem.user.messaging.ConversationCatalog localCatalog) {
+        public ReportContext(String conversationId, String conversationTitle) { this(conversationId, conversationTitle, null); }
+    }
 
     // STEP 1 Controls
     @FXML private VBox pickPane;
@@ -137,15 +140,6 @@ public final class SpamReportController implements DialogViewController {
     @Override
     public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
         this.navigator = navigator;
-        var auth = UserApplication.getAuthService(navigator);
-        service = auth.filter(a -> a.sessionStore().isAuthenticated())
-                .<SpamReportService>map(a -> new HttpSpamReportService(
-                        new RestApiClient(ClientConfig.fromSystemPropertiesOrDefaults(), a.sessionStore()),
-                        a.sessionStore(), UserViews.CONVERSATIONS_DATA))
-                .orElseGet(UserApplication::getSpamReportService);
-        submitGuard = new SubmitActionGuard(
-                () -> auth.map(a -> a.sessionStore().sessionToken().orElse("")).orElse("preview"),
-                busy -> { submitReportButton.setDisable(busy); editPickButton.setDisable(busy); });
         if (input instanceof UserViewInputs.ReportSpam reportInput) {
             preselectedIds = reportInput.selectedMessageIds();
             String id = reportInput.conversationId();
@@ -163,6 +157,15 @@ public final class SpamReportController implements DialogViewController {
             context = new ReportContext("conv-group-java", "Nhóm Java");
         }
 
+        var auth = UserApplication.getAuthService(navigator);
+        service = auth.filter(a -> a.sessionStore().isAuthenticated())
+                .<SpamReportService>map(a -> new HttpSpamReportService(
+                        new RestApiClient(ClientConfig.fromSystemPropertiesOrDefaults(), a.sessionStore()),
+                        a.sessionStore(), context.localCatalog() == null ? UserViews.CONVERSATIONS_DATA : context.localCatalog()))
+                .orElseGet(UserApplication::getSpamReportService);
+        submitGuard = new SubmitActionGuard(
+                () -> auth.map(a -> a.sessionStore().sessionToken().orElse("")).orElse("preview"),
+                busy -> { submitReportButton.setDisable(busy); editPickButton.setDisable(busy); });
         String title = context.conversationTitle() != null && !context.conversationTitle().isBlank()
                 ? context.conversationTitle() : "Hội thoại";
         pickHeading.setText("Báo cáo spam · " + title);
