@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -47,4 +48,20 @@ class RetentionRepositoryTest {
         repository.deleteExpiredPasswordTokens(now);
         verify(jdbc).update("DELETE FROM password_reset_tokens WHERE expires_at <= ?", Timestamp.from(now));
     }
+    @Test void candidateSelectionIncludesTheThirtyDayBoundaryAndOnlyDeletedAccounts() {
+        repository.findDeletedAccounts(now);
+        var sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForList(sql.capture(), eq(UUID.class), eq(Timestamp.from(now)));
+        assertTrue(sql.getValue().contains("status = 'DELETED'"));
+        assertTrue(sql.getValue().contains("deleted_at <= ?"));
+    }
+
+    @Test void purgeRechecksEligibilityAndDelegatesToFksWithoutDeletingChatOrAnalytics() {
+        UUID id = UUID.randomUUID();
+        repository.deleteAccount(id, now);
+        verify(jdbc).update("DELETE FROM users WHERE id = ? AND status = 'DELETED' AND deleted_at <= ?",
+                id, Timestamp.from(now));
+        verifyNoMoreInteractions(jdbc);
+    }
+
 }

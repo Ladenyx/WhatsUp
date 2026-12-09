@@ -2,6 +2,8 @@ package com.chatsystem.server.retention;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -42,4 +44,19 @@ public class RetentionRepository {
     public int deleteExpiredPasswordTokens(Instant now) {
         return jdbc.update("DELETE FROM password_reset_tokens WHERE expires_at <= ?", Timestamp.from(now));
     }
+    public List<UUID> findDeletedAccounts(Instant cutoff) {
+        return jdbc.queryForList("""
+                SELECT id FROM users WHERE status = 'DELETED' AND deleted_at <= ?
+                ORDER BY deleted_at, id
+                """, UUID.class, Timestamp.from(cutoff));
+    }
+
+    public int deleteAccount(UUID id, Instant cutoff) {
+        // One parent DELETE lets existing FKs anonymize logs/senders and remove only
+        // this account's credentials/relations/devices. Never DELETE chat or statistics.
+        // PR #109's BEFORE DELETE trigger, when installed, archives linked spam first.
+        return jdbc.update("DELETE FROM users WHERE id = ? AND status = 'DELETED' AND deleted_at <= ?",
+                id, Timestamp.from(cutoff));
+    }
+
 }
