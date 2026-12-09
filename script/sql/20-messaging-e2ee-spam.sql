@@ -196,3 +196,4 @@ COMMENT ON COLUMN messages.crypto_metadata IS
     'Opaque protocol metadata for encrypted messages; no plaintext keys or recovery codes.';
 
 \ir 21-spam-reports.sql
+\ir 22-spam-lifecycle.sql

@@ -76,21 +76,9 @@ public class SpamRepository {
         }
     }
     public void archive(UUID id, Instant now) {
-        jdbc.update("""
-                INSERT INTO spam_report_archives(received_on,reviewed_on,archived_on,review_status,
-                    selected_count,context_count,overlap_count,evidence_count)
-                SELECT (r.received_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
-                    (r.reviewed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
-                    (?::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,r.review_status,
-                    COUNT(*) FILTER(WHERE e.is_selected),COUNT(*) FILTER(WHERE e.is_context),
-                    COUNT(*) FILTER(WHERE e.is_selected AND e.is_context),COUNT(*)
-                FROM spam_reports r JOIN spam_report_evidences e ON e.report_id=r.id
-                WHERE r.id=? GROUP BY r.id
-                """,Timestamp.from(now),id);
-        jdbc.update("INSERT INTO spam_report_request_tombstones(request_digest) VALUES (?) ON CONFLICT DO NOTHING",
-                CanonicalSpamReportEncoder.requestTombstoneDigest(id));
-        jdbc.update("DELETE FROM spam_reports WHERE id=?",id);
+        jdbc.queryForObject("SELECT archive_spam_report(?, ?)",Boolean.class,id,Timestamp.from(now));
     }
+
     private static final String SUMMARY_FROM="""
             FROM spam_reports r JOIN users reporter ON reporter.id=r.reporter_user_id
             JOIN users target ON target.id=r.reported_user_id

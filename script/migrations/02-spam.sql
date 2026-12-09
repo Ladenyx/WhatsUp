@@ -19,11 +19,12 @@ WHERE to_regclass('public.' || name) IS NOT NULL \gset
     \if :spam_absent
         \ir ../sql/21-spam-reports.sql
     \elif :spam_complete
-        \echo Spam schema already present; existing data unchanged.
+        \echo Spam tables already present; installing retention functions without changing rows.
     \else
         DO $$ BEGIN RAISE EXCEPTION 'Partial spam schema: inspect before upgrading'; END $$;
     \endif
 \else
     DO $$ BEGIN RAISE EXCEPTION 'Partial messaging schema: inspect before upgrading'; END $$;
 \endif
+\ir ../sql/22-spam-lifecycle.sql
 COMMIT;
