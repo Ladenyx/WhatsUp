@@ -152,8 +152,12 @@ X-02–X-04: Spring Boot server foundation, external configuration loading (`X-0
 | U-24 | Group chat | ✅ | ⬜ |
 | **Security, moderation and AI** | | | |
 | U-25 | Encrypted group chat | ✅ | ⬜ |
-| U-26 | Report a user for spam | ✅ | ⬜ |
+| U-26 | Report a user for spam | ✅ | ✅ |
 | U-27 | LLM assistant: refine a draft and suggest a reply | ✅ | ⬜ |
+
+U-26 có submit thật, gói bằng chứng đã xác nhận và retry theo DEC-10. Entry point hội thoại thật
+thuộc PR #99, chưa sửa trong cụm này. Dùng manual launcher để nghiệm thu UI trước khi nối entry point.
+[Xem hướng dẫn Cụm 2](docs/testing/spam-manual-test.md).
 
 ### Admin Console (Desktop GUI)
 
@@ -171,14 +175,18 @@ X-02–X-04: Spring Boot server foundation, external configuration loading (`X-0
 | A-08 | Group list: sort by name, creation time; filter by name | ✅ | ⬜ |
 | A-09 | Members and admins of a group | ✅ | ⬜ |
 | **Spam resolution** | | | |
-| A-10 | Spam reports: sort and filter by time, username | ✅ | ⬜ |
-| A-11 | Lock a user's account from a spam report | ✅ | ⬜ |
+| A-10 | Spam reports: sort and filter by time, username | ✅ | ✅ |
+| A-11 | Lock a user's account from a spam report | ✅ | ✅ |
 | **Analytics and data visualization** | | | |
 | A-12 | New registrations in a date range: sort by name, creation time; filter by name | ✅ | ✅ |
 | A-13 | Chart: new registrations per month for a selected year | ✅ | ✅ |
 | A-14 | Friend counts (direct and friends-of-friends): sort, name filter, direct-count filter (`=`, `<`, `>`) | ✅ | ✅ |
 | A-15 | Active users in a date range (app opens, people chatted with, groups chatted in): sort, name filter, activity filter (`=`, `<`, `>`) | ✅ | ✅ |
 | A-16 | Chart: active users per month for a selected year | ✅ | ✅ |
+
+A-10/A-11 đã nối REST cho bảng lọc, bằng chứng, khóa qua A-03 và ghi chú REVIEWED độc lập.
+Có guard 180 ngày, archive/tombstone và purge liên quan. Unit/SQL test pass; manual UI do dev nghiệm thu
+trong [hướng dẫn Cụm 2](docs/testing/spam-manual-test.md).
 
 <p align="right">(<a href="#roadmap">back to top</a>)</p>
 
