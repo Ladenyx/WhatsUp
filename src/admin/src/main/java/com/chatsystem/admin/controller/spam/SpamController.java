@@ -701,7 +701,7 @@ public final class SpamController implements ViewController {
         var from=appliedDates.start();var to=appliedDates.end();
         loadPages(from,to,user,status,by,dir,0,new ArrayList<>(),generation).whenComplete((items,error)->Platform.runLater(()->{
             if(!currentSession() || generation!=listGeneration) return;
-            if(error!=null) {liveFailure(error);return;}
+            if(error!=null) {liveFailure(error,false);return;}
             preview.clear();
             sourceReports.setAll(items.stream().map(preview::summary).toList());
             reportCount.setText(items.size()+" báo cáo");
@@ -726,7 +726,7 @@ public final class SpamController implements ViewController {
         reportCount.setText("Đang tải bằng chứng");
         live.detail(UUID.fromString(report.id())).whenComplete((detail,error)->Platform.runLater(()->{
             if(!currentSession() || generation!=detailGeneration) return;
-            if(error!=null) {liveFailure(error);return;}
+            if(error!=null) {liveFailure(error,true);return;}
             activeReport=preview.detail(detail);
             renderReportDetails(activeReport);
             reportCount.setText(sourceReports.size()+" báo cáo");
@@ -737,7 +737,7 @@ public final class SpamController implements ViewController {
             expiryTimer.playFromStart();
         }));
     }
-    private void liveFailure(Throwable error) {
+    private void liveFailure(Throwable error,boolean fromDetail) {
         var failure=LoadFailure.fromThrowable(error);
         clearLiveDetail();
         reportCount.setText(failure.message());
@@ -746,6 +746,8 @@ public final class SpamController implements ViewController {
             sourceReports.clear();preview.clear();
             AdminApplication.getServices().sessionStore().clear();
             if(navigator!=null) navigator.reset(AdminViews.SIGN_IN);
+        } else if(fromDetail && (failure.httpStatus()==404 || failure.httpStatus()==410)) {
+            loadLiveReports();
         }
     }
     private <T> void runLiveAction(java.util.function.Supplier<CompletableFuture<T>> action,Consumer<T> success) {
@@ -758,7 +760,7 @@ public final class SpamController implements ViewController {
             actionInFlight=false;reportInspector.setDisable(false);
             if(!currentSession()) return;
             if(error!=null) {
-                if(generation==detailGeneration) liveFailure(error);
+                if(generation==detailGeneration) liveFailure(error,true);
                 return;
             }
             success.accept(value);

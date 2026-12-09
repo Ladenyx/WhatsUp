@@ -34,6 +34,15 @@ public final class HttpAdminSpamService {
     }
     public CompletableFuture<AdminUserDetailDto> userDetail(UUID id) { return api.getAsync("/api/v1/admin/users/"+id,AdminUserDetailDto.class); }
     public CompletableFuture<AdminUserDetailDto> lock(UUID reportId,UUID userId) {
-        return api.postAsync("/api/v1/admin/users/"+userId+"/lock?spamReportId="+reportId,null,AdminUserDetailDto.class);
+        // Always reconcile after a missing response before offering another lock attempt.
+        return detail(reportId).thenCompose(report -> {
+            if(!report.summary().reportedUser().id().equals(userId)) {
+                return CompletableFuture.failedFuture(new IllegalArgumentException("Tài khoản không khớp báo cáo."));
+            }
+            if(report.summary().reportedUser().status()==com.chatsystem.common.domain.AccountStatus.LOCKED) {
+                return userDetail(userId);
+            }
+            return api.postAsync("/api/v1/admin/users/"+userId+"/lock?spamReportId="+reportId,null,AdminUserDetailDto.class);
+        });
     }
 }
