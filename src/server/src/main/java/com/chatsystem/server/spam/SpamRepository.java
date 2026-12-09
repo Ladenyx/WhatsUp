@@ -149,4 +149,9 @@ public class SpamRepository {
                 """,admin,Timestamp.from(now),note,id,Timestamp.from(now.minus(Duration.ofDays(180))));
         return findForUpdate(id).orElseThrow().receipt();
     }
+
+    public List<UUID> expiredIds(Instant now) {
+        return jdbc.query("SELECT id FROM spam_reports WHERE received_at<=? ORDER BY received_at,id LIMIT 100",
+                (rs,row)->rs.getObject(1,UUID.class),Timestamp.from(now.minus(Duration.ofDays(180))));
+    }
 }
