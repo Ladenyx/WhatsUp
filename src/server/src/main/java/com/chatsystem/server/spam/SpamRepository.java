@@ -141,4 +141,12 @@ public class SpamRepository {
                 """,(rs,row)->user(rs,""),id);
         return new AdminSpamReportDetailDto(summary,report.conversationId(),report.reason(),evidence,report.receipt(),senders);
     }
+
+    public SpamReportReceiptDto review(UUID id,UUID admin,String note,Instant now) {
+        jdbc.update("""
+                UPDATE spam_reports SET review_status='REVIEWED',reviewed_by_user_id=?,reviewed_at=?,review_note=?
+                WHERE id=? AND review_status='PENDING' AND received_at > ?
+                """,admin,Timestamp.from(now),note,id,Timestamp.from(now.minus(Duration.ofDays(180))));
+        return findForUpdate(id).orElseThrow().receipt();
+    }
 }

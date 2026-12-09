@@ -34,6 +34,32 @@ public class SpamModerationService {
         if(detail==null) throw expired();
         return detail;
     }
+
+    public SpamReportReceiptDto review(AuthenticatedSession session,UUID id,MarkSpamReportReviewedRequest request) {
+        SpamAccess.require(session,SessionScope.ADMIN_APP);
+        if(request==null || request.reviewNote()==null || request.reviewNote().isBlank()) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR,"Nhập ghi chú xử lý.");
+        }
+        var result=tx.execute(status->{
+            var stored=available(id);
+            if(stored==null) return null;
+            if(stored.receipt().reviewStatus()==com.chatsystem.common.domain.SpamReviewStatus.REVIEWED) return stored.receipt();
+            return repo.review(id,session.userId(),request.reviewNote(),clock.instant());
+        });
+        if(result==null) throw expired();
+        return result;
+    }
+    public com.chatsystem.common.dto.admin.AdminUserDetailDto lockReportedUser(AuthenticatedSession session,UUID reportId,UUID userId) {
+        SpamAccess.require(session,SessionScope.ADMIN_APP);
+        var result=tx.execute(status->{
+            var stored=available(reportId);
+            if(stored==null) return null;
+            if(!stored.targetId().equals(userId)) throw new ApiException(ErrorCode.CONFLICT,"Tài khoản không khớp báo cáo.");
+            return users.lockUser(userId);
+        });
+        if(result==null) throw expired();
+        return result;
+    }
     private SpamRepository.Stored available(UUID id) {
         repo.lockRequest(id);
         var stored=repo.findForUpdate(id);

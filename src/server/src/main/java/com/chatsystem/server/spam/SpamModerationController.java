@@ -25,4 +25,17 @@ public class SpamModerationController {
     public AdminSpamReportDetailDto detail(
             @RequestAttribute("com.chatsystem.server.auth.AuthenticatedSession.CURRENT") AuthenticatedSession session,
             @PathVariable UUID reportId) { return service.detail(session,reportId); }
+
+    @PostMapping("/api/v1/admin/spam-reports/{reportId}/review")
+    public SpamReportReceiptDto review(
+            @RequestAttribute("com.chatsystem.server.auth.AuthenticatedSession.CURRENT") AuthenticatedSession session,
+            @PathVariable UUID reportId,@RequestBody MarkSpamReportReviewedRequest request) {
+        return service.review(session,reportId,request);
+    }
+    @PostMapping(value="/api/v1/admin/users/{userId}/lock",params="spamReportId")
+    public com.chatsystem.common.dto.admin.AdminUserDetailDto lockReportedUser(
+            @RequestAttribute("com.chatsystem.server.auth.AuthenticatedSession.CURRENT") AuthenticatedSession session,
+            @PathVariable UUID userId,@RequestParam UUID spamReportId) {
+        return service.lockReportedUser(session,spamReportId,userId);
+    }
 }
