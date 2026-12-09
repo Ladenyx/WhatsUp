@@ -1070,6 +1070,10 @@ paths:
       operationId: lockAdminUser
       parameters:
         - $ref: '#/components/parameters/UserId'
+        - name: spamReportId
+          in: query
+          description: A-11 truyền mã hồ sơ; server kiểm tra hạn và userId trước khi khóa, không đổi trạng thái báo cáo.
+          schema: {type: string, format: uuid}
       responses:
         '200':
           description: Tài khoản đã chuyển sang trạng thái LOCKED
@@ -1363,6 +1367,48 @@ paths:
               schema:
                 $ref: '#/components/schemas/AdminMonthlySeriesDto'
 
+  /admin/spam-reports:
+    get:
+      tags: [Spam]
+      summary: Tra cứu hồ sơ spam còn hạn (A-10)
+      operationId: listAdminSpamReports
+      description: ADMIN_APP + ADMIN. Chỉ metadata, không bằng chứng; loại hồ sơ hết 4320 giờ. Username là tài khoản bị báo cáo. Ngày theo Asia/Ho_Chi_Minh, đến trước 00h ngày kế tiếp.
+      parameters:
+        - {name: fromDate, in: query, schema: {type: string, format: date}}
+        - {name: toDate, in: query, schema: {type: string, format: date}}
+        - {name: username, in: query, schema: {type: string}}
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/SpamReviewStatus'}}
+        - {name: sortBy, in: query, schema: {type: string, enum: [receivedAt, username], default: receivedAt}}
+        - {name: sortDir, in: query, schema: {type: string, enum: [ASC, DESC], default: DESC}}
+        - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: Trang kết quả, giữ bộ lọc nếu rỗng
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminSpamReportPage'}
+        '400': {$ref: '#/components/responses/ApiErrorResponse'}
+        '401': {$ref: '#/components/responses/ApiErrorResponse'}
+        '403': {$ref: '#/components/responses/ApiErrorResponse'}
+
+  /admin/spam-reports/{reportId}:
+    get:
+      tags: [Spam]
+      summary: Xem snapshot bằng chứng được chia sẻ (A-10)
+      operationId: getAdminSpamReport
+      description: Không mở lịch sử hội thoại hoặc giải mã E2EE. Hồ sơ quá hạn được archive cùng tombstone rồi trả 410; không trả dữ liệu gốc.
+      parameters:
+        - {name: reportId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Chi tiết không làm thay đổi trạng thái
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminSpamReportDetailDto'}
+        '404': {$ref: '#/components/responses/ApiErrorResponse'}
+        '410': {$ref: '#/components/responses/ApiErrorResponse'}
+
   /admin/spam-reports/{reportId}/review:
     post:
       tags: [Spam]
@@ -1383,7 +1429,7 @@ paths:
               $ref: '#/components/schemas/MarkSpamReportReviewedRequest'
       responses:
         '200':
-          description: Báo cáo đã ở trạng thái REVIEWED
+          description: Trả REVIEWED hiện tại kể cả Admin khác đã xử lý; không ghi đè (DEC-10)
           content:
             application/json:
               schema:
@@ -2252,6 +2298,44 @@ components:
           format: date-time
         reviewNote:
           type: [string, 'null']
+
+    SpamReportUserDto:
+      type: object
+      required: [id, username, fullName, role, status]
+      properties:
+        id: {type: string, format: uuid}
+        username: {type: string}
+        fullName: {type: string}
+        role: {type: string, enum: [USER, ADMIN]}
+        status: {type: string, enum: [ACTIVE, LOCKED, DELETED]}
+    AdminSpamReportListItemDto:
+      type: object
+      required: [reportId, reporter, reportedUser, receivedAt, reviewStatus]
+      properties:
+        reportId: {type: string, format: uuid}
+        reporter: {$ref: '#/components/schemas/SpamReportUserDto'}
+        reportedUser: {$ref: '#/components/schemas/SpamReportUserDto'}
+        receivedAt: {type: string, format: date-time}
+        reviewStatus: {$ref: '#/components/schemas/SpamReviewStatus'}
+    AdminSpamReportPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AdminSpamReportListItemDto'}}
+        page: {type: integer}
+        size: {type: integer}
+        totalItems: {type: integer, format: int64}
+        totalPages: {type: integer}
+    AdminSpamReportDetailDto:
+      type: object
+      required: [summary, conversationId, reason, evidence, receipt, senders]
+      properties:
+        summary: {$ref: '#/components/schemas/AdminSpamReportListItemDto'}
+        conversationId: {type: string, format: uuid}
+        reason: {type: string}
+        evidence: {type: array, items: {$ref: '#/components/schemas/SpamEvidenceItemDto'}}
+        receipt: {$ref: '#/components/schemas/SpamReportReceiptDto'}
+        senders: {type: array, items: {$ref: '#/components/schemas/SpamReportUserDto'}}
 
     MarkSpamReportReviewedRequest:
       type: object

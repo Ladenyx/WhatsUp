@@ -262,7 +262,7 @@ Theo mục 1.3 và mục 2.2 của kế hoạch Version 2, bảng danh sách bê
 | Gửi tin nhắn (`U-12`, `U-13`, `U-24`) | Client tạo UUID (`messageId`) | Trả lại tin đã lưu (`createdAt` gốc); **không** tạo tin thứ hai và **không** tăng `message_send_events` | `409 IDEMPOTENCY_CONFLICT` |
 | Gửi lời mời kết bạn (`U-07`) | Client tạo UUID (`requestId`) | Trả lại lời mời đã tạo với `requestId` đó | `409 IDEMPOTENCY_CONFLICT` |
 | Gửi báo cáo spam (`U-26`) | Client tạo UUID (`reportId`) | Đối chiếu `SHA-256` trên DEC-10 canonical bytes; khớp và chưa hết hạn/purge thì trả biên nhận cũ | Khác fingerprint → `409 IDEMPOTENCY_CONFLICT`; đã vào tombstone → `410 RESOURCE_EXPIRED` |
-| Đánh dấu đã xử lý spam (`A-10`) | `reportId` | Cùng admin lặp lại trả trạng thái `REVIEWED` hiện tại; admin khác gửi lên bản đã `REVIEWED` trả `409 ALREADY_REVIEWED` | Không cho ghi đè ghi chú/người xử lý |
+| Đánh dấu đã xử lý spam (`A-10`) | `reportId` | Mọi yêu cầu trên bản đã `REVIEWED` trả trạng thái hiện tại theo DEC-10 | Không cho ghi đè ghi chú/người xử lý |
 | Ghi nhận mở app (`U-02`) | Client tạo UUID (`launchId`) | `(account_key, launch_id)` duy nhất trong `app_open_events`; gọi lại giữ nguyên `opened_at` gốc | N/A |
 | Đăng ký tài khoản (`U-01`) & Quên mật khẩu (`U-05`) | Server tạo UUID | **Không tự động retry** khi chưa rõ kết quả (DEC-02). Riêng `POST /api/v1/auth/password-resets` bỏ gợi ý `maskedEmail`, trả đồng nhất `202 Accepted` để chống dò tài khoản và áp dụng giới hạn tốc độ theo cả IP / cặp `(username, email)` lẫn theo tài khoản (60 giây / tối đa 5 lần/giờ theo DEC-06) để `429` không làm lộ tồn tại tài khoản | N/A |
 
