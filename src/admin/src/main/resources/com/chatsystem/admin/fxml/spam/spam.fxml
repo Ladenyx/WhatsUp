@@ -22,18 +22,15 @@
 
 <SplitPane xmlns="http://javafx.com/javafx/25" xmlns:fx="http://javafx.com/fxml/1"
            fx:controller="com.chatsystem.admin.controller.spam.SpamController"
-           dividerPositions="0.52" styleClass="admin-users-page,admin-spam-page" stylesheets="@../../css/spam.css"
+           dividerPositions="0.451" styleClass="admin-users-page,admin-spam-page" stylesheets="@../../css/spam.css"
            accessibleText="Danh sách và kiểm duyệt báo cáo spam" focusTraversable="false">
-    <StackPane.margin><Insets top="16" right="24" bottom="16" left="24"/></StackPane.margin>
+    <StackPane.margin><Insets top="16" right="24" bottom="24" left="24"/></StackPane.margin>
     <fx:define>
         <ToggleGroup fx:id="statusFilters"/>
     </fx:define>
 
-    <VBox spacing="12" minWidth="360" styleClass="admin-user-directory,admin-spam-directory">
-        <VBox spacing="4">
-            <Label text="Danh sách báo cáo" styleClass="section-title"/>
-            <Label text="Giờ Việt Nam · UTC+7" styleClass="caption"/>
-        </VBox>
+    <VBox spacing="16" minWidth="400" styleClass="admin-user-directory,admin-spam-directory">
+        <Label text="Danh sách báo cáo" styleClass="section-title"/>
 
         <GridPane hgap="8" vgap="4">
             <columnConstraints>
@@ -54,13 +51,21 @@
         <Label fx:id="spamDateError" id="spamDateError" visible="false" minHeight="-Infinity"
                wrapText="true" styleClass="caption,admin-error-text"/>
 
-        <HBox spacing="8" alignment="CENTER_LEFT">
-            <TextField fx:id="reportedUserFilter" id="reportedUserFilter" promptText="Tìm theo username"
-                       accessibleText="Username của tài khoản bị báo cáo" minWidth="0" HBox.hgrow="ALWAYS"
-                       styleClass="admin-search-input"/>
-            <ComboBox fx:id="sortOrder" id="spamSortOrder" minWidth="128" prefWidth="136"
-                      accessibleText="Sắp xếp báo cáo"/>
-        </HBox>
+        <VBox spacing="8">
+            <Label text="Username tài khoản bị báo cáo"/>
+            <TextField fx:id="reportedUserFilter" id="reportedUserFilter" promptText="Nhập username bị báo cáo"
+                       accessibleText="Username của tài khoản bị báo cáo" minWidth="0" styleClass="admin-search-input"/>
+        </VBox>
+        <VBox spacing="8">
+            <Label text="Sắp xếp theo"/>
+            <HBox spacing="8" alignment="CENTER_LEFT">
+                <ComboBox fx:id="sortOrder" id="spamSortOrder" minWidth="128" maxWidth="Infinity" HBox.hgrow="ALWAYS"
+                          accessibleText="Sắp xếp báo cáo"/>
+                <Button text="Lọc" onAction="#applyFilter" prefWidth="88" styleClass="admin-evidence-open"/>
+                <Hyperlink fx:id="clearFilters" id="clearSpamFilters" text="Xóa bộ lọc" onAction="#clearFilters"
+                           styleClass="admin-evidence-open" minWidth="104"/>
+            </HBox>
+        </VBox>
 
         <HBox spacing="4" maxWidth="-Infinity"
               styleClass="admin-user-filters" accessibleText="Lọc theo trạng thái xử lý">
@@ -90,17 +95,13 @@
 
         <HBox spacing="8" alignment="CENTER_LEFT" minHeight="28">
             <Label fx:id="reportCount" id="reportCount" styleClass="caption"/>
-            <Region HBox.hgrow="ALWAYS"/>
-            <Hyperlink fx:id="clearFilters" id="clearSpamFilters" text="Xóa bộ lọc" onAction="#clearFilters"/>
+
         </HBox>
     </VBox>
 
-    <StackPane minWidth="316" styleClass="admin-inspector-panel">
+    <StackPane minWidth="360" styleClass="admin-inspector-panel">
         <VBox fx:id="unselectedReport" id="unselectedReport" alignment="CENTER" spacing="12" styleClass="admin-inspector-empty">
-            <StackPane styleClass="admin-inspector-icon">
-                <FontIcon iconLiteral="fth-shield" iconSize="20"/>
-            </StackPane>
-            <Label text="Chọn báo cáo spam để xem chi tiết bằng chứng và kiểm duyệt" styleClass="secondary-text"
+            <Label text="Chọn báo cáo để kiểm tra bằng chứng" styleClass="secondary-text"
                    wrapText="true" textAlignment="CENTER"/>
         </VBox>
 
@@ -108,7 +109,8 @@
                     minWidth="0" visible="false" managed="false" focusTraversable="false"
                     styleClass="admin-user-inspector">
             <VBox spacing="12" minWidth="0" styleClass="admin-profile-content">
-                <VBox spacing="2" minWidth="0">
+                <VBox spacing="8" minWidth="0">
+                    <Label text="Chi tiết báo cáo" styleClass="section-title"/>
                     <HBox spacing="12" alignment="CENTER_LEFT" minWidth="0">
                         <Label fx:id="reportIdTitle" styleClass="admin-report-title"
                                minWidth="0" minHeight="-Infinity" wrapText="true" HBox.hgrow="ALWAYS" maxWidth="Infinity"/>
@@ -117,7 +119,7 @@
                     <Label fx:id="reportTimestamp" styleClass="caption" minWidth="0" minHeight="-Infinity" wrapText="true"/>
                 </VBox>
 
-                <VBox spacing="10" minWidth="0" styleClass="admin-report-section">
+                <VBox spacing="16" minWidth="0" styleClass="admin-report-section">
                     <GridPane hgap="16" minWidth="0">
                         <columnConstraints>
                             <ColumnConstraints percentWidth="50"/>
@@ -153,18 +155,18 @@
                 <VBox spacing="8" minWidth="0" styleClass="admin-report-section">
                     <HBox spacing="8" alignment="CENTER_LEFT" minWidth="0">
                         <VBox spacing="2" minWidth="0" HBox.hgrow="ALWAYS">
-                            <Label text="Tin bị báo cáo" styleClass="admin-subsection-title"/>
+                            <Label text="Bằng chứng đính kèm" styleClass="admin-subsection-title"/>
                             <Label fx:id="evidenceCountLabel" id="evidenceCountLabel"
                                    minWidth="0" minHeight="-Infinity" wrapText="true" styleClass="caption"/>
                         </VBox>
                         <Button fx:id="openEvidenceButton" id="openEvidenceConversation" text="Xem hội thoại"
                                 onAction="#openEvidenceConversation" minWidth="-Infinity" styleClass="admin-evidence-open">
-                            <graphic><FontIcon iconLiteral="fth-message-square" iconSize="14"/></graphic>
+
                         </Button>
                     </HBox>
                     <VBox fx:id="chatPreviewList" id="chatPreviewList" spacing="8" minWidth="0"/>
                     <HBox spacing="8" alignment="CENTER_LEFT" styleClass="admin-e2ee-note">
-                        <FontIcon iconLiteral="fth-info" iconSize="14" styleClass="admin-e2ee-icon"/>
+
                         <Label text="Bản rõ do người báo cáo gửi, chưa xác minh bằng mật mã E2EE"
                                minWidth="0" maxWidth="Infinity" minHeight="-Infinity" wrapText="true"
                                styleClass="caption" HBox.hgrow="ALWAYS"/>
@@ -181,12 +183,12 @@
                     <Button fx:id="lockAccountButton" id="lockReportedUser" text="Khóa tài khoản bị báo cáo"
                             onAction="#openLockConfirmation" maxWidth="Infinity" styleClass="admin-spam-lock"
                             wrapText="true" minWidth="0">
-                        <graphic><FontIcon fx:id="lockIcon" iconLiteral="fth-lock" iconSize="16"/></graphic>
+                        <graphic><FontIcon fx:id="lockIcon" visible="false" managed="false" iconLiteral="fth-lock" iconSize="16"/></graphic>
                     </Button>
                     <Label fx:id="lockAccountNotice" id="lockAccountNotice" visible="false"
                            styleClass="caption" minWidth="0" minHeight="-Infinity" wrapText="true"/>
 
-                    <VBox fx:id="pendingReviewBox" spacing="6">
+                    <VBox fx:id="pendingReviewBox" spacing="8">
                         <Label text="Ghi chú xử lý (bắt buộc)" styleClass="caption"/>
                         <TextField fx:id="reviewNoteField" id="reviewNoteField" promptText="Nhập ghi chú"
                                    accessibleText="Ghi chú xử lý bắt buộc" minWidth="0"/>
@@ -194,13 +196,13 @@
                                managed="false" minWidth="0" minHeight="-Infinity" wrapText="true"/>
                         <Button id="markReviewed" text="Đánh dấu đã xử lý"
                                 onAction="#markReviewed" maxWidth="Infinity" styleClass="admin-user-primary">
-                            <graphic><FontIcon iconLiteral="fth-check" iconSize="16"/></graphic>
+
                         </Button>
                     </VBox>
 
                     <VBox fx:id="reviewedBox" spacing="4" styleClass="admin-reviewed-banner" visible="false" managed="false">
                         <HBox spacing="8" alignment="CENTER_LEFT">
-                            <FontIcon iconLiteral="fth-check-circle" iconSize="16" styleClass="admin-reviewed-icon"/>
+
                             <Label fx:id="reviewedHeader" id="reviewedHeader" styleClass="admin-reviewed-header"
                                    minWidth="0" minHeight="-Infinity" wrapText="true"/>
                         </HBox>

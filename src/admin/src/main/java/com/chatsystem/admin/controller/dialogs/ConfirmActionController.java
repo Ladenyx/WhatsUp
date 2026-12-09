@@ -88,6 +88,16 @@ public final class ConfirmActionController implements DialogViewController {
 
     @Override
     public void configureDialog(Dialog<ButtonType> dialog) {
+        if (inputAction != null && inputAction.action() == Action.LOCK_REPORTED_USER) {
+            dialog.initStyle(javafx.stage.StageStyle.UNDECORATED);
+            dialog.setResizable(false);
+            var pane = dialog.getDialogPane();
+            pane.getStyleClass().add("spam-lock-confirm");
+            pane.getStylesheets().add(ConfirmActionController.class.getResource(
+                    "/com/chatsystem/admin/css/spam.css").toExternalForm());
+            confirmation.setPrefWidth(600);
+            confirmationTitle.setText("Xác nhận khóa tài khoản");
+        }
         if (!managementService().isLiveBackend() || inputAction == null) {
             return;
         }

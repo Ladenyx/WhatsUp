@@ -69,7 +69,6 @@ import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 
 public final class SpamController implements ViewController {
-    private static final int MAX_INLINE_REPORTED = 3;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/uuuu", Locale.ROOT)
             .withResolverStyle(ResolverStyle.STRICT);
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm", Locale.ROOT)
@@ -173,12 +172,6 @@ public final class SpamController implements ViewController {
         });
 
         reportCount.textProperty().bind(Bindings.size(filteredReports).asString("%d báo cáo"));
-        clearFilters.visibleProperty().bind(reportedUserFilter.textProperty().isNotEmpty()
-                .or(startDateFilter.getEditor().textProperty().isNotEmpty())
-                .or(endDateFilter.getEditor().textProperty().isNotEmpty())
-                .or(allReports.selectedProperty().not())
-                .or(sortOrder.getSelectionModel().selectedIndexProperty().isNotEqualTo(0)));
-        clearFilters.managedProperty().bind(clearFilters.visibleProperty());
         spamDateError.managedProperty().bind(spamDateError.visibleProperty());
         lockAccountNotice.managedProperty().bind(lockAccountNotice.visibleProperty());
         reviewNoteField.textProperty().addListener((obs, oldVal, newVal) -> {
@@ -356,6 +349,7 @@ public final class SpamController implements ViewController {
         endDateFilter.pseudoClassStateChanged(INVALID, invalidEnd);
     }
 
+    @FXML
     private void applyFilter() {
         if (live != null) {
             listGeneration++;
@@ -494,18 +488,8 @@ public final class SpamController implements ViewController {
 
     private void renderReportedPreview(MockSpamReport report) {
         chatPreviewList.getChildren().clear();
-        List<MockSpamReport.Evidence> selected = report.evidence().stream()
-                .filter(MockSpamReport.Evidence::selected)
-                .toList();
-        int shown = Math.min(MAX_INLINE_REPORTED, selected.size());
-        for (int index = 0; index < shown; index++) {
-            chatPreviewList.getChildren().add(reportedCard(selected.get(index)));
-        }
-        if (selected.size() > MAX_INLINE_REPORTED) {
-            int remaining = selected.size() - MAX_INLINE_REPORTED;
-            Hyperlink more = new Hyperlink("+ " + remaining + " tin bị báo cáo khác — Xem trong hội thoại");
-            more.setOnAction(event -> openEvidenceConversation());
-            chatPreviewList.getChildren().add(more);
+        for (var item : report.evidence()) {
+            chatPreviewList.getChildren().add(reportedCard(item));
         }
     }
 
@@ -513,28 +497,31 @@ public final class SpamController implements ViewController {
         MockMessage message = item.message();
         MockUser sender = preview.user(message.senderId());
 
-        Label flagged = new Label("Tin bị báo cáo", FontIcon.of(Feather.FLAG, 12));
+        Label flagged = new Label(item.selected()
+                ? (item.context() ? "Tin bị báo cáo · Ngữ cảnh" : "Tin bị báo cáo") : "Ngữ cảnh");
+        flagged.setText(flagged.getText() + " · " + sender.fullName() + " (@" + sender.username() + ")");
+        flagged.setWrapText(true);
+        flagged.setMinWidth(0);
         flagged.getStyleClass().add("tag-selected");
-        flagged.setMinWidth(Region.USE_PREF_SIZE);
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        Label time = new Label(DATE_TIME.format(message.sentAt()));
+        Label time = new Label(TIME.format(message.sentAt()));
         time.getStyleClass().add("admin-bubble-time");
         time.setMinWidth(Region.USE_PREF_SIZE);
 
         HBox topRow = new HBox(8, flagged, spacer, time);
         topRow.setAlignment(Pos.CENTER_LEFT);
 
-        Label author = wrappingLabel(sender.fullName() + " · @" + sender.username(), "admin-bubble-sender");
         Label body = wrappingLabel(message.text(), "admin-bubble-text");
 
-        VBox card = new VBox(4, topRow, author, body);
+        VBox card = new VBox(4, topRow, body);
         card.setMinWidth(0);
-        card.getStyleClass().addAll("admin-reported-card", "bubble-selected");
+        card.getStyleClass().add("admin-reported-card");
+        if (!item.selected()) VBox.setMargin(card, new javafx.geometry.Insets(0, 0, 0, 40));
         card.setFocusTraversable(true);
-        card.setAccessibleText("Tin bị báo cáo từ " + sender.fullName() + ": " + message.text());
+        card.setAccessibleText(flagged.getText() + ": " + message.text());
         Tooltip.install(card, new Tooltip("Nhấn để xem đầy đủ hội thoại"));
         card.setOnMouseClicked(event -> openEvidenceConversationFor(message.id()));
         card.setOnKeyPressed(event -> {

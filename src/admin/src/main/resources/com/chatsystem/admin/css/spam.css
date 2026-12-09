@@ -1,296 +1,86 @@
 @import "users.css";
 
-.admin-spam-directory .combo-box,
-.admin-spam-directory .date-picker {
-    -fx-min-height: 36px;
-    -fx-background-color: -cs-surface-subtle;
-    -fx-border-color: -cs-border;
-    -fx-background-insets: 0;
-    -fx-background-radius: 8px;
-    -fx-border-radius: 8px;
-    -fx-font-size: 13px;
-}
-
-.admin-spam-directory .date-picker > .text-field {
-    -fx-background-color: transparent;
-    -fx-border-color: transparent;
-    -fx-min-height: 34px;
-}
-
-.admin-spam-directory .combo-box:hover,
-.admin-spam-directory .date-picker:hover {
-    -fx-background-color: -cs-hover;
-}
-
-.admin-spam-directory .combo-box:focused,
-.admin-spam-directory .date-picker:focused {
-    -fx-border-color: -cs-focus;
-}
-
-.admin-spam-directory .date-picker:invalid {
-    -fx-border-color: -cs-danger;
-}
-
-.admin-spam-directory .date-picker:invalid .text-field {
-    -fx-border-color: transparent;
-}
-
-.admin-spam-page .admin-users-table .table-cell.admin-date-column {
-    -fx-text-alignment: right;
+/* Admin spam: Figma panels; V1 status filters and review controls are retained. */
+.admin-spam-page {
+    -spam-rule: #d1d1d1;
     -fx-font-family: "Inter";
-    -fx-font-size: 12px;
-}
-
-.admin-spam-page .admin-account-meta {
-    -fx-font-family: "Inter";
-}
-
-.admin-cell-secondary-name {
-    -fx-font-size: 13px;
-    -fx-font-weight: 400;
-    -fx-text-fill: -cs-text;
-}
-
-.admin-report-title {
-    -fx-font-size: 22px;
-    -fx-font-weight: 600;
-}
-
-.admin-spam-page #reportStatusBadge.admin-user-status {
-    -fx-text-fill: -cs-text;
-    -fx-font-weight: 600;
-}
-
-.admin-report-section {
-    -fx-border-color: -admin-user-rule transparent transparent transparent;
-    -fx-border-width: 1px 0 0 0;
-    -fx-padding: 12px 0 0 0;
-}
-
-.admin-party-name {
-    -fx-font-size: 15px;
-    -fx-font-weight: 600;
-}
-
-.admin-reason-callout {
-    -fx-background-color: #f4f4f5;
-    -fx-border-color: -admin-user-rule;
-    -fx-background-radius: 8px;
-    -fx-border-radius: 8px;
-    -fx-padding: 10px 12px;
-}
-
-.cs-root:dark .admin-reason-callout {
-    -fx-background-color: #262629;
-}
-
-.admin-field-eyebrow {
-    -fx-font-size: 12px;
-    -fx-font-weight: 600;
-    -fx-text-fill: -cs-muted;
-}
-
-.admin-reason-text {
     -fx-font-size: 14px;
-    -fx-font-weight: 400;
-    -fx-text-fill: -cs-text;
-    -fx-line-spacing: 2px;
+    -fx-background-color: -cs-surface;
+    -fx-background-radius: 0;
+    -fx-border-width: 0;
+    -fx-padding: 0;
 }
-
-.admin-bubble-text {
-    -fx-font-size: 14px;
-    -fx-text-fill: -cs-text;
-    -fx-line-spacing: 2px;
-}
-
-.admin-subsection-title {
-    -fx-font-size: 16px;
-    -fx-font-weight: 600;
-}
-
-.admin-evidence-open {
-    -fx-min-height: 30px;
-    -fx-padding: 4px 10px;
-    -fx-background-color: -cs-surface-subtle;
-    -fx-border-color: -admin-user-rule;
+.cs-root:dark .admin-spam-page { -spam-rule: #525252; }
+.admin-spam-page > .split-pane-divider {
+    -fx-background-color: -cs-surface;
     -fx-background-insets: 0;
-    -fx-background-radius: 8px;
-    -fx-border-radius: 8px;
-    -fx-font-size: 12px;
-    -fx-font-weight: 600;
+    -fx-padding: 0 8;
+}
+.admin-spam-page > .split-pane-divider > .horizontal-grabber { -fx-background-color: transparent; }
+.admin-spam-page .admin-spam-directory,
+.admin-spam-page .admin-inspector-panel {
+    -fx-background-color: -cs-surface;
+    -fx-border-color: -spam-rule;
+    -fx-border-width: 1;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+}
+.admin-spam-page .admin-spam-directory, .admin-spam-page .admin-profile-content { -fx-padding: 16; }
+.admin-spam-page .section-title, .admin-spam-page .admin-subsection-title {
+    -fx-font-size: 16px; -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal;
+}
+.admin-spam-page .admin-report-title { -fx-font-size: 16px; -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal; }
+.admin-spam-page .caption { -fx-font-size: 12px; -fx-text-fill: -cs-muted; }
+.admin-spam-page .admin-party-name { -fx-font-size: 14px; -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal; }
+.admin-spam-page .admin-cell-secondary-name { -fx-font-size: 13px; -fx-font-weight: 400; }
+.admin-spam-page .admin-users-table .table-cell.admin-date-column { -fx-font-size: 12px; }
+.admin-spam-page .admin-report-section { -fx-padding: 0; -fx-border-width: 0; }
+.admin-spam-page .admin-reason-callout { -fx-background-color: transparent; -fx-padding: 0; -fx-border-width: 0; }
+.admin-spam-page .admin-field-eyebrow { -fx-font-size: 14px; -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal; }
+.admin-spam-page .admin-reason-text, .admin-spam-page .admin-bubble-text { -fx-font-size: 14px; -fx-text-fill: -cs-text; }
+.admin-spam-page .text-field, .admin-spam-directory .combo-box, .admin-spam-directory .date-picker {
+    -fx-min-height: 36; -fx-pref-height: 36;
+    -fx-background-color: -cs-surface;
+    -fx-background-insets: 0;
+    -fx-border-color: -spam-rule;
+    -fx-background-radius: 0; -fx-border-radius: 0;
+    -fx-font-size: 14px;
+}
+.admin-spam-directory .date-picker > .text-field { -fx-border-width: 0; -fx-min-height: 32; }
+.admin-spam-directory .date-picker:invalid, .admin-spam-page .text-field:invalid { -fx-border-color: -cs-danger; }
+.admin-spam-page .admin-user-filters { -fx-background-color: transparent; -fx-border-color: -spam-rule; -fx-border-radius: 0; -fx-padding: 0; }
+.admin-spam-page .admin-user-filters .toggle-button { -fx-background-radius: 0; -fx-border-radius: 0; -fx-min-height: 32; }
+.admin-spam-page .admin-user-status { -fx-background-color: transparent; -fx-border-width: 0; -fx-padding: 0; -fx-font-size: 12px; }
+.admin-spam-page .admin-status-dot { -fx-max-width: 0; -fx-pref-width: 0; -fx-min-width: 0; }
+.admin-spam-page .admin-evidence-open, .admin-spam-page .admin-spam-lock,
+.admin-spam-page .admin-user-primary {
+    -fx-min-height: 36; -fx-pref-height: 36;
+    -fx-padding: 0 12;
+    -fx-background-color: -cs-surface;
+    -fx-background-insets: 0;
+    -fx-border-color: -spam-rule;
+    -fx-background-radius: 0; -fx-border-radius: 0;
+    -fx-font-size: 14px; -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal;
     -fx-text-fill: -cs-text;
-    -fx-graphic-text-gap: 6px;
 }
-
-.admin-evidence-open .ikonli-font-icon {
-    -fx-icon-color: -cs-muted;
-}
-
-.admin-evidence-open:hover {
-    -fx-background-color: -cs-hover;
-    -fx-border-color: -admin-user-rule;
-}
-
-.admin-evidence-open:focused {
-    -fx-border-color: -cs-focus;
-    -fx-border-width: 1.5px;
-}
-
-.admin-evidence-open:disabled {
-    -fx-opacity: 0.55;
-}
-
-.admin-reported-card {
-    -fx-background-color: #fef2f2;
-    -fx-border-color: rgba(177, 14, 28, 0.20) rgba(177, 14, 28, 0.20) rgba(177, 14, 28, 0.20) -cs-danger;
-    -fx-border-width: 1px 1px 1px 3px;
-    -fx-background-radius: 2px 8px 8px 2px;
-    -fx-border-radius: 2px 8px 8px 2px;
-    -fx-padding: 10px 12px;
+.admin-spam-page .admin-evidence-open:hover, .admin-spam-page .admin-spam-lock:hover,
+.admin-spam-page .admin-user-primary:hover { -fx-background-color: -cs-hover; }
+.admin-spam-page .button:focused, .admin-spam-page .text-field:focused { -fx-border-color: -cs-focus; }
+.admin-spam-page .admin-reported-card {
+    -fx-background-color: -cs-surface;
+    -fx-border-color: -spam-rule;
+    -fx-border-width: 1;
+    -fx-background-radius: 0; -fx-border-radius: 0;
+    -fx-padding: 12;
     -fx-cursor: hand;
 }
-
-.cs-root:dark .admin-reported-card {
-    -fx-background-color: #361920;
-    -fx-border-color: rgba(241, 112, 123, 0.28) rgba(241, 112, 123, 0.28) rgba(241, 112, 123, 0.28) -cs-danger;
-}
-
-.admin-reported-card:hover {
-    -fx-border-color: -cs-danger;
-}
-
-.admin-reported-card:focused {
-    -fx-border-color: -cs-focus -cs-focus -cs-focus -cs-danger;
-}
-
-.admin-e2ee-note {
-    -fx-padding: 2px 0;
-}
-
-.admin-e2ee-icon {
-    -fx-icon-color: -cs-muted;
-}
-
-.admin-bubble-sender {
-    -fx-font-size: 13px;
-    -fx-font-weight: 600;
-    -fx-text-fill: -cs-text;
-}
-
-.admin-bubble-time {
-    -fx-font-family: "Inter";
-    -fx-font-size: 12px;
-    -fx-text-fill: -cs-muted;
-}
-
-.tag-selected {
-    -fx-font-size: 12px;
-    -fx-font-weight: 600;
-    -fx-graphic-text-gap: 4px;
-    -fx-text-fill: -cs-danger;
-}
-
-.tag-selected .ikonli-font-icon {
-    -fx-icon-color: -cs-danger;
-}
-
-.admin-reviewed-banner {
-    -fx-background-color: -cs-success-bg;
-    -fx-border-color: -admin-user-rule;
-    -fx-background-radius: 8px;
-    -fx-border-radius: 8px;
-    -fx-padding: 12px;
-}
-
-.admin-spam-lock {
-    -fx-min-height: 36px;
-    -fx-background-color: #ffffff;
-    -fx-border-color: rgba(177, 14, 28, 0.36);
-    -fx-background-insets: 0;
-    -fx-background-radius: 8px;
-    -fx-border-radius: 8px;
-    -fx-font-size: 13px;
-    -fx-font-weight: 600;
-    -fx-padding: 4px 12px;
-    -fx-text-fill: #b10e1c;
-    -fx-graphic-text-gap: 8px;
-}
-
-.cs-root:dark .admin-spam-lock {
-    -fx-background-color: #26181c;
-    -fx-border-color: rgba(241, 112, 123, 0.40);
-    -fx-text-fill: #f1707b;
-}
-
-.admin-spam-lock .ikonli-font-icon,
-.admin-error-text {
-    -fx-icon-color: -cs-danger;
-    -fx-text-fill: -cs-danger;
-}
-
-.admin-spam-lock:hover {
-    -fx-background-color: -cs-danger-bg;
-    -fx-border-color: -cs-danger;
-}
-
-.admin-spam-lock:focused {
-    -fx-border-color: -cs-focus;
-}
-
-.admin-spam-lock:disabled,
-.cs-root:dark .admin-spam-lock:disabled {
-    -fx-text-fill: -cs-muted;
-    -fx-border-color: -admin-user-rule;
-    -fx-background-color: -cs-surface-subtle;
-    -fx-opacity: 0.72;
-}
-
-.admin-spam-lock:disabled .ikonli-font-icon,
-.cs-root:dark .admin-spam-lock:disabled .ikonli-font-icon {
-    -fx-icon-color: -cs-muted;
-}
-
-.admin-moderation-actions .text-field {
-    -fx-min-height: 36px;
-    -fx-font-size: 13px;
-    -fx-background-color: -cs-surface;
-    -fx-border-color: -cs-border;
-    -fx-background-insets: 0;
-    -fx-background-radius: 8px;
-    -fx-border-radius: 8px;
-    -fx-text-fill: -cs-text;
-    -fx-prompt-text-fill: -cs-muted;
-}
-
-.admin-moderation-actions .text-field:focused {
-    -fx-border-color: -cs-focus;
-}
-
-.admin-moderation-actions .text-field:invalid {
-    -fx-border-color: -cs-danger;
-}
-
-.admin-reviewed-icon {
-    -fx-icon-color: -cs-success;
-}
-
-.admin-reviewed-header {
-    -fx-text-fill: -cs-text;
-    -fx-font-weight: 600;
-    -fx-font-size: 13px;
-}
-
-.admin-spam-page .status-pending .admin-status-dot {
-    -fx-background-color: #d97706;
-}
-
-.cs-root:dark .admin-spam-page .status-pending .admin-status-dot {
-    -fx-background-color: #f59e0b;
-}
-
-.admin-spam-page .status-reviewed .admin-status-dot {
-    -fx-background-color: -cs-success;
-}
+.admin-spam-page #chatPreviewList { -fx-padding: 12; -fx-border-width: 1; -fx-border-color: -spam-rule; }
+.admin-spam-page .admin-reported-card:hover { -fx-border-color: -cs-focus; }
+.admin-spam-page .admin-bubble-sender { -fx-font-size: 12px; -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal; -fx-text-fill: -cs-text; }
+.admin-spam-page .admin-bubble-time, .admin-spam-page .tag-selected { -fx-font-size: 12px; -fx-text-fill: -cs-muted; }
+.admin-spam-page .admin-reviewed-banner { -fx-background-color: transparent; -fx-padding: 0; -fx-border-width: 0; }
+.admin-spam-page .admin-reviewed-header { -fx-font-size: 14px; -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal; -fx-text-fill: -cs-text; }
+.admin-error-text { -fx-text-fill: -cs-danger; }
 
 /* --- Evidence Conversation Modal --- */
 
@@ -342,7 +132,7 @@
     -fx-border-color: transparent;
     -fx-border-width: 1px;
     -fx-font-size: 13px;
-    -fx-font-weight: 600;
+    -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal;
     -fx-text-fill: -cs-focus;
 }
 
@@ -361,7 +151,7 @@
 
 .evidence-dialog-title {
     -fx-font-size: 17px;
-    -fx-font-weight: 600;
+    -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal;
     -fx-text-fill: -cs-text;
 }
 
@@ -372,7 +162,7 @@
     -fx-border-radius: 999px;
     -fx-padding: 3px 10px;
     -fx-font-size: 12px;
-    -fx-font-weight: 600;
+    -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal;
     -fx-text-fill: -cs-danger;
 }
 
@@ -385,7 +175,7 @@
     -fx-background-radius: 6px;
     -fx-border-radius: 6px;
     -fx-font-size: 12px;
-    -fx-font-weight: 600;
+    -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal;
     -fx-text-fill: -cs-text;
     -fx-graphic-text-gap: 6px;
 }
@@ -427,7 +217,7 @@
 .evidence-date-chip {
     -fx-font-family: "Inter";
     -fx-font-size: 12px;
-    -fx-font-weight: 600;
+    -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal;
     -fx-text-fill: -cs-muted;
     -fx-background-color: -cs-surface;
     -fx-border-color: -ev-rule;
@@ -447,13 +237,13 @@
     -fx-background-radius: 16px;
     -fx-border-radius: 16px;
     -fx-font-size: 12px;
-    -fx-font-weight: 600;
+    -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal;
     -fx-text-fill: -cs-text;
 }
 
 .evidence-msg-author {
     -fx-font-size: 12px;
-    -fx-font-weight: 600;
+    -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal;
     -fx-text-fill: -cs-text;
 }
 
@@ -505,3 +295,41 @@
 .evidence-dialog-notice .ikonli-font-icon {
     -fx-icon-color: -cs-muted;
 }
+
+/* Bubble inspector retains V1 navigation, using the same quiet evidence treatment. */
+.evidence-dialog-pane {
+    -ev-rule: #d1d1d1;
+    -ev-canvas: -cs-surface;
+    -ev-other-bubble: -cs-surface;
+    -ev-reporter-bubble: -cs-surface;
+    -ev-reported-bubble: -cs-surface;
+    -ev-reporter-border: -ev-rule;
+    -ev-reported-border: -ev-rule;
+}
+.evidence-dialog-pane:dark { -ev-rule: #525252; }
+.evidence-dialog-title { -fx-font-size: 20px; }
+.evidence-jump-counter, .evidence-date-chip {
+    -fx-background-color: transparent; -fx-border-width: 0; -fx-padding: 0;
+    -fx-text-fill: -cs-muted; -fx-background-radius: 0; -fx-border-radius: 0;
+}
+.evidence-dialog-pane .evidence-msg-bubble { -fx-background-radius: 4; -fx-border-radius: 4; -fx-border-width: 1; }
+.evidence-dialog-pane .button.evidence-dialog-close { -fx-text-fill: -cs-text; -fx-border-color: -ev-rule; -fx-border-radius: 4; -fx-background-radius: 4; }
+
+/* Only the report-context lock dialog; other A-03 dialogs keep their styling. */
+.admin-user-dialog.spam-lock-confirm { -fx-border-color: #707070; -fx-border-width: 1; -fx-padding: 0; }
+.admin-user-dialog.spam-lock-confirm > .admin-user-dialog-content { -fx-padding: 24 24 16 24; }
+.admin-user-dialog.spam-lock-confirm .admin-dialog-account { -fx-background-color: transparent; -fx-border-width: 0; -fx-padding: 0; }
+.admin-user-dialog.spam-lock-confirm .label { -fx-font-size: 14px; -fx-font-weight: 400; }
+.admin-user-dialog.spam-lock-confirm .admin-user-dialog-title { -fx-font-size: 20px; -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal; }
+.admin-user-dialog.spam-lock-confirm .secondary-text { -fx-font-size: 12px; }
+.admin-user-dialog.spam-lock-confirm > .button-bar { -fx-border-width: 0; }
+.admin-user-dialog.spam-lock-confirm > .button-bar > .container { -fx-padding: 0 24 24 24; }
+.admin-user-dialog.spam-lock-confirm > .button-bar .button {
+    -fx-min-height: 36; -fx-pref-height: 36; -fx-min-width: 120;
+    -fx-background-color: -cs-surface; -fx-background-insets: 0;
+    -fx-border-color: #707070; -fx-border-width: 1;
+    -fx-background-radius: 4; -fx-border-radius: 4;
+    -fx-text-fill: -cs-text; -fx-font-size: 14px; -fx-font-family: "Inter SemiBold"; -fx-font-weight: normal;
+}
+.admin-user-dialog.spam-lock-confirm #submitUserDialog { -fx-min-width: 180; }
+.admin-user-dialog.spam-lock-confirm > .button-bar .button:focused { -fx-border-color: -cs-focus; }
