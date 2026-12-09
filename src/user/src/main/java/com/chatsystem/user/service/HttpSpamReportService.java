@@ -28,7 +28,7 @@ public final class HttpSpamReportService implements SpamReportService {
     }
     private UUID reporter() {
         var user=sessions.sessionInfo().orElseThrow(()->new IllegalArgumentException("Cần đăng nhập lại.")).user();
-        if(!user.id().toString().equals(local.currentUserId())) throw new IllegalArgumentException("Hội thoại thật chưa được kết nối.");
+        if(!user.id().toString().equals(local.currentUserId())) throw new IllegalArgumentException("Tài khoản đang đăng nhập không khớp dữ liệu hội thoại local.");
         return user.id();
     }
     private static UUID uuid(String id) {

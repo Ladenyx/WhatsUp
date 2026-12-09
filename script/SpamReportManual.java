@@ -50,10 +50,18 @@ public class SpamReportManual {
             DesktopWindow.show(stage,"WhatsUp — Spam manual",nav);
             var poll=new Timeline();
             poll.getKeyFrames().add(new KeyFrame(Duration.millis(300),event->{
-                if(!auth.sessionStore().isAuthenticated()) return;
+                if(!auth.sessionStore().isAuthenticated() || nav.currentViewProperty().get()!=UserViews.CONVERSATIONS) return;
                 poll.stop();
-                nav.getRoot().getProperties().put(ReportContext.class,new ReportContext(snapshot.conversationId(),"Hội thoại demo spam",local));
-                nav.showModal(UserViews.REPORT_SPAM,ViewInput.NONE,true);
+                if(!auth.sessionStore().sessionInfo().orElseThrow().user().id().toString().equals(snapshot.reporterId())) {
+                    System.err.println("Manual spam cần đăng nhập tài khoản spamreporter của snapshot đã xuất.");
+                    stage.close();
+                    return;
+                }
+                javafx.application.Platform.runLater(() -> {
+                    var dialog=nav.showModal(UserViews.REPORT_SPAM,
+                            new ReportContext(snapshot.conversationId(),"Hội thoại demo spam",local),true);
+                    dialog.addEventHandler(javafx.scene.control.DialogEvent.DIALOG_HIDDEN,event2 -> stage.close());
+                });
             }));
             poll.setCycleCount(Timeline.INDEFINITE);poll.play();
             stage.setOnHidden(event->poll.stop());

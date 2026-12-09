@@ -52,7 +52,7 @@ public final class SpamReportController implements DialogViewController {
     private static final int MAX_SELECTED_MESSAGES = 20;
 
     public record ReportContext(String conversationId, String conversationTitle,
-                                com.chatsystem.user.messaging.ConversationCatalog localCatalog) {
+                                com.chatsystem.user.messaging.ConversationCatalog localCatalog) implements ViewInput {
         public ReportContext(String conversationId, String conversationTitle) { this(conversationId, conversationTitle, null); }
     }
 
@@ -140,7 +140,10 @@ public final class SpamReportController implements DialogViewController {
     @Override
     public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
         this.navigator = navigator;
-        if (input instanceof UserViewInputs.ReportSpam reportInput) {
+        if (input instanceof ReportContext explicitContext) {
+            preselectedIds = List.of();
+            context = explicitContext;
+        } else if (input instanceof UserViewInputs.ReportSpam reportInput) {
             preselectedIds = reportInput.selectedMessageIds();
             String id = reportInput.conversationId();
             String title = UserViews.CONVERSATIONS_DATA.conversations().stream()
