@@ -9,6 +9,10 @@ import com.chatsystem.user.UserViews;
 import com.chatsystem.user.control.ConversationAvatar;
 import com.chatsystem.user.navigation.UserViewInputs;
 import com.chatsystem.user.service.SpamReportService;
+import com.chatsystem.user.service.HttpSpamReportService;
+import com.chatsystem.desktop.client.ClientConfig;
+import com.chatsystem.desktop.client.RestApiClient;
+import com.chatsystem.desktop.async.SubmitActionGuard;
 import com.chatsystem.user.service.model.ReportMessageItem;
 import com.chatsystem.user.service.model.ReportPreparation;
 import com.chatsystem.user.service.model.ReportReceipt;
@@ -93,6 +97,7 @@ public final class SpamReportController implements DialogViewController {
     private List<String> preselectedIds = List.of();
     private ViewNavigator navigator;
     private SpamReportService service;
+    private SubmitActionGuard submitGuard;
     private ReportContext context;
     private ReportPreparation currentPreparation;
     private Dialog<ButtonType> currentDialog;
@@ -132,7 +137,15 @@ public final class SpamReportController implements DialogViewController {
     @Override
     public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
         this.navigator = navigator;
-        service = UserApplication.getSpamReportService();
+        var auth = UserApplication.getAuthService(navigator);
+        service = auth.filter(a -> a.sessionStore().isAuthenticated())
+                .<SpamReportService>map(a -> new HttpSpamReportService(
+                        new RestApiClient(ClientConfig.fromSystemPropertiesOrDefaults(), a.sessionStore()),
+                        a.sessionStore(), UserViews.CONVERSATIONS_DATA))
+                .orElseGet(UserApplication::getSpamReportService);
+        submitGuard = new SubmitActionGuard(
+                () -> auth.map(a -> a.sessionStore().sessionToken().orElse("")).orElse("preview"),
+                busy -> { submitReportButton.setDisable(busy); editPickButton.setDisable(busy); });
         if (input instanceof UserViewInputs.ReportSpam reportInput) {
             preselectedIds = reportInput.selectedMessageIds();
             String id = reportInput.conversationId();
@@ -161,7 +174,14 @@ public final class SpamReportController implements DialogViewController {
         pickFeedback.setVisible(false);
         reasonField.pseudoClassStateChanged(INVALID, false);
         messagesScroll.pseudoClassStateChanged(INVALID, false);
-        setupTargetUsers();
+        try {
+            setupTargetUsers();
+        } catch (IllegalArgumentException ex) {
+            targetUserCombo.getItems().clear();
+            messagesList.getChildren().clear();
+            pickFeedback.setText(ex.getMessage());
+            pickFeedback.setVisible(true);
+        }
         showStep(pickPane);
     }
 
@@ -211,10 +231,14 @@ public final class SpamReportController implements DialogViewController {
 
     @Override
     public void onLeave() {
+        if (submitGuard != null) { submitGuard.close(); submitGuard = null; }
+        currentPreparation = null;
         if (confirmDialog != null) {
             confirmDialog.close();
             confirmDialog = null;
         }
+        messagesList.getChildren().clear();
+        evidenceList.getChildren().clear();
         navigator = null;
     }
 
@@ -400,10 +424,22 @@ public final class SpamReportController implements DialogViewController {
             pickFeedback.setVisible(false);
             previewTargetValue.setText(currentPreparation.targetUserName());
             previewReasonValue.setText(currentPreparation.reason());
-            previewCountMeta.setText(currentPreparation.selectedCount() + " tin nhắn");
+            previewCountMeta.setText(currentPreparation.selectedCount() + " được chọn · "
+                    + currentPreparation.contextCount() + " ngữ cảnh · " + currentPreparation.intersectionCount()
+                    + " trùng · " + currentPreparation.totalUniqueCount() + " tin");
             previewConsentNotice.setText(currentPreparation.consentNotice());
 
-            renderSelectedEvidenceList(currentPreparation.selectedMessages());
+            evidenceList.getChildren().clear();
+            for (var item : currentPreparation.evidence()) {
+                var detail = buildDetailsBox(item.senderName(), item.formattedTime(), item.content());
+                Label classification = new Label(item.classification());
+                classification.getStyleClass().add("chat-caption");
+                detail.getChildren().add(1, classification);
+                HBox card = new HBox(detail);
+                card.getStyleClass().addAll("chat-report-excerpt-card", "is-readonly");
+                evidenceList.getChildren().add(card);
+            }
+            evidenceScroll.setVvalue(0);
             showStep(previewPane);
         } catch (IllegalArgumentException ex) {
             boolean invalidReason = reason == null || reason.isBlank();
@@ -534,14 +570,21 @@ public final class SpamReportController implements DialogViewController {
         if (currentPreparation == null) {
             return;
         }
-        ReportReceipt receipt = service.submitReport(currentPreparation);
-        receiptIdLabel.setText(receipt.reportId());
-        receiptStatusLabel.setText("PENDING".equals(receipt.status()) ? "Chờ xử lý" : receipt.status());
-        receiptConversationLabel.setText(currentPreparation.conversationTitle());
-        receiptTargetLabel.setText(currentPreparation.targetUserName());
-        receiptEvidenceLabel.setText(currentPreparation.selectedCount() + " tin nhắn đã báo cáo");
-        receiptTimestampLabel.setText(receipt.timestamp());
-        showStep(acceptedPane);
+        var confirmed = currentPreparation;
+        submitGuard.submit(() -> service.submitReportAsync(confirmed), receipt -> {
+            if (currentPreparation != confirmed) return;
+
+            receiptIdLabel.setText(receipt.reportId());
+            receiptStatusLabel.setText("PENDING".equals(receipt.status()) ? "Chờ xử lý" : receipt.status());
+            receiptConversationLabel.setText(currentPreparation.conversationTitle());
+            receiptTargetLabel.setText(currentPreparation.targetUserName());
+            receiptEvidenceLabel.setText(currentPreparation.selectedCount() + " tin nhắn đã báo cáo");
+            receiptTimestampLabel.setText(receipt.timestamp());
+            showStep(acceptedPane);
+        }, failure -> {
+            previewConsentNotice.setText(confirmed.consentNotice() + "\n" + failure.message()
+                    + " Gửi lại sẽ dùng đúng mã và gói này.");
+        });
     }
 
     private void showStep(VBox active) {
