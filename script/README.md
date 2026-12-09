@@ -134,3 +134,19 @@ psql -X -v ON_ERROR_STOP=1 -d ten_database_moi -f script/schema.sql
 ```
 
 `\ir` giải đường dẫn theo file đang include. Xem [quy trình phối hợp SQL](../docs/databases/workflow.md) và [kế hoạch Version 1](../docs/management/plans/version-1-plan.md).
+
+## Bổ sung Relationship vào DB phát triển đang có (không reset)
+
+Nếu DB đang có Auth/Analytics nhưng thiếu `friend_requests`, `friendships`, `blocks`,
+chạy một lần trên chính DB đó (dừng backend trước):
+
+```sh
+docker compose exec -T db sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /docker-entrypoint-initdb.d/migrations/01-relationships.sql'
+```
+
+Migration chỉ thêm bảng/index còn thiếu, giữ nguyên tài khoản và dữ liệu hiện có;
+không tạo database mới, không xóa volume. Nếu toàn bộ domain Messaging chưa có,
+script nạp DDL Messaging hiện tại vì presence đã dùng `conversations` và
+`conversation_members`. Nếu Messaging đã có đủ thì bỏ qua; nếu mới có một phần
+thì rollback và yêu cầu đối chiếu schema, không tự đoán cách sửa.
+Không chạy lại nguyên `schema.sql` lên database đang có bảng.

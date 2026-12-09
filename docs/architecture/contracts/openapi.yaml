@@ -19,6 +19,8 @@ tags:
     description: Đăng nhập, phiên User/Admin, đăng ký tạm, xác minh email, khôi phục mật khẩu (U-01..U-05, A-SCR-01)
   - name: Profile
     description: Xem và cập nhật hồ sơ, đổi email có OTP và đổi mật khẩu của phiên User Client hiện tại (U-03, U-04)
+  - name: Relationships
+    description: Bạn bè, tìm người dùng, lời mời và chặn trên U-SCR-08 (U-06..U-11); chỉ USER_CLIENT
   - name: Messaging
     description: Hội thoại, lịch sử phân trang cursor, gửi/thu hồi/xóa/tìm tin nhắn 1-1 & nhóm (U-12..U-18, U-24)
   - name: Sync
@@ -624,6 +626,435 @@ paths:
         '401':
           $ref: '#/components/responses/ApiErrorResponse'
         '410':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  # Relationship management U-06..U-11 on the Contacts screen.
+  # All relationship writes lock the normalized pair before checking or changing its state (DEC-03).
+  /friends:
+    get:
+      tags: [Relationships]
+      summary: Danh sách bạn bè của phiên hiện tại (U-06, U-11)
+      description: |
+        Chỉ USER_CLIENT. Lấy bạn bè ACTIVE, không có chiều chặn nào.
+        name lọc chứa theo họ tên, không phân biệt hoa thường, trim; rỗng là không lọc.
+        onlineOnly=true chỉ giữ người PresenceService xác nhận ONLINE (kể cả grace period).
+        Trả toàn bộ danh sách phù hợp, không phân trang; sắp theo lower(fullName), lower(username), userId tăng dần.
+        Presence REST là ảnh chụp tại thời điểm đọc; client dùng presence.snapshot / presence.changed để cập nhật,
+        và coi presence chưa đồng bộ khi mất socket là chưa xác định, không tự suy thành OFFLINE.
+      operationId: listFriends
+      parameters:
+        - $ref: '#/components/parameters/RelationshipName'
+        - name: onlineOnly
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Danh sách bạn bè; [] khi không có kết quả
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FriendDto'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /friends/online:
+    get:
+      tags: [Relationships]
+      summary: Bạn bè đang online của phiên User Client (U-11)
+      description: Tương đương GET /friends?onlineOnly=true, cùng bộ lọc tên và nguồn presence trong bộ nhớ Server.
+      operationId: listOnlineFriends
+      parameters:
+        - $ref: '#/components/parameters/RelationshipName'
+      responses:
+        '200':
+          description: Bạn bè ONLINE; [] khi không có kết quả
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FriendDto'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /friends/{userId}:
+    delete:
+      tags: [Relationships]
+      summary: Hủy kết bạn (U-09)
+      description: |
+        Chỉ USER_CLIENT; userId là UUID tài khoản đối phương, không phải UUID quan hệ.
+        Khóa cặp theo DEC-03 rồi xóa quan hệ hai chiều; lặp khi không còn là bạn vẫn trả 204.
+        Giữ nguyên lịch sử chat, bản nháp, quan hệ chặn và nhóm chung. Không tự phục hồi tình bạn.
+      operationId: unfriend
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Không còn quan hệ bạn bè
+        '400':
+          description: VALIDATION_ERROR nếu UUID sai hoặc tự thao tác với chính mình
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /users/search:
+    get:
+      tags: [Relationships]
+      summary: Tìm theo họ tên hoặc username (U-07)
+      description: |
+        Chỉ USER_CLIENT. Trim query; cho phép bỏ một @ đầu khi tìm username.
+        Tìm chứa, không phân biệt hoa thường; %, _ và dấu gạch chéo ngược là ký tự thường, không phải wildcard.
+        query rỗng hoặc chỉ có @ trả 400 VALIDATION_ERROR. Không trả chính mình, tài khoản không ACTIVE
+        hoặc tài khoản có chiều chặn bất kỳ với người tìm; không tiết lộ lý do bị ẩn.
+        Trả toàn bộ kết quả, không phân trang; sắp theo lower(fullName), lower(username), userId tăng dần.
+        requestId chỉ khác null với INCOMING/OUTGOING. OUTGOING hiển thị trạng thái đã gửi
+        và cho phép người gửi Thu hồi lời mời theo UC-USR-FRD-03 A4/BR-04.
+      operationId: searchRelationshipUsers
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          example: Minh
+      responses:
+        '200':
+          description: Các tài khoản được phép xuất hiện; [] khi không có kết quả
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserSearchResultDto'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /friend-requests:
+    get:
+      tags: [Relationships]
+      summary: Lời mời nhận vào đang chờ của phiên hiện tại (U-08)
+      description: |
+        Chỉ USER_CLIENT; chỉ PENDING có recipientId là tài khoản hiện tại, người gửi ACTIVE và không có chiều chặn nào.
+        name lọc chứa theo họ tên người gửi, trim và không phân biệt hoa thường; rỗng là không lọc.
+        Không phân trang; sắp createdAt giảm dần, requestId tăng dần. Không trả lời mời đã gửi.
+      operationId: listIncomingFriendRequests
+      parameters:
+        - $ref: '#/components/parameters/RelationshipName'
+      responses:
+        '200':
+          description: Lời mời nhận vào; [] khi không có kết quả
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FriendRequestDto'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+    post:
+      tags: [Relationships]
+      summary: Gửi lời mời kết bạn với UUID ổn định do client tạo (U-07)
+      description: |
+        Chỉ USER_CLIENT. Khóa cặp theo DEC-03 trước khi kiểm tra và ghi.
+        Hai tài khoản khác nhau, ACTIVE, chưa là bạn, không chặn hai chiều, không có lời mời PENDING giữa hai bên.
+        Cùng requestId/sender/recipient trả lại lời mời gốc với trạng thái hiện tại, không tạo lại kể cả đã kết thúc.
+        UUID đã dùng cho cặp/nội dung khác trả 409 IDEMPOTENCY_CONFLICT, không lộ lời mời của người khác.
+        UUID mới nhưng có lời mời cùng chiều PENDING trả 200 lời mời đó; có lời mời ngược chiều hoặc đã là bạn
+        trả 409 CONFLICT để client đọc lại quan hệ; không tự chấp nhận lời mời ngược chiều.
+        Chặn hai chiều trả 403 BLOCKED_BY_RELATIONSHIP với thông báo chung, không tiết lộ ai đã chặn.
+      operationId: sendFriendRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendFriendRequestRequest'
+      responses:
+        '201':
+          description: Đã tạo lời mời PENDING; chưa tạo quan hệ bạn bè
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestDto'
+        '200':
+          description: Lời mời đã ghi nhận trước đó, không tạo trùng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestDto'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '404':
+          description: Tài khoản đích không tồn tại hoặc không còn khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /friend-requests/{requestId}:
+    get:
+      tags: [Relationships]
+      summary: Đối chiếu lời mời khi chưa rõ kết quả thao tác (U-07, U-08)
+      description: Chỉ USER_CLIENT là sender hoặc recipient được đọc. Sai quyền và không tồn tại đều trả 404, không lộ lời mời khác.
+      operationId: getFriendRequest
+      parameters:
+        - $ref: '#/components/parameters/FriendRequestId'
+      responses:
+        '200':
+          description: Trạng thái đã lưu, kể cả khi lời mời đã kết thúc
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestDto'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '404':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /friend-requests/{requestId}/accept:
+    post:
+      tags: [Relationships]
+      summary: Chấp nhận lời mời (U-08)
+      description: |
+        Chỉ USER_CLIENT. Chỉ recipient được xử lý. Khóa cặp, kiểm tra PENDING, hai tài khoản ACTIVE và không chặn hai chiều; ghi ACCEPTED và tạo tình bạn cùng transaction. Người gửi không cần online.
+        Lời mời đã kết thúc trả 200 trạng thái hiện tại, không ghi đè quyết định cũ hoặc tái tạo tình bạn.
+        Sai người nhận hoặc không tồn tại đều trả 404. Client chỉ thông báo thành công nếu status khớp thao tác.
+      operationId: acceptFriendRequest
+      parameters:
+        - $ref: '#/components/parameters/FriendRequestId'
+      responses:
+        '200':
+          description: Lời mời với trạng thái đã lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestDto'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '404':
+          $ref: '#/components/responses/ApiErrorResponse'
+  /friend-requests/{requestId}/reject:
+    post:
+      tags: [Relationships]
+      summary: Từ chối lời mời (U-08)
+      description: |
+        Chỉ USER_CLIENT. Chỉ recipient được xử lý. Khóa cặp rồi ghi REJECTED; không tạo tình bạn hoặc chiều chặn.
+        Lời mời đã kết thúc trả 200 trạng thái hiện tại, không ghi đè quyết định cũ hoặc tái tạo tình bạn.
+        Sai người nhận hoặc không tồn tại đều trả 404. Client chỉ thông báo thành công nếu status khớp thao tác.
+      operationId: rejectFriendRequest
+      parameters:
+        - $ref: '#/components/parameters/FriendRequestId'
+      responses:
+        '200':
+          description: Lời mời với trạng thái đã lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestDto'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '404':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /friend-requests/{requestId}/decline:
+    post:
+      tags: [Relationships]
+      summary: Từ chối lời mời (U-08)
+      description: |
+        Chỉ USER_CLIENT. Chỉ recipient được xử lý. Khóa cặp rồi ghi REJECTED; không tạo tình bạn hoặc chiều chặn.
+        Lời mời đã kết thúc trả 200 trạng thái hiện tại, không ghi đè quyết định cũ hoặc tái tạo tình bạn.
+        Sai người nhận hoặc không tồn tại đều trả 404. Client chỉ thông báo thành công nếu status khớp thao tác.
+      operationId: declineFriendRequest
+      parameters:
+        - $ref: '#/components/parameters/FriendRequestId'
+      responses:
+        '200':
+          description: Lời mời với trạng thái đã lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestDto'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '404':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /friend-requests/{requestId}/cancel:
+    post:
+      tags: [Relationships]
+      summary: Người gửi thu hồi lời mời đang chờ (U-07)
+      description: |
+        Chỉ USER_CLIENT là sender được thao tác; sai người gửi hoặc không tồn tại đều trả 404.
+        Khóa cặp theo DEC-03, đọc lại trạng thái rồi chuyển PENDING sang CANCELLED,
+        cancelReason=SENDER_WITHDREW và ghi resolvedAt. Gọi lặp trả trạng thái hiện tại,
+        không ghi đè quyết định đã có hoặc đổi thời điểm/lý do hủy; không tạo thông báo trùng.
+        Không xóa tình bạn đã được chấp nhận, chat, nhóm hoặc quan hệ chặn.
+        Client chỉ báo thu hồi thành công khi status=CANCELLED và cancelReason=SENDER_WITHDREW;
+        nếu lời mời đã được chấp nhận/từ chối/hủy do chặn thì đối chiếu trạng thái mới nhất.
+        Muốn gửi lại sau thu hồi cần requestId mới. Người nhận không cần online.
+      operationId: cancelFriendRequest
+      parameters:
+        - $ref: '#/components/parameters/FriendRequestId'
+      responses:
+        '200':
+          description: Lời mời với trạng thái đã lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestDto'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '404':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /blocks:
+    get:
+      tags: [Relationships]
+      summary: Danh sách tài khoản do mình chặn (U-10)
+      description: |
+        Chỉ USER_CLIENT; chỉ chiều chặn do tài khoản hiện tại tạo, không lộ danh sách người chặn mình.
+        Không trả tài khoản không ACTIVE. Không phân trang; sắp blockedAt giảm dần, userId tăng dần.
+        Không kèm presence vì quan hệ chặn không được theo dõi online của nhau.
+      operationId: listBlockedUsers
+      responses:
+        '200':
+          description: Các tài khoản đã chặn; [] khi chưa chặn ai
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BlockedUserDto'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+    post:
+      tags: [Relationships]
+      summary: Chặn người dùng (U-10)
+      description: |
+        Chỉ USER_CLIENT; userId đích khác chính mình và ACTIVE. Khóa cặp theo DEC-03.
+        Trong cùng transaction, thêm chiều chặn của mình, xóa tình bạn và hủy mọi lời mời PENDING hai chiều
+        thành CANCELLED với cancelReason=BLOCKED. Lặp lại trả chiều chặn đã có, giữ blockedAt gốc.
+        Không xóa lịch sử chat hoặc nhóm chung. Tin riêng và lời mời mới bị cấm hai chiều;
+        tin server đã chấp nhận trước chặn vẫn được đồng bộ, không tự gửi lại tin từng bị từ chối.
+      operationId: blockUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlockUserRequest'
+      responses:
+        '200':
+          description: Chiều chặn do mình tạo đã có hiệu lực
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockedUserDto'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '404':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+    delete:
+      tags: [Relationships]
+      summary: Bỏ chặn qua query userId (alias của DELETE /blocks/{userId})
+      operationId: unblockUserByQuery
+      description: Chỉ USER_CLIENT; cùng transaction, quyền sở hữu chiều chặn và tính idempotent như path alias. Không khôi phục tình bạn/lời mời.
+      parameters:
+        - name: userId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Chiều chặn của mình không còn
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+
+  /blocks/{userId}:
+    delete:
+      tags: [Relationships]
+      summary: Bỏ chiều chặn do mình tạo (U-10)
+      description: |
+        Chỉ USER_CLIENT. Khóa cặp rồi xóa đúng chiều chặn của phiên hiện tại; lặp lại vẫn trả 204.
+        Giữ nguyên chiều chặn của đối phương nếu có; không phục hồi tình bạn/lời mời cũ,
+        không khẳng định đối phương đã bỏ chặn hoặc tự gửi lại tin từng bị từ chối.
+      operationId: unblockUser
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '204':
+          description: Chiều chặn của mình không còn
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '401':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
           $ref: '#/components/responses/ApiErrorResponse'
 
   /conversations:
@@ -1403,6 +1834,20 @@ components:
       bearerFormat: OpaqueSessionToken
 
   parameters:
+    RelationshipName:
+      name: name
+      in: query
+      description: Lọc chứa theo họ tên, không phân biệt hoa thường; trim, rỗng là không lọc; ký tự SQL wildcard được hiểu theo nghĩa thường.
+      schema:
+        type: string
+        default: ''
+    FriendRequestId:
+      name: requestId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     ConversationId:
       name: conversationId
       in: path
@@ -1508,6 +1953,112 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    FriendDto:
+      type: object
+      required: [userId, username, fullName, presence]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        fullName:
+          type: string
+        presence:
+          $ref: '#/components/schemas/PresenceStatus'
+
+    UserSearchResultDto:
+      type: object
+      required: [userId, username, fullName, relationship, requestId]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        fullName:
+          type: string
+        relationship:
+          type: string
+          enum: [NONE, FRIEND, OUTGOING, INCOMING]
+        requestId:
+          type: [string, 'null']
+          format: uuid
+          description: UUID lời mời PENDING khi INCOMING/OUTGOING, null khi NONE/FRIEND; không công khai chiều chặn.
+      example:
+        userId: 00000000-0000-0000-0000-000000000002
+        username: minhkhoi
+        fullName: Minh Khôi
+        relationship: OUTGOING
+        requestId: 00000000-0000-0000-0000-000000000003
+
+    SendFriendRequestRequest:
+      type: object
+      required: [requestId, recipientId]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+          description: Client tạo một UUID cho một lần gửi, giữ nguyên khi đối chiếu/retry.
+        recipientId:
+          type: string
+          format: uuid
+
+    FriendRequestDto:
+      type: object
+      required: [requestId, senderId, recipientId, senderUsername, senderFullName, status, cancelReason, createdAt, resolvedAt]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        senderId:
+          type: string
+          format: uuid
+        recipientId:
+          type: string
+          format: uuid
+        senderUsername:
+          type: string
+        senderFullName:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, ACCEPTED, REJECTED, CANCELLED]
+        cancelReason:
+          type: [string, 'null']
+          enum: [SENDER_WITHDREW, BLOCKED, null]
+          description: Chỉ CANCELLED mới có giá trị; khớp schema friend_requests.
+        createdAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: [string, 'null']
+          format: date-time
+          description: null khi PENDING; giữ thời điểm giải quyết gốc khi gọi lặp.
+
+    BlockUserRequest:
+      type: object
+      required: [userId]
+      properties:
+        userId:
+          type: string
+          format: uuid
+
+    BlockedUserDto:
+      type: object
+      required: [userId, username, fullName, blockedAt]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        fullName:
+          type: string
+        blockedAt:
+          type: string
+          format: date-time
+
     ProfileData:
       type: object
       required: [username, email, fullName]

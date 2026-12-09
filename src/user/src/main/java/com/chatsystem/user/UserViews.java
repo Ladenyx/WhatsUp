@@ -15,7 +15,7 @@ public final class UserViews {
             "auth/force-change-password.fxml");
     public static final View E2EE_KEY_SETUP = view("U-SCR-06", "Thiết lập và khôi phục khóa E2EE",
             "auth/e2ee-key-setup.fxml");
-    public static final View CONVERSATIONS = view("U-SCR-07", "Hội thoại", "messaging/conversations.fxml");
+    public static final View CONVERSATIONS = view("U-SCR-07", "Hội thoại", "messaging/relationship-workspace.fxml");
     public static final View CONTACTS = view("U-SCR-08", "Bạn bè & Kết nối", "contacts/contacts.fxml");
     public static final View CONVERSATION_INFO = view("U-SCR-09", "Thông tin đoạn chat",
             "messaging/conversation-info.fxml");
