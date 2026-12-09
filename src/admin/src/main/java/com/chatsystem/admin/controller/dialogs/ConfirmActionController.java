@@ -199,17 +199,17 @@ public final class ConfirmActionController implements DialogViewController {
 
     private static Prompt promptFor(Action action) {
         return switch (action) {
-            case LOCK_USER -> new Prompt("Khóa tài khoản?", "Xác nhận khóa",
+            case LOCK_USER -> new Prompt("Khóa tài khoản?", "Xác nhận",
                     "Các phiên đang hoạt động sẽ bị thu hồi ngay khi khóa", true);
-            case LOCK_REPORTED_USER -> new Prompt("Khóa tài khoản bị báo cáo?", "Xác nhận khóa",
+            case LOCK_REPORTED_USER -> new Prompt("Khóa tài khoản bị báo cáo?", "Xác nhận",
                     "Các phiên đang hoạt động sẽ bị thu hồi ngay khi khóa", true);
-            case UNLOCK_USER -> new Prompt("Mở khóa tài khoản?", "Xác nhận mở khóa",
+            case UNLOCK_USER -> new Prompt("Mở khóa tài khoản?", "Xác nhận",
                     "Người dùng có thể đăng nhập lại khi đủ điều kiện xác thực", false);
-            case SOFT_DELETE_USER -> new Prompt("Xóa mềm tài khoản?", "Xóa mềm 30 ngày",
+            case SOFT_DELETE_USER -> new Prompt("Xóa mềm tài khoản?", "Xác nhận",
                     "Tài khoản sẽ ngừng nhận tin nhắn mới và bị thu hồi các phiên. Có thể khôi phục trong 30 ngày.", true);
-            case RESTORE_USER -> new Prompt("Khôi phục tài khoản?", "Xác nhận khôi phục",
+            case RESTORE_USER -> new Prompt("Khôi phục tài khoản?", "Xác nhận",
                     "Tài khoản trở về trạng thái trước khi xóa mềm", false);
-            case RESET_PASSWORD -> new Prompt("Đặt lại mật khẩu?", "Xác nhận đặt lại",
+            case RESET_PASSWORD -> new Prompt("Đặt lại mật khẩu?", "Xác nhận",
                     "Mật khẩu tạm được gửi qua email và có hiệu lực 15 phút", false);
         };
     }

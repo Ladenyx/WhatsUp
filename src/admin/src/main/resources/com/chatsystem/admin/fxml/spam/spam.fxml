@@ -62,7 +62,7 @@
                 <ComboBox fx:id="sortOrder" id="spamSortOrder" minWidth="128" maxWidth="Infinity" HBox.hgrow="ALWAYS"
                           accessibleText="Sắp xếp báo cáo"/>
                 <Button text="Lọc" onAction="#applyFilter" prefWidth="88" styleClass="admin-evidence-open"/>
-                <Hyperlink fx:id="clearFilters" id="clearSpamFilters" text="Xóa bộ lọc" onAction="#clearFilters"
+                <Hyperlink fx:id="clearFilters" id="clearSpamFilters" text="Xóa" onAction="#clearFilters"
                            styleClass="admin-evidence-open" minWidth="104"/>
             </HBox>
         </VBox>
@@ -159,7 +159,7 @@
                             <Label fx:id="evidenceCountLabel" id="evidenceCountLabel"
                                    minWidth="0" minHeight="-Infinity" wrapText="true" styleClass="caption"/>
                         </VBox>
-                        <Button fx:id="openEvidenceButton" id="openEvidenceConversation" text="Xem hội thoại"
+                        <Button fx:id="openEvidenceButton" id="openEvidenceConversation" text="Xem tin"
                                 onAction="#openEvidenceConversation" minWidth="-Infinity" styleClass="admin-evidence-open">
 
                         </Button>
@@ -180,7 +180,7 @@
                                styleClass="caption" minWidth="0" minHeight="-Infinity" wrapText="true"/>
                     </VBox>
 
-                    <Button fx:id="lockAccountButton" id="lockReportedUser" text="Khóa tài khoản bị báo cáo"
+                    <Button fx:id="lockAccountButton" id="lockReportedUser" text="Khóa"
                             onAction="#openLockConfirmation" maxWidth="Infinity" styleClass="admin-spam-lock"
                             wrapText="true" minWidth="0">
                         <graphic><FontIcon fx:id="lockIcon" visible="false" managed="false" iconLiteral="fth-lock" iconSize="16"/></graphic>
@@ -194,7 +194,7 @@
                                    accessibleText="Ghi chú xử lý bắt buộc" minWidth="0"/>
                         <Label fx:id="reviewNoteError" styleClass="caption,admin-error-text" visible="false"
                                managed="false" minWidth="0" minHeight="-Infinity" wrapText="true"/>
-                        <Button id="markReviewed" text="Đánh dấu đã xử lý"
+                        <Button id="markReviewed" text="Xử lý"
                                 onAction="#markReviewed" maxWidth="Infinity" styleClass="admin-user-primary">
 
                         </Button>

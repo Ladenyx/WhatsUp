@@ -227,7 +227,7 @@ final class EvidenceConversationDialog {
         }
 
         Label counterForJump = counter;
-        Button jump = new Button("Tới tin bị báo cáo", FontIcon.of(Feather.FLAG, 12));
+        Button jump = new Button("Tin báo cáo", FontIcon.of(Feather.FLAG, 12));
         jump.setId("jumpToReported");
         jump.getStyleClass().add("evidence-jump-btn");
         jump.setOnAction(event -> {

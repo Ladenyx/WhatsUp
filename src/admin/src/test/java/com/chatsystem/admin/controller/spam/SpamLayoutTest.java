@@ -13,6 +13,9 @@ class SpamLayoutTest {
             assertTrue(fxml.contains("fx:id=\"reviewNoteField\""));
             assertTrue(fxml.contains("onAction=\"#applyFilter\""));
             assertFalse(fxml.contains("fth-shield"));
+            assertTrue(fxml.contains("text=\"Khóa\""));
+            assertTrue(fxml.contains("text=\"Xử lý\""));
+            assertTrue(fxml.contains("text=\"Xem tin\""));
         }
     }
 }

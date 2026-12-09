@@ -466,8 +466,7 @@ public final class SpamController implements ViewController {
         evidenceCountLabel.setText(report.evidence().isEmpty() ? "Chưa có tin nhắn đính kèm"
                 : selectedCount + " tin bị báo cáo · " + report.evidence().size() + " tin đính kèm");
         openEvidenceButton.setDisable(report.evidence().isEmpty());
-        openEvidenceButton.setText(report.evidence().isEmpty() ? "Xem hội thoại"
-                : "Xem hội thoại (" + report.evidence().size() + ")");
+        openEvidenceButton.setText("Xem tin");
         renderReportedPreview(report);
         reportInspector.setVvalue(0);
     }
@@ -478,7 +477,7 @@ public final class SpamController implements ViewController {
         boolean locked = status == MockUser.Status.LOCKED;
         updateUserStatusBadge(reportedUserStatus, status);
         lockAccountButton.setDisable(!preview.canLockReportedAccount(report));
-        lockAccountButton.setText(locked ? "Tài khoản đã bị khóa" : "Khóa tài khoản bị báo cáo");
+        lockAccountButton.setText(locked ? "Đã khóa" : "Khóa");
         lockIcon.setIconCode(locked ? Feather.CHECK : Feather.LOCK);
         String notice = target.role() == MockUser.Role.ADMIN ? "Không khóa tài khoản Admin hệ thống từ báo cáo"
                 : status == MockUser.Status.DELETED ? "Không khóa tài khoản đã xóa mềm" : "";
