@@ -40,24 +40,32 @@ public class SpamRepository {
                 reviewed == null ? null : reviewed.toInstant(), rs.getString("review_note"));
     }
 
+    private record Membership(UUID userId,Instant leftAt) {}
+    static boolean canReadHistory(Instant messageAt,Instant leftAt) {
+        return leftAt==null || !messageAt.isAfter(leftAt);
+    }
+
     public void validateSource(UUID reporter, SubmitSpamReportRequest req) {
         var memberships=jdbc.query("""
-                SELECT user_id FROM conversation_members WHERE conversation_id=? AND user_id IN (?,?)
-                AND left_at IS NULL FOR SHARE
-                """, (rs,row)->rs.getObject(1,UUID.class),req.conversationId(),reporter,req.reportedUserId());
-        if (!memberships.contains(reporter) || !memberships.contains(req.reportedUserId())) {
+                SELECT user_id,left_at FROM conversation_members WHERE conversation_id=? AND user_id IN (?,?)
+                FOR SHARE
+                """, (rs,row)->new Membership(rs.getObject(1,UUID.class),
+                        rs.getTimestamp(2)==null?null:rs.getTimestamp(2).toInstant()),req.conversationId(),reporter,req.reportedUserId());
+        var owner=memberships.stream().filter(m->m.userId().equals(reporter)).findFirst();
+        if (owner.isEmpty() || memberships.stream().noneMatch(m->m.userId().equals(req.reportedUserId()))) {
             throw new ApiException(ErrorCode.NOT_CONVERSATION_MEMBER,"Không còn quyền báo cáo hội thoại này.");
         }
         for (var item:req.evidence()) {
             var source=jdbc.query("""
                     SELECT m.sender_user_id, m.created_at FROM messages m
-                    WHERE m.id=? AND m.conversation_id=? AND m.recalled_at IS NULL
+                    WHERE m.id=? AND m.conversation_id=? AND m.recalled_at IS NULL AND m.sender_user_id IS NOT NULL
                     AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=m.id AND d.user_id=?)
                     FOR SHARE OF m
                     """, (rs,row)->Map.entry(rs.getObject(1,UUID.class),rs.getTimestamp(2).toInstant()),
                     item.sourceMessageId(),req.conversationId(),reporter);
             if (source.isEmpty() || !item.senderUserId().equals(source.getFirst().getKey())
-                    || !item.messageCreatedAt().equals(source.getFirst().getValue())) {
+                    || !item.messageCreatedAt().equals(source.getFirst().getValue())
+                    || !canReadHistory(item.messageCreatedAt(),owner.orElseThrow().leftAt())) {
                 throw new ApiException(ErrorCode.VALIDATION_ERROR,"Tin bằng chứng không còn hợp lệ. Hãy chuẩn bị lại báo cáo.");
             }
         }
