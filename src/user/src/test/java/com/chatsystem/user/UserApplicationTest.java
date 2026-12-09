@@ -612,6 +612,15 @@ class UserApplicationTest {
                 navigator.themes().toggle();
                 root.applyCss();
                 root.layout();
+                stage.requestFocus();
+                return null;
+            });
+            long focusDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!onFx(() -> stageRef.get().isFocused()) && System.nanoTime() < focusDeadline) Thread.sleep(25);
+            onFx(() -> {
+                var root = navRef.get().getRoot();
+                assertNull(root.lookup("#aiRefineButton"));
+                ((TextArea) root.lookup("#draftField")).clear();
                 ((Button) root.lookup("#aiAssistantButton")).fire();
                 return null;
             });

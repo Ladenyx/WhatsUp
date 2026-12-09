@@ -1,6 +1,11 @@
 package com.chatsystem.user.navigation;
 
 import com.chatsystem.desktop.navigation.ViewInput;
+import com.chatsystem.common.dto.messaging.ConversationSummaryDto;
+import com.chatsystem.common.dto.ai.AiAssistResponse;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
+import java.util.function.BooleanSupplier;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -28,9 +33,13 @@ public final class UserViewInputs {
         }
     }
 
-    public record Conversation(String conversationId) implements ViewInput {
+    public record Conversation(ConversationSummaryDto summary, Runnable clearHistory,
+                               Runnable findMessages, Runnable selectMessages) implements ViewInput {
         public Conversation {
-            Objects.requireNonNull(conversationId, "conversationId");
+            Objects.requireNonNull(summary, "summary");
+            Objects.requireNonNull(clearHistory, "clearHistory");
+            Objects.requireNonNull(findMessages, "findMessages");
+            Objects.requireNonNull(selectMessages, "selectMessages");
         }
     }
 
@@ -49,7 +58,12 @@ public final class UserViewInputs {
     }
 
     public record AiAssistant(String conversationId, AiMode mode, String draft,
-                              Consumer<String> useSuggestion) implements ViewInput {
+                              Consumer<String> useSuggestion,
+                              Supplier<CompletableFuture<AiAssistResponse>> load,
+                              BooleanSupplier isCurrent) implements ViewInput {
+        public AiAssistant(String conversationId, AiMode mode, String draft, Consumer<String> useSuggestion) {
+            this(conversationId, mode, draft, useSuggestion, null, () -> true);
+        }
         public AiAssistant(String conversationId, AiMode mode) {
             this(conversationId, mode, "");
         }
@@ -63,6 +77,7 @@ public final class UserViewInputs {
             Objects.requireNonNull(mode, "mode");
             Objects.requireNonNull(draft, "draft");
             Objects.requireNonNull(useSuggestion, "useSuggestion");
+            Objects.requireNonNull(isCurrent, "isCurrent");
         }
     }
 

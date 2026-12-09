@@ -32,10 +32,14 @@ public final class UserAuthService {
 
     private final ClientSessionStore sessionStore = new ClientSessionStore();
     private final RestApiClient restApiClient;
+    private final ClientConfig config;
 
     public UserAuthService(ClientConfig config) {
+        this.config = config;
         restApiClient = new RestApiClient(config, sessionStore);
     }
+
+    public ClientConfig config() { return config; }
 
     public ClientSessionStore sessionStore() {
         return sessionStore;

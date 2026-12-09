@@ -10,12 +10,15 @@ import com.chatsystem.user.UserViews;
 import com.chatsystem.user.service.UserAuthService;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Popup;
 import javafx.stage.PopupWindow;
+import javafx.stage.Stage;
 
 public final class UserShellController {
     private static final String SETTINGS_STYLESHEET = UserShellController.class.getResource(
@@ -27,6 +30,7 @@ public final class UserShellController {
     @FXML private ToggleButton contactsButton;
     @FXML private Button backButton;
     @FXML private Button settingsButton;
+    @FXML private Label signedInAccount;
     @FXML private VBox settingsContent;
     private Popup settingsPopup;
     @FXML private ToggleSwitch darkModeSwitch;
@@ -34,15 +38,21 @@ public final class UserShellController {
 
     public void connect(ViewNavigator navigator) {
         this.navigator = navigator;
+        if (UserApplication.isLiveMode()) {
+            contactsButton.setDisable(true);
+            contactsButton.setTooltip(new javafx.scene.control.Tooltip("Danh sách bạn bè đang được tích hợp; mở chat bằng username."));
+        }
         ToggleGroup group = new ToggleGroup();
         chatsButton.setToggleGroup(group);
         contactsButton.setToggleGroup(group);
         workspaceRail.managedProperty().bind(workspaceRail.visibleProperty());
+        signedInAccount.managedProperty().bind(signedInAccount.visibleProperty());
         workspaceRail.setVisible(false);
         backButton.visibleProperty().bind(navigator.canGoBackProperty());
         backButton.managedProperty().bind(backButton.visibleProperty());
         navigator.currentViewProperty().addListener((observable, old, view) -> {
             workspaceRail.setVisible(view != null && !UserViews.isAuthView(view));
+            updateAccount(workspaceRail.isVisible());
             chatsButton.setSelected(UserViews.CONVERSATIONS.equals(view));
             contactsButton.setSelected(UserViews.CONTACTS.equals(view));
         });
@@ -58,6 +68,19 @@ public final class UserShellController {
                 themes.setMode(mode);
             }
         });
+    }
+
+    private void updateAccount(boolean showWorkspace) {
+        var service = UserApplication.isLiveMode() ? UserApplication.getChatService() : null;
+        var user = showWorkspace && service != null
+                ? service.session().sessionInfo().map(session -> session.user()).orElse(null) : null;
+        String account = user == null ? "" : "@" + user.username();
+        signedInAccount.setText(account);
+        signedInAccount.setVisible(user != null);
+        signedInAccount.setTooltip(user == null ? null : new Tooltip(user.fullName() + " (" + account + ")"));
+        if (workspaceRail.getScene() != null && workspaceRail.getScene().getWindow() instanceof Stage stage) {
+            stage.setTitle(user == null ? "WhatsUp" : "WhatsUp — " + account);
+        }
     }
 
     public StackPane getViewHost() {
@@ -128,6 +151,7 @@ public final class UserShellController {
             settingsPopup.hide();
         }
         UserApplication.getAuthService(navigator).ifPresent(UserAuthService::logout);
+        UserApplication.closeChatSession();
         navigator.reset(UserViews.SIGN_IN);
     }
 }

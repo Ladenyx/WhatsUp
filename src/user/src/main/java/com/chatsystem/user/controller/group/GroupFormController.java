@@ -7,12 +7,22 @@ import com.chatsystem.desktop.navigation.View;
 import com.chatsystem.desktop.navigation.ViewInput;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.user.UserViews;
+import com.chatsystem.user.UserApplication;
+import com.chatsystem.user.service.UserChatService;
+import com.chatsystem.common.dto.group.GroupDetailDto;
+import com.chatsystem.desktop.async.LoadFailure;
+import com.chatsystem.desktop.async.UiTaskScope;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+import javafx.application.Platform;
 import com.chatsystem.user.control.ConversationAvatar;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import javafx.beans.binding.Bindings;
 import javafx.event.ActionEvent;
@@ -40,7 +50,9 @@ import javafx.scene.layout.VBox;
 public final class GroupFormController implements DialogViewController {
     public enum Mode { CREATE, ADD, RENAME, SUCCESSOR }
 
-    public record Input(Mode mode, String conversationId) implements ViewInput {}
+    public record Input(Mode mode, String conversationId, Consumer<GroupDetailDto> onSaved) implements ViewInput {
+        public Input(Mode mode, String conversationId) { this(mode, conversationId, group -> {}); }
+    }
 
     @FXML private Label heading;
     @FXML private Button closeButton;
@@ -62,6 +74,15 @@ public final class GroupFormController implements DialogViewController {
     private Mode mode;
     private String conversationId = "";
     private Button submitButton;
+    private UserChatService liveService;
+    private UiTaskScope liveTasks;
+    private List<GroupDetailDto.Candidate> liveCandidates = List.of();
+    private GroupDetailDto liveGroup;
+    private UUID creationId;
+    private Consumer<GroupDetailDto> onSaved;
+    private boolean liveActive;
+    private boolean liveLoading;
+    private boolean liveBusy;
 
     @FXML
     private void initialize() {
@@ -84,6 +105,11 @@ public final class GroupFormController implements DialogViewController {
             case RENAME -> "Đổi tên nhóm";
             case SUCCESSOR -> "Chọn Admin kế nhiệm";
         });
+
+        if (UserApplication.isLiveMode()) {
+            enterLive(settings);
+            return;
+        }
 
         var catalog = UserViews.CONVERSATIONS_DATA;
         var conversation = catalog.conversations().stream()
@@ -142,6 +168,7 @@ public final class GroupFormController implements DialogViewController {
     }
 
     private void renderCandidates(String query) {
+        if (liveService != null) { renderLiveCandidates(query); return; }
         String filter = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
         var rows = allCandidates.stream()
                 .filter(user -> user.fullName().toLowerCase(Locale.ROOT).contains(filter)
@@ -230,6 +257,14 @@ public final class GroupFormController implements DialogViewController {
     }
 
     private void updateFormState() {
+        if (liveService != null) {
+            selectionSummary.setText("Chọn thành viên (" + selectedUserIds.size() + " đã chọn)");
+            groupNameField.setDisable(liveLoading || liveBusy);
+            memberSearchField.setDisable(liveLoading || liveBusy);
+            candidates.setDisable(liveBusy);
+            if (submitButton != null) submitButton.setDisable(!isValid());
+            return;
+        }
         if (mode == null) {
             return;
         }
@@ -253,11 +288,116 @@ public final class GroupFormController implements DialogViewController {
         if (mode == null) {
             return false;
         }
+        if (liveService != null && (liveLoading || liveBusy || mode == Mode.SUCCESSOR
+                || selectedUserIds.size() > 99 || ((mode == Mode.CREATE || mode == Mode.RENAME)
+                && groupNameField.getText().strip().length() > 100))) return false;
         return switch (mode) {
             case RENAME -> !groupNameField.getText().isBlank();
             case CREATE -> !groupNameField.getText().isBlank() && !selectedUserIds.isEmpty();
             case ADD, SUCCESSOR -> !selectedUserIds.isEmpty();
         };
+    }
+
+    private void enterLive(Input input) {
+        liveService = UserApplication.getChatService();
+        liveTasks = new UiTaskScope();
+        liveActive = true;
+        creationId = UUID.randomUUID();
+        onSaved = input.onSaved();
+        selectedUserIds.clear();
+        submitButton = null;
+        groupNameField.clear();
+        nameSection.setVisible(mode == Mode.CREATE || mode == Mode.RENAME);
+        picker.setVisible(mode == Mode.CREATE || mode == Mode.ADD);
+        searchSection.setVisible(mode == Mode.CREATE || mode == Mode.ADD);
+        description.setText(mode == Mode.RENAME ? "Tên mới sẽ hiển thị với mọi thành viên." : "Chọn bạn bè đủ điều kiện tham gia nhóm.");
+        description.setVisible(true);
+        footnote.setText("Tin nhóm dùng AES-GCM. Người chưa có khóa sẽ chờ thành viên online cấp khóa.");
+        footnote.setVisible(true);
+        loadLiveData();
+    }
+
+    private void loadLiveData() {
+        liveLoading = true;
+        updateFormState();
+        candidates.getChildren().setAll(new Label("Đang tải thành viên..."));
+        CompletableFuture<List<GroupDetailDto.Candidate>> request;
+        if (mode == Mode.CREATE) request = liveService.groupCandidates(null);
+        else request = liveService.groupDetail(UUID.fromString(conversationId)).thenCompose(group -> {
+            liveGroup = group;
+            return mode == Mode.ADD ? liveService.groupCandidates(group.id()) : CompletableFuture.completedFuture(List.of());
+        });
+        liveTasks.track(request).whenComplete((users, error) -> Platform.runLater(() -> {
+            if (!liveActive) return;
+            liveLoading = false;
+            if (error != null) {
+                footnote.setText(LoadFailure.fromThrowable(error).message());
+                liveCandidates = List.of();
+                Button retry = new Button("Thử tải lại");
+                retry.setOnAction(event -> loadLiveData());
+                candidates.getChildren().setAll(retry);
+                updateFormState();
+                return;
+            }
+            if (mode == Mode.RENAME) groupNameField.setText(liveGroup.name());
+            liveCandidates = users;
+            candidateScroll.setPrefViewportHeight(Math.clamp(users.size(), 1, 3) * 64.0);
+            renderLiveCandidates(memberSearchField.getText());
+            updateFormState();
+        }));
+    }
+
+    private void renderLiveCandidates(String query) {
+        String filter = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
+        candidates.getChildren().clear();
+        liveCandidates.stream().filter(user -> user.fullName().toLowerCase(Locale.ROOT).contains(filter)
+                || user.username().toLowerCase(Locale.ROOT).contains(filter)).forEach(user -> {
+            CheckBox check = new CheckBox(user.fullName() + " · @" + user.username());
+            check.setId("group-candidate-" + user.userId());
+            check.setSelected(selectedUserIds.contains(user.userId().toString()));
+            check.setOnAction(event -> {
+                if (check.isSelected()) selectedUserIds.add(user.userId().toString());
+                else selectedUserIds.remove(user.userId().toString());
+                updateFormState();
+            });
+            check.setWrapText(true);
+            check.getStyleClass().add("chat-group-candidate");
+            candidates.getChildren().add(check);
+        });
+        if (candidates.getChildren().isEmpty()) candidates.getChildren().add(new Label("Không có bạn bè phù hợp để thêm."));
+    }
+
+    private void submitLive(Dialog<ButtonType> dialog, ButtonType result) {
+        if (!isValid()) return;
+        liveBusy = true;
+        updateFormState();
+        List<UUID> ids = selectedUserIds.stream().map(UUID::fromString).toList();
+        CompletableFuture<GroupDetailDto> request = switch (mode) {
+            case CREATE -> liveService.createGroup(creationId, groupNameField.getText(), ids);
+            case RENAME -> liveService.renameGroup(UUID.fromString(conversationId), groupNameField.getText());
+            case ADD -> liveService.addGroupMembers(UUID.fromString(conversationId), ids);
+            case SUCCESSOR -> CompletableFuture.failedFuture(new IllegalStateException("Chức năng chưa sẵn sàng."));
+        };
+        liveTasks.track(request).whenComplete((group, error) -> Platform.runLater(() -> {
+            if (!liveActive) return;
+            liveBusy = false;
+            updateFormState();
+            if (error != null) {
+                var failure = LoadFailure.fromThrowable(error);
+                footnote.setText(failure.cause() instanceof IllegalStateException
+                        ? Objects.toString(failure.cause().getMessage(), failure.message()) : failure.message());
+                return;
+            }
+            onSaved.accept(group);
+            dialog.setResult(result);
+            dialog.close();
+        }));
+    }
+
+    @Override
+    public void onLeave() {
+        liveActive = false;
+        if (liveTasks != null) liveTasks.close();
     }
 
     @Override
@@ -289,6 +429,11 @@ public final class GroupFormController implements DialogViewController {
         submitButton.getStyleClass().add("chat-primary");
         ButtonBar.setButtonUniformSize(submitButton, false);
         submitButton.addEventFilter(ActionEvent.ACTION, event -> {
+            if (liveService != null) {
+                event.consume();
+                submitLive(dialog, submit);
+                return;
+            }
             if (mode == Mode.SUCCESSOR && isValid()) {
                 String successorId = selectedUserIds.iterator().next();
                 UserViews.CONVERSATIONS_DATA.transferGroupAdmin(conversationId, successorId);

@@ -54,7 +54,7 @@ public class UserEventLog {
             throw new IllegalArgumentException("UserEventLog accepts only sequenced SocketEventType: " + type);
         }
         UserBuffer buffer = buffers.computeIfAbsent(userId, ignored -> new UserBuffer(maxBufferSizePerUser));
-        return buffer.append(type, requestId, clock.instant(), Map.copyOf(payload));
+        return buffer.append(type, requestId, clock.instant(), java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(payload)));
     }
 
     public SyncEventsResponse fetchAfter(

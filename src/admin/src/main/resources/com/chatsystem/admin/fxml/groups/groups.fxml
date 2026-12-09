@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Hyperlink?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ScrollPane?>
@@ -36,6 +37,7 @@
                       minWidth="144" prefWidth="160"/>
         </HBox>
 
+        <Label fx:id="groupFeedback" id="groupFeedback" wrapText="true" styleClass="secondary-text"/>
         <TableView fx:id="groupsTable" id="groupsTable" fixedCellSize="48" minWidth="0" minHeight="144"
                    styleClass="admin-users-table,admin-directory-table" accessibleText="Danh sách nhóm chat"
                    VBox.vgrow="ALWAYS">
@@ -56,7 +58,13 @@
         <HBox spacing="8" alignment="CENTER_LEFT" minHeight="28">
             <Label fx:id="groupCount" id="groupCount" styleClass="caption"/>
             <Region HBox.hgrow="ALWAYS"/>
+            <Button id="refreshGroups" text="Làm mới" onAction="#refreshGroups"/>
             <Hyperlink fx:id="clearFilter" id="clearGroupFilter" text="Xóa bộ lọc" onAction="#clearFilter"/>
+        </HBox>
+        <HBox fx:id="pagination" spacing="8" alignment="CENTER_RIGHT">
+            <Button fx:id="previousPage" id="previousGroupPage" text="Trước" onAction="#previousPage"/>
+            <Label fx:id="pageLabel" id="groupPageLabel" styleClass="caption"/>
+            <Button fx:id="nextPage" id="nextGroupPage" text="Sau" onAction="#nextPage"/>
         </HBox>
     </VBox>
 

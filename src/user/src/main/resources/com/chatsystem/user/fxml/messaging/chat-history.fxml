@@ -70,7 +70,7 @@
                 <TextArea fx:id="draftField" id="draftField" promptText="Nhập tin nhắn" wrapText="true"
                           prefRowCount="2" prefHeight="56" minWidth="0" HBox.hgrow="ALWAYS" accessibleText="Soạn tin nhắn"/>
                 <Button fx:id="aiAssistantButton" id="aiAssistantButton" onAction="#openAssistant"
-                        accessibleText="Mở gợi ý soạn tin bằng AI" styleClass="chat-outline,chat-ai-trigger">
+                        accessibleText="Trợ lý AI: gợi ý trả lời hoặc viết lại bản nháp" styleClass="chat-outline,chat-ai-trigger">
                     <graphic>
                         <Region styleClass="chat-icon" mouseTransparent="true">
                             <shape>
@@ -80,7 +80,7 @@
                             </shape>
                         </Region>
                     </graphic>
-                    <tooltip><Tooltip text="Gợi ý soạn tin bằng AI"/></tooltip>
+                    <tooltip><Tooltip text="AI: nháp trống để gợi ý trả lời, có nội dung để viết lại. Nháp và tối đa 50 tin đọc được sẽ được gửi tới nhà cung cấp AI."/></tooltip>
                 </Button>
                 <Button fx:id="sendButton" id="sendMessage" disable="true" accessibleText="Gửi tin nhắn"
                         styleClass="chat-primary,chat-composer-icon,chat-send">

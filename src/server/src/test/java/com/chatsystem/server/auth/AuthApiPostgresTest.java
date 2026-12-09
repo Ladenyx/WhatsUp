@@ -87,7 +87,8 @@ class AuthApiPostgresTest {
     @Test void temporaryPasswordNeverGrantsChatAndItsOriginalExpiryIsEnforced() throws Exception {
         UUID userId = createUser();
         String hash = hasher.hash("Temporary@123");
-        Instant issued = Instant.now().minusSeconds(10);
+        // PostgreSQL timestamps retain microseconds; keep the exact original-expiry assertion meaningful.
+        Instant issued = Instant.now().minusSeconds(10).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         jdbc.update("INSERT INTO password_reset_tokens (user_id,purpose,temporary_password_hash,issued_at,expires_at) VALUES (?,'ADMIN_RESET',?,?,?)",
                 userId, hash, java.sql.Timestamp.from(issued), java.sql.Timestamp.from(issued.plusSeconds(900)));
         // Reproduce the inherited Admin reset behavior without changing Admin-owned code.

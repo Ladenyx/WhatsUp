@@ -10,6 +10,7 @@ import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.user.UserApplication;
 import com.chatsystem.user.UserViews;
 import com.chatsystem.user.navigation.UserViewInputs;
+import com.chatsystem.user.service.UserChatService;
 import java.time.Instant;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -32,6 +33,7 @@ public final class SignInController extends AuthFormController {
     private Instant lockedUntil;
     private LoginResponse transition;
     private boolean busy;
+    private UserChatService startingChat;
 
     @FXML private void initialize() {
         bridge(authSignInPassword, authSignInPasswordVisible, authSignInShowPassword);
@@ -96,8 +98,21 @@ public final class SignInController extends AuthFormController {
             authSignInPassword.clear();
             switch (response.nextAction()) {
                 case SESSION_GRANTED -> {
-                    if (auth.acceptLogin(response)) { go(UserViews.CONVERSATIONS); }
-                    else { error("Không thể mở phiên người dùng. Vui lòng thử lại."); }
+                    if (UserApplication.isLiveMode()) startingChat = UserApplication.newChatSession(auth);
+                    if (!auth.acceptLogin(response)) {
+                        if (startingChat != null) { UserApplication.closeChatSession(); startingChat = null; }
+                        error("Không thể mở phiên người dùng. Vui lòng thử lại.");
+                    } else if (startingChat == null) {
+                        go(UserViews.CONVERSATIONS);
+                    } else {
+                        submitGuard.submit(startingChat::initializeSession, ignored -> {
+                            startingChat = null;
+                            go(UserViews.CONVERSATIONS);
+                        }, failure -> {
+                            UserApplication.closeChatSession(); startingChat = null;
+                            failed(failure);
+                        });
+                    }
                 }
                 case EMAIL_VERIFICATION_REQUIRED -> {
                     transition = response;
@@ -156,5 +171,8 @@ public final class SignInController extends AuthFormController {
     @FXML private void openForgotPassword() {
         if (!busy) { navigator.reset(UserViews.FORGOT_PASSWORD, new UserViewInputs.ForgotUsername(authSignInUsername.getText().strip())); }
     }
-    @Override public void onLeave() { timer.stop(); submitGuard.cancel(); authSignInPassword.clear(); transition = null; }
+    @Override public void onLeave() {
+        timer.stop(); submitGuard.cancel(); authSignInPassword.clear(); transition = null;
+        if (startingChat != null) { UserApplication.closeChatSession(); startingChat = null; }
+    }
 }

@@ -13,6 +13,7 @@ import com.chatsystem.desktop.DesktopWindow;
 import com.chatsystem.desktop.controller.MockDataPreviewController;
 import com.chatsystem.desktop.mock.MockData;
 import com.chatsystem.desktop.mock.model.MockGroup;
+import com.chatsystem.admin.controller.groups.GroupsController.GroupRow;
 import com.chatsystem.desktop.mock.model.MockLoginLog;
 import com.chatsystem.desktop.mock.model.MockMonthlyStatistics;
 import com.chatsystem.desktop.mock.model.MockSpamReport;
@@ -694,7 +695,7 @@ class AdminApplicationTest {
 
                 var data = MockData.create();
                 @SuppressWarnings("unchecked")
-                var directory = (TableView<MockGroup>) root.lookup("#groupsTable");
+                var directory = (TableView<GroupRow>) root.lookup("#groupsTable");
                 var inspector = (ScrollPane) root.lookup("#groupInspector");
                 var emptyInspector = (Node) root.lookup("#unselectedGroup");
                 var countLabel = (Label) root.lookup("#groupCount");
@@ -731,7 +732,7 @@ class AdminApplicationTest {
                 var selectedGroup = directory.getSelectionModel().getSelectedItem();
                 assertEquals("Nhóm đồ án Java", ((Label) root.lookup("#groupTitle")).getText());
                 assertEquals("Mã nhóm: " + selectedGroup.id(), ((Label) root.lookup("#groupId")).getText());
-                assertEquals(selectedGroup.members().size() + " thành viên",
+                assertEquals(selectedGroup.memberCount() + " thành viên",
                         ((Label) root.lookup("#groupMemberCountBadge")).getText());
 
                 var adminTable = (TableView<?>) root.lookup("#adminTable");
@@ -1026,7 +1027,7 @@ class AdminApplicationTest {
                 root.applyCss();
                 root.layout();
                 @SuppressWarnings("unchecked")
-                var groups = (TableView<MockGroup>) root.lookup("#groupsTable");
+                var groups = (TableView<GroupRow>) root.lookup("#groupsTable");
                 groups.getSelectionModel().selectFirst();
                 var selectedGroup = groups.getSelectionModel().getSelectedItem();
                 assertTrue(groups.getColumns().stream().noneMatch(TableColumn::isSortable));
@@ -1035,7 +1036,7 @@ class AdminApplicationTest {
                 sort.getSelectionModel().select("Tên nhóm A–Z");
                 var alphabetical = Comparator.comparing(MockGroup::name, Collator.getInstance(Locale.of("vi", "VN")));
                 var data = MockData.create();
-                assertEquals(data.groups().stream().sorted(alphabetical).toList(), groups.getItems());
+                assertEquals(data.groups().stream().sorted(alphabetical).map(MockGroup::name).toList(), groups.getItems().stream().map(GroupRow::name).toList());
                 assertEquals(selectedGroup, groups.getSelectionModel().getSelectedItem());
                 root.applyCss();
                 root.layout();

@@ -92,6 +92,10 @@ public final class RestApiClient {
         return sendAsync("DELETE", pathAndQuery, null, Void.class);
     }
 
+    public CompletableFuture<Void> deleteAsync(String pathAndQuery, Object body) {
+        return sendAsync("DELETE", pathAndQuery, body, Void.class);
+    }
+
     private <T> CompletableFuture<T> sendAsync(
             String method,
             String pathAndQuery,
