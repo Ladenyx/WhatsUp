@@ -72,8 +72,8 @@ không được nối giả bằng các ID mock. Vì vậy chạy User App bình
 Dùng cầu nối manual riêng, không thêm nút hay sửa bố cục app:
 
 ```sh
-sh script/export-spam-demo.sh
-sh script/run-spam-manual.sh
+sh script/manual/export-spam-demo.sh
+sh script/manual/run-spam-manual.sh
 ```
 
 Lệnh export chỉ lấy ba ID tin demo cố định của seed, không quét lịch sử riêng tư.
@@ -183,6 +183,7 @@ SQL
 - Seed đã được chạy hai lần trong transaction ROLLBACK: không vi phạm CHECK/FK, không sửa tài khoản cũ.
 - Migration trên DB local đã chạy sau khi được cho phép: retention function/purge trigger có mặt,
   digest các hàng ở mọi bảng trước–sau giữ nguyên. **Chưa chạy seed hoặc export demo thật trên DB local.**
+- Bootstrap Docker volume mới và cả bốn luồng SQL (`all`, `auth-friends`, `messaging-e2ee-spam`, `logs-analytics`): pass; project test tự dọn. Hai helper `.sh` nằm trong `script/manual/`, không bị PostgreSQL chạy khi init.
 - Manual launcher đã compile; chưa bấm nghiệm thu UI, chưa viết/chạy `*UiIT` mới.
 - Postman CLI local 1.75 không hỗ trợ `status`; không có kết quả Postman cloud được tuyên bố.
 

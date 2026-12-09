@@ -2,7 +2,7 @@
 # Opt-in export restricted to the three fixed synthetic demo message IDs.
 # Never exports the user's existing private conversations.
 set -eu
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 mkdir -p src/user/target
 out=src/user/target/spam-local.json
 umask 077
