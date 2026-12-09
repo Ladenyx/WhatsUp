@@ -80,6 +80,8 @@ Lệnh export chỉ lấy ba ID tin demo cố định của seed, không quét l
 File local `src/user/target/spam-local.json` được Git bỏ qua. Launcher mở màn đăng nhập thật;
 đăng nhập `spamreporter`, sau đó tự mở đúng dialog U-DLG-04 với catalog local của hội thoại demo.
 Đóng User App bình thường trước khi dùng launcher để tránh nhầm cửa sổ/phiên.
+Launcher chỉ mở báo cáo sau khi đăng nhập đúng tài khoản trong snapshot và vào workspace;
+đóng dialog sẽ kết thúc launcher, không quay về hội thoại mock để gửi nhầm.
 
 Sau PR #99, truyền catalog local đã giải mã và UUID thật qua `ReportContext` hoặc adapter tương ứng;
 không tải lịch sử từ server để bù Context trong service báo cáo.
@@ -91,13 +93,13 @@ không tải lịch sử từ server để bù Context trong service báo cáo.
 3. Chọn một tin, nhập lý do có nội dung. Bấm **Xem trước bằng chứng**.
 4. Kiểm tra có đầy đủ ba tin demo: tin được chọn và tin ngữ cảnh; một tin giao chỉ xuất hiện một lần.
    Phải thấy người gửi, thời gian, nội dung, nhãn và số Selected/Context/giao/tổng.
-5. Kiểm tra thông báo chia sẻ bản rõ cho Admin. Bấm **Sửa lựa chọn**, đổi lý do, xem trước lại.
+5. Kiểm tra thông báo chia sẻ bản rõ cho Admin. Bấm **Sửa lựa chọn / lý do**, đổi lý do, xem trước lại.
 6. Bấm **Chia sẻ và gửi báo cáo**, chọn **Hủy** ở xác nhận: chưa có hồ sơ mới.
 7. Gửi lại và xác nhận. Trong lúc chờ, bấm liên tục không được tạo hai báo cáo.
-8. Biên nhận phải có UUID và thời điểm do server trả; trạng thái tiếp nhận là **Chờ xử lý**.
+8. Biên nhận **Báo cáo đã được tiếp nhận** phải có UUID và thời điểm do server trả.
    Ghi lại mã này để mở đúng hồ sơ trên Admin, không nhầm hai hồ sơ seed.
 
-Nếu mất phản hồi, giữ nguyên dialog và gói đã xem trước, rồi chủ động gửi lại.
+Nếu mất phản hồi, giữ nguyên dialog và gói đã xem trước, rồi bấm **Kiểm tra lại**.
 Service dùng lại đúng UUID/nội dung; không tự thử lại và không lấy thêm tin mới.
 Đổi lựa chọn/lý do rồi xem trước lại là một gói mới, không phải retry.
 Retry cùng ID/gói (201 rồi 200), khác fingerprint, tombstone và biên 20/30/1 MiB đã có unit test riêng;
@@ -175,7 +177,7 @@ SQL
 ## 6. Kiểm chứng đã thực hiện
 
 - `./mvnw -pl src/common,src/server,src/user,src/admin -am test`: BUILD SUCCESS.
-  251 test được báo cáo, 183 chạy pass, 68 skip theo cấu hình hiện có; không chạy profile UI.
+  255 test được báo cáo, 187 chạy pass, 68 skip theo cấu hình hiện có; không chạy profile UI.
 - `git diff --check`: pass. OpenAPI parse và toàn bộ local `$ref`: pass.
 - Native PostgreSQL tạm: `python3 script/test-db.py --native --flow all`, 383 checks pass;
   có kiểm tra purge cả reporter/target/context-only sender/reviewer, archive/tombstone và giữ lịch sử chat.
@@ -184,7 +186,9 @@ SQL
 - Migration trên DB local đã chạy sau khi được cho phép: retention function/purge trigger có mặt,
   digest các hàng ở mọi bảng trước–sau giữ nguyên. **Chưa chạy seed hoặc export demo thật trên DB local.**
 - Bootstrap Docker volume mới và cả bốn luồng SQL (`all`, `auth-friends`, `messaging-e2ee-spam`, `logs-analytics`): pass; project test tự dọn. Hai helper `.sh` nằm trong `script/manual/`, không bị PostgreSQL chạy khi init.
-- Manual launcher đã compile; chưa bấm nghiệm thu UI, chưa viết/chạy `*UiIT` mới.
+- Manual launcher đã compile. FXML User/Admin đã load và render component để đối chiếu Figma: form chọn tin, preview sáng/tối, form nhóm, biên nhận, phản hồi chưa xác nhận, inspector và xác nhận khóa. Đây là render component với fixture, **không phải** bấm nghiệm thu end-to-end hay chứng minh gửi thật thành công.
+- Không viết/chạy `*UiIT` mới. Công cụ desktop hiện chưa nhận diện cửa sổ JavaFX; cần bấm nghiệm thu theo mục 3–5 trước khi kết luận UI đạt.
+- Đối chiếu giao diện theo [nguồn Figma trong spec](../specs/spam-moderation/spec.md#nguồn-giao-diện). Phần Admin chưa có mẫu giữ chức năng V1 theo quyết định của chủ dự án. Không tuyên bố shell/chat ngoài phạm vi đã giống Figma.
 - Postman CLI local 1.75 không hỗ trợ `status`; không có kết quả Postman cloud được tuyên bố.
 
 Expiry đúng 4320 giờ, retry/tombstone và review không ghi đè được kiểm tra bằng test;
