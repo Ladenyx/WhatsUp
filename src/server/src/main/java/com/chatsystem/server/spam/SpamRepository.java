@@ -91,4 +91,54 @@ public class SpamRepository {
                 CanonicalSpamReportEncoder.requestTombstoneDigest(id));
         jdbc.update("DELETE FROM spam_reports WHERE id=?",id);
     }
+    private static final String SUMMARY_FROM="""
+            FROM spam_reports r JOIN users reporter ON reporter.id=r.reporter_user_id
+            JOIN users target ON target.id=r.reported_user_id
+            """;
+    private static final String SUMMARY_COLUMNS="""
+            r.id,r.received_at,r.review_status,
+            reporter.id AS r_id,reporter.username AS r_username,reporter.full_name AS r_full_name,
+            reporter.role AS r_role,reporter.status AS r_status,
+            target.id AS t_id,target.username AS t_username,target.full_name AS t_full_name,
+            target.role AS t_role,target.status AS t_status
+            """;
+    private static SpamReportUserDto user(ResultSet rs,String prefix) throws SQLException {
+        return new SpamReportUserDto(rs.getObject(prefix+"id",UUID.class),rs.getString(prefix+"username"),
+                rs.getString(prefix+"full_name"),com.chatsystem.common.domain.UserRole.valueOf(rs.getString(prefix+"role")),
+                com.chatsystem.common.domain.AccountStatus.valueOf(rs.getString(prefix+"status")));
+    }
+    private static AdminSpamReportListItemDto summary(ResultSet rs,int row) throws SQLException {
+        return new AdminSpamReportListItemDto(rs.getObject("id",UUID.class),user(rs,"r_"),user(rs,"t_"),
+                rs.getTimestamp("received_at").toInstant(),SpamReviewStatus.valueOf(rs.getString("review_status")));
+    }
+    public com.chatsystem.common.api.OffsetPage<AdminSpamReportListItemDto> list(SpamReportQuery query,Instant now) {
+        StringBuilder filter=new StringBuilder(" WHERE r.received_at > ?");
+        List<Object> params=new ArrayList<>();
+        params.add(Timestamp.from(now.minus(Duration.ofDays(180))));
+        if(query.fromInstant()!=null) {filter.append(" AND r.received_at>=?");params.add(Timestamp.from(query.fromInstant()));}
+        if(query.untilInstant()!=null) {filter.append(" AND r.received_at<?");params.add(Timestamp.from(query.untilInstant()));}
+        if(query.username()!=null && !query.username().isBlank()) {
+            filter.append(" AND strpos(lower(target.username),?)>0");params.add(query.username());
+        }
+        if(query.status()!=null) {filter.append(" AND r.review_status=?");params.add(query.status().name());}
+        Long total=jdbc.queryForObject("SELECT COUNT(*) "+SUMMARY_FROM+filter,Long.class,params.toArray());
+        String sort=query.sortBy().equals("username")?"lower(target.username)":"r.received_at";
+        params.add(query.size());params.add((long)query.page()*query.size());
+        var rows=jdbc.query("SELECT "+SUMMARY_COLUMNS+SUMMARY_FROM+filter+" ORDER BY "+sort+" "+query.sortDir()
+                +",r.id "+query.sortDir()+" LIMIT ? OFFSET ?",SpamRepository::summary,params.toArray());
+        return com.chatsystem.common.api.OffsetPage.of(rows,query.page(),query.size(),total==null?0:total);
+    }
+    public AdminSpamReportDetailDto detail(Stored report) {
+        UUID id=report.receipt().reportId();
+        var summary=jdbc.query("SELECT "+SUMMARY_COLUMNS+SUMMARY_FROM+" WHERE r.id=?",SpamRepository::summary,id).getFirst();
+        var evidence=jdbc.query("SELECT * FROM spam_report_evidences WHERE report_id=? ORDER BY display_order",(rs,row)->
+                new SpamEvidenceItemDto(rs.getObject("source_message_id",UUID.class),rs.getObject("sender_user_id",UUID.class),
+                        rs.getTimestamp("message_created_at").toInstant(),rs.getString("content_plain"),
+                        rs.getBoolean("is_selected"),rs.getBoolean("is_context"),rs.getInt("display_order")),id);
+        var senders=jdbc.query("""
+                SELECT DISTINCT u.id,u.username,u.full_name,u.role,u.status FROM users u
+                JOIN spam_report_evidences e ON e.sender_user_id=u.id WHERE e.report_id=?
+                """,(rs,row)->user(rs,""),id);
+        return new AdminSpamReportDetailDto(summary,report.conversationId(),report.reason(),evidence,report.receipt(),senders);
+    }
 }
