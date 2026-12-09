@@ -19,3 +19,5 @@ Chi tiết DTO và endpoint: [OpenAPI](../../architecture/contracts/openapi.yaml
 - User: [WF-07-50 / chọn tin](https://www.figma.com/design/4kSG28zCQIaiT5JpAoxAKb?node-id=328-13349), [WF-07-44 / xem trước](https://www.figma.com/design/4kSG28zCQIaiT5JpAoxAKb?node-id=326-13124), [REPORT-GROUP](https://www.figma.com/design/4kSG28zCQIaiT5JpAoxAKb?node-id=434-15534), các trạng thái P1 cùng trang.
 - Admin: [Báo cáo spam](https://www.figma.com/design/4kSG28zCQIaiT5JpAoxAKb?node-id=225-1379). Các phần chưa có mẫu (lọc trạng thái, ghi chú REVIEWED, dialog bong bóng) giữ chức năng V1 và đồng bộ kiểu dáng Figma, theo xác nhận của chủ dự án.
 - Unslop dùng để bỏ trang trí/chữ lặp, không đổi nghiệp vụ hoặc tự thiết kế thêm nút. Các controller Vùng Đỏ và shell ngoài cụm này không được sửa.
+
+Nhãn nút được rút gọn theo yêu cầu chủ dự án: **Xem trước**, **Sửa**, **Gửi**, **Xác nhận**, **Khóa**, **Xử lý**, **Xem tin**. Tiêu đề, tài khoản đích, hệ quả thao tác và thông báo chia sẻ bản rõ vẫn giữ đầy đủ; không đổi hành vi hoặc thêm nút.

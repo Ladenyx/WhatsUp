@@ -89,17 +89,17 @@ không tải lịch sử từ server để bù Context trong service báo cáo.
 ## 3. Gửi báo cáo trên User — U-26
 
 1. Đăng nhập trong manual launcher. Dialog hiện hai tin của `spamsender` để chọn.
-2. Bỏ chọn hết, để lý do trống rồi bấm **Xem trước bằng chứng**: không được gửi, phải báo cần chọn tin/lý do.
-3. Chọn một tin, nhập lý do có nội dung. Bấm **Xem trước bằng chứng**.
+2. Bỏ chọn hết, để lý do trống rồi bấm **Xem trước**: không được gửi, phải báo cần chọn tin/lý do.
+3. Chọn một tin, nhập lý do có nội dung. Bấm **Xem trước**.
 4. Kiểm tra có đầy đủ ba tin demo: tin được chọn và tin ngữ cảnh; một tin giao chỉ xuất hiện một lần.
    Phải thấy người gửi, thời gian, nội dung, nhãn và số Selected/Context/giao/tổng.
-5. Kiểm tra thông báo chia sẻ bản rõ cho Admin. Bấm **Sửa lựa chọn / lý do**, đổi lý do, xem trước lại.
-6. Bấm **Chia sẻ và gửi báo cáo**, chọn **Hủy** ở xác nhận: chưa có hồ sơ mới.
-7. Gửi lại và xác nhận. Trong lúc chờ, bấm liên tục không được tạo hai báo cáo.
+5. Kiểm tra thông báo chia sẻ bản rõ cho Admin. Bấm **Sửa**, đổi lý do, xem trước lại.
+6. Bấm **Gửi**, chọn **Hủy** ở xác nhận: chưa có hồ sơ mới.
+7. Bấm **Gửi**, rồi **Xác nhận**. Trong lúc chờ, bấm liên tục không được tạo hai báo cáo.
 8. Biên nhận **Báo cáo đã được tiếp nhận** phải có UUID và thời điểm do server trả.
    Ghi lại mã này để mở đúng hồ sơ trên Admin, không nhầm hai hồ sơ seed.
 
-Nếu mất phản hồi, giữ nguyên dialog và gói đã xem trước, rồi bấm **Kiểm tra lại**.
+Nếu mất phản hồi, giữ nguyên dialog và gói đã xem trước, rồi bấm **Thử lại**.
 Service dùng lại đúng UUID/nội dung; không tự thử lại và không lấy thêm tin mới.
 Đổi lựa chọn/lý do rồi xem trước lại là một gói mới, không phải retry.
 Retry cùng ID/gói (201 rồi 200), khác fingerprint, tombstone và biên 20/30/1 MiB đã có unit test riêng;
@@ -135,7 +135,7 @@ Xác nhận/hủy báo cáo không tự khóa tài khoản, xóa tin hay thay t�
 4. Thử **Tất cả**, **Chờ xử lý**, **Đã xử lý** và bốn cách sắp xếp.
    Chuyển bộ lọc hoặc hàng nhanh: phản hồi cũ không được đè dữ liệu mới.
 5. Chọn mã hồ sơ vừa ghi ở User. Inspector phân biệt người báo cáo và tài khoản bị báo cáo.
-6. Mở **Xem hội thoại**: dialog bong bóng chỉ chứa Evidence đã chia sẻ, không phải lịch sử riêng tư đầy đủ.
+6. Mở **Xem tin**: dialog bong bóng chỉ chứa Evidence đã chia sẻ, không phải lịch sử riêng tư đầy đủ.
    Kiểm tra nhãn tin bị báo cáo, người gửi và thời gian. Đóng dialog.
 7. Thao tác xem không đổi PENDING, không khóa tài khoản.
 
@@ -145,13 +145,13 @@ Lỗi tải phải là lỗi, không giả thành danh sách rỗng hay bằng c
 ## 5. Khóa tài khoản và đánh dấu xử lý — A-11
 
 1. Mở đúng báo cáo còn PENDING. Ghi nhận UUID tài khoản bị báo cáo, không lấy UUID người báo cáo.
-2. Bấm **Khóa tài khoản bị báo cáo**. A-DLG-02 phải hiện đúng username/UUID và hệ quả thu hồi phiên.
+2. Bấm **Khóa**. A-DLG-02 phải hiện đúng username/UUID và hệ quả thu hồi phiên.
 3. Bấm **Hủy**: trạng thái tài khoản và báo cáo giữ nguyên.
 4. Mở lại xác nhận và khóa. Tài khoản `spamsender` phải thành LOCKED.
    Có thể đăng nhập `spamsender` ở một User App trước đó để kiểm tra phiên bị thu hồi sau khóa.
 5. Chạy lại truy vấn DB ở trên hoặc mở lại hồ sơ: báo cáo vẫn **PENDING**; khóa không tự đánh dấu xử lý.
-6. Để ghi chú rỗng/toàn khoảng trắng, bấm **Đánh dấu đã xử lý**: bị từ chối.
-7. Nhập ghi chú có nội dung, bấm **Đánh dấu đã xử lý**. Với bộ lọc Tất cả, hồ sơ hiện lại ở chế độ chỉ đọc;
+6. Để ghi chú rỗng/toàn khoảng trắng, bấm **Xử lý**: bị từ chối.
+7. Nhập ghi chú có nội dung, bấm **Xử lý**. Với bộ lọc Tất cả, hồ sơ hiện lại ở chế độ chỉ đọc;
    nếu đang lọc Chờ xử lý, hồ sơ biến mất khỏi kết quả là đúng.
 8. Mở hồ sơ ở bộ lọc Đã xử lý: có ghi chú và thời điểm xử lý, không có ô cho sửa hoặc ghi đè.
    API ghi reviewedByUserId; yêu cầu sau đó, kể cả Admin khác, chỉ nhận kết quả cũ.
