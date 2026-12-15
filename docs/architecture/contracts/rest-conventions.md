@@ -261,6 +261,7 @@ Theo mục 1.3 và mục 2.2 của kế hoạch Version 2, bảng danh sách bê
 | --- | --- | --- | --- |
 | Gửi tin nhắn (`U-12`, `U-13`, `U-24`) | Client tạo UUID (`messageId`) | Trả lại tin đã lưu (`createdAt` gốc); **không** tạo tin thứ hai và **không** tăng `message_send_events` | `409 IDEMPOTENCY_CONFLICT` |
 | Gửi lời mời kết bạn (`U-07`) | Client tạo UUID (`requestId`) | Trả lại lời mời đã tạo với `requestId` đó | `409 IDEMPOTENCY_CONFLICT` |
+| Thu hồi lời mời (`U-07`) | `requestId` của lời mời đã gửi | Chỉ sender; chuyển PENDING thành CANCELLED/SENDER_WITHDREW. Lặp trả trạng thái hiện tại, giữ thời điểm/lý do giải quyết và không phát thông báo trùng | Không ghi đè ACCEPTED/REJECTED/CANCELLED hoặc hủy tình bạn đã tạo |
 | Gửi báo cáo spam (`U-26`) | Client tạo UUID (`reportId`) | Đối chiếu `SHA-256` trên DEC-10 canonical bytes; khớp và chưa hết hạn/purge thì trả biên nhận cũ | Khác fingerprint → `409 IDEMPOTENCY_CONFLICT`; đã vào tombstone → `410 RESOURCE_EXPIRED` |
 | Đánh dấu đã xử lý spam (`A-10`) | `reportId` | Cùng admin lặp lại trả trạng thái `REVIEWED` hiện tại; admin khác gửi lên bản đã `REVIEWED` trả `409 ALREADY_REVIEWED` | Không cho ghi đè ghi chú/người xử lý |
 | Ghi nhận mở app (`U-02`) | Client tạo UUID (`launchId`) | `(account_key, launch_id)` duy nhất trong `app_open_events`; gọi lại giữ nguyên `opened_at` gốc | N/A |
@@ -323,7 +324,7 @@ Chi tiết schema request/response cho Đợt 1 nằm tại [openapi.yaml](opena
 
 | Cụm | Đường dẫn chuẩn | Scope | Feature | Phụ trách |
 | --- | --- | --- | --- | --- |
-| Contacts | `GET /api/v1/friends`, `DELETE /api/v1/friends/{friendId}`, `GET /api/v1/users/search`, `GET/POST /api/v1/friend-requests`, `POST /api/v1/friend-requests/{id}/accept\|reject\|cancel`, `GET/POST/DELETE /api/v1/blocks` | `USER_CLIENT` | `U-06`–`U-11` | Bảo |
+| Contacts | `GET /api/v1/friends`, `GET /api/v1/friends/online`, `DELETE /api/v1/friends/{userId}`, `GET /api/v1/users/search`, `GET/POST /api/v1/friend-requests`, `GET /api/v1/friend-requests/{requestId}`, `POST /api/v1/friend-requests/{requestId}/accept\|decline\|cancel` (alias `reject`), `GET/POST /api/v1/blocks`, `DELETE /api/v1/blocks/{userId}` (alias query `DELETE /blocks?userId=...`) | `USER_CLIENT` | `U-06`–`U-11` | Bảo |
 | Groups | `POST /api/v1/groups`, `PATCH /api/v1/groups/{groupId}`, `POST/DELETE /api/v1/groups/{groupId}/members`, `PATCH /api/v1/groups/{groupId}/members/{userId}/role`, `POST /api/v1/groups/{groupId}/leave` | `USER_CLIENT` | `U-19`–`U-23` | Kiệt |
 | E2EE | `POST/GET /api/v1/e2ee/devices`, `POST /api/v1/e2ee/devices/{deviceId}/trust\|revoke`, `GET/PUT /api/v1/e2ee/backups`, `GET/POST /api/v1/groups/{groupId}/epochs`, `GET/POST /api/v1/groups/{groupId}/epochs/{epochId}/envelopes` | `USER_CLIENT` | `U-25` | Bảo & Kiệt |
 | Spam | `POST /api/v1/spam-reports`, `GET /api/v1/admin/spam-reports`, `GET /api/v1/admin/spam-reports/{reportId}`, `POST /api/v1/admin/spam-reports/{reportId}/review` | `USER_CLIENT` / `ADMIN_APP` | `U-26`, `A-10`, `A-11` | Bảo |
