@@ -59,6 +59,33 @@ CREATE INDEX messages_sender_idx ON messages (sender_user_id, created_at);
 CREATE INDEX messages_plain_trgm_idx ON messages USING GIN (content_plain gin_trgm_ops)
     WHERE recalled_at IS NULL AND content_plain IS NOT NULL;
 
+-- Add the foreign keys after messages exists.
+ALTER TABLE conversation_members
+    ADD COLUMN last_delivered_at TIMESTAMPTZ,
+    ADD COLUMN last_delivered_message_id UUID REFERENCES messages(id) ON DELETE SET NULL,
+    ADD COLUMN last_read_at TIMESTAMPTZ,
+    ADD COLUMN last_read_message_id UUID REFERENCES messages(id) ON DELETE SET NULL;
+
+CREATE TABLE message_reactions (
+    message_id UUID NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    emoji TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (message_id, user_id),
+    CONSTRAINT message_reactions_emoji_check CHECK (emoji IN ('👍', '❤️', '😂', '😮', '😢', '😡'))
+);
+CREATE INDEX message_reactions_message_idx ON message_reactions (message_id, created_at);
+
+CREATE FUNCTION clear_reactions_on_recall() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    DELETE FROM message_reactions WHERE message_id = NEW.id;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER messages_recall_reactions_trigger
+    AFTER UPDATE OF recalled_at ON messages FOR EACH ROW
+    WHEN (NEW.recalled_at IS NOT NULL) EXECUTE FUNCTION clear_reactions_on_recall();
+
 -- A cross-table payload invariant cannot be expressed by a row CHECK alone.
 CREATE FUNCTION check_message_conversation_type() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
