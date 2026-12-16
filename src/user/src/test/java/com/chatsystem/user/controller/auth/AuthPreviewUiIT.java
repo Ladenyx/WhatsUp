@@ -190,6 +190,8 @@ class AuthPreviewUiIT {
 
                 navigator.navigate(UserViews.E2EE_KEY_SETUP, UserViewInputs.E2eeKeySetup.RECOVER);
                 assertEquals(UserViews.E2EE_KEY_SETUP, navigator.currentViewProperty().get());
+                assertInstanceOf(javafx.scene.control.PasswordField.class, requireNode(root, "recoveryCode"));
+                assertTrue(requireNode(root, "keySubmit").isDisabled());
                 assertRail(root, true);
                 assertTrue(navigator.goBack());
                 assertEquals(UserViews.CONVERSATIONS, navigator.currentViewProperty().get());

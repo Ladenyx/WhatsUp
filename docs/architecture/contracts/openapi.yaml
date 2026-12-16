@@ -23,6 +23,8 @@ tags:
     description: Bạn bè, tìm người dùng, lời mời và chặn trên U-SCR-08 (U-06..U-11); chỉ USER_CLIENT
   - name: Messaging
     description: Hội thoại, lịch sử phân trang cursor, gửi/thu hồi/xóa/tìm tin nhắn 1-1 & nhóm (U-12..U-18, U-24)
+  - name: E2EE
+    description: U-25 — thiết bị và backup khóa mã hóa (DEC-05).
   - name: Sync
     description: Đồng bộ bù sự kiện sau khi kết nối lại (X-02, U-13)
   - name: AI
@@ -42,6 +44,136 @@ security:
   - BearerAuth: []
 
 paths:
+  /e2ee/devices:
+    get:
+      tags: [E2EE]
+      operationId: listDevices
+      summary: Liệt kê thiết bị của tài khoản, kể cả đã thu hồi
+      parameters:
+        - {name: X-Client-Device-Id, in: header, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/E2eeDeviceState'}}
+        '403': {$ref: '#/components/responses/ApiErrorResponse'}
+        '409': {$ref: '#/components/responses/ApiErrorResponse'}
+        default: {$ref: '#/components/responses/ApiErrorResponse'}
+    post:
+      tags: [E2EE]
+      operationId: registerDevice
+      summary: Đăng ký bất biến; chỉ thiết bị đầu tiên khi chưa có backup được INITIAL
+      parameters:
+        - {name: X-Client-Device-Id, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/E2eeDevice'}
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/E2eeDevice'}
+        '403': {$ref: '#/components/responses/ApiErrorResponse'}
+        '409': {$ref: '#/components/responses/ApiErrorResponse'}
+        default: {$ref: '#/components/responses/ApiErrorResponse'}
+  /e2ee/devices/{deviceId}/trust/approve:
+    post:
+      tags: [E2EE]
+      operationId: approveDevice
+      summary: Thiết bị tin cậy ký xác nhận thiết bị chờ
+      parameters:
+        - {name: X-Client-Device-Id, in: header, required: true, schema: {type: string, format: uuid}}
+        - {name: deviceId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/E2eeApproval'}
+      responses:
+        '200':
+          description: Thành công
+        '403': {$ref: '#/components/responses/ApiErrorResponse'}
+        '409': {$ref: '#/components/responses/ApiErrorResponse'}
+        default: {$ref: '#/components/responses/ApiErrorResponse'}
+  /e2ee/devices/{deviceId}/trust/recovery:
+    post:
+      tags: [E2EE]
+      operationId: recoverDevice
+      summary: Thiết bị chờ và khóa chứng minh trong backup hiện hành cùng ký
+      parameters:
+        - {name: X-Client-Device-Id, in: header, required: true, schema: {type: string, format: uuid}}
+        - {name: deviceId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/E2eeRecovery'}
+      responses:
+        '200':
+          description: Thành công
+        '403': {$ref: '#/components/responses/ApiErrorResponse'}
+        '409': {$ref: '#/components/responses/ApiErrorResponse'}
+        default: {$ref: '#/components/responses/ApiErrorResponse'}
+  /e2ee/devices/{deviceId}/revoke:
+    post:
+      tags: [E2EE]
+      operationId: revokeDevice
+      summary: Thu hồi bằng chữ ký của thiết bị tin cậy
+      parameters:
+        - {name: X-Client-Device-Id, in: header, required: true, schema: {type: string, format: uuid}}
+        - {name: deviceId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/E2eeRevocation'}
+      responses:
+        '200':
+          description: Thành công
+        '403': {$ref: '#/components/responses/ApiErrorResponse'}
+        '409': {$ref: '#/components/responses/ApiErrorResponse'}
+        default: {$ref: '#/components/responses/ApiErrorResponse'}
+  /e2ee/backups/current:
+    get:
+      tags: [E2EE]
+      operationId: currentBackup
+      summary: Bản hiện hành hoặc null; chỉ metadata bản thay dưới 30 ngày
+      parameters:
+        - {name: X-Client-Device-Id, in: header, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/E2eeBackupStatus'}
+        '403': {$ref: '#/components/responses/ApiErrorResponse'}
+        '409': {$ref: '#/components/responses/ApiErrorResponse'}
+        default: {$ref: '#/components/responses/ApiErrorResponse'}
+  /e2ee/backups:
+    put:
+      tags: [E2EE]
+      operationId: replaceBackup
+      summary: Thiết bị tin cậy ký bản mới; expectedRevision bằng 0 khi tạo lần đầu
+      parameters:
+        - {name: X-Client-Device-Id, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/E2eeBackupWrite'}
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/E2eeBackup'}
+        '403': {$ref: '#/components/responses/ApiErrorResponse'}
+        '409': {$ref: '#/components/responses/ApiErrorResponse'}
+        default: {$ref: '#/components/responses/ApiErrorResponse'}
   /auth/login:
     post:
       tags: [Auth]
@@ -1999,6 +2131,78 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    E2eeDevice:
+      type: object
+      required: [id, userId, encryptionPublicKey, signingPublicKey]
+      properties:
+        id: {type: string, format: uuid}
+        userId: {type: string, format: uuid}
+        encryptionPublicKey: {type: string, format: byte}
+        signingPublicKey: {type: string, format: byte}
+    E2eeDeviceState:
+      type: object
+      required: [device]
+      properties:
+        device: {$ref: '#/components/schemas/E2eeDevice'}
+        trustMethod: {enum: [INITIAL, TRUSTED_DEVICE, RECOVERY, null]}
+        trustedAt: {type: [string, 'null'], format: date-time}
+        revokedAt: {type: [string, 'null'], format: date-time}
+    E2eeApproval:
+      type: object
+      required: [approvingDeviceId, nonce, signature]
+      properties:
+        approvingDeviceId: {type: string, format: uuid}
+        nonce: {type: string, format: uuid}
+        signature: {type: string, format: byte}
+    E2eeRecovery:
+      type: object
+      required: [revision, nonce, deviceSignature, recoverySignature]
+      properties:
+        revision: {type: integer, format: int64}
+        nonce: {type: string, format: uuid}
+        deviceSignature: {type: string, format: byte}
+        recoverySignature: {type: string, format: byte}
+    E2eeRevocation:
+      type: object
+      required: [nonce, signature]
+      properties:
+        nonce: {type: string, format: uuid}
+        signature: {type: string, format: byte}
+    E2eeBackup:
+      type: object
+      required: [revision, payload, metadata]
+      properties:
+        revision: {type: integer, format: int64}
+        payload: {type: string, format: byte}
+        metadata: {$ref: '#/components/schemas/E2eeMetadata'}
+    E2eeMetadata:
+      type: object
+      required: [salt, iv, verificationKey]
+      properties:
+        salt: {type: string, format: byte}
+        iv: {type: string, format: byte}
+        verificationKey: {type: string, format: byte}
+    E2eeBackupWrite:
+      type: object
+      required: [expectedRevision, backup, signature]
+      properties:
+        expectedRevision: {type: integer, format: int64}
+        backup: {$ref: '#/components/schemas/E2eeBackup'}
+        signature: {type: string, format: byte}
+    E2eeReplaced:
+      type: object
+      required: [revision, replacedAt]
+      properties:
+        revision: {type: integer, format: int64}
+        replacedAt: {type: string, format: date-time}
+    E2eeBackupStatus:
+      type: object
+      required: [replaced, trusted, groups]
+      properties:
+        current: {oneOf: [{$ref: '#/components/schemas/E2eeBackup'}, {type: 'null'}]}
+        replaced: {type: array, items: {$ref: '#/components/schemas/E2eeReplaced'}}
+        trusted: {type: boolean}
+        groups: {type: array, items: {type: string, format: uuid}}
     FriendDto:
       type: object
       required: [userId, username, fullName, presence]

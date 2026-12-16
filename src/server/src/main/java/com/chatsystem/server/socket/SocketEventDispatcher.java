@@ -59,6 +59,11 @@ public class SocketEventDispatcher {
             Object payload,
             BooleanSupplier permissionCheck
     ) {
+        return sendToDevices(userId, type, requestId, payload, permissionCheck, ignored -> true);
+    }
+
+    public Optional<SocketEvent<?>> sendToDevices(UUID userId, SocketEventType type, UUID requestId,
+            Object payload, BooleanSupplier permissionCheck, java.util.function.Predicate<UUID> recipient) {
         Objects.requireNonNull(userId, "userId");
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(payload, "payload");
@@ -71,6 +76,7 @@ public class SocketEventDispatcher {
             return Optional.of(event);
         }
         for (SocketConnection connection : sessionRegistry.userClientConnections(userId)) {
+            if (!recipient.test(connection.session().deviceId())) continue;
             if (!authenticator.isSessionStillActive(connection.session().sessionId())) {
                 sessionRegistry.revokeConnection(
                         connection,

@@ -1,6 +1,7 @@
 package com.chatsystem.user.service;
 
 import com.chatsystem.common.api.CursorPage;
+import com.chatsystem.common.api.ErrorCode;
 import com.chatsystem.common.domain.ConversationType;
 import com.chatsystem.common.dto.messaging.ConversationSummaryDto;
 import com.chatsystem.common.dto.messaging.MessageSearchHitDto;
@@ -99,6 +100,10 @@ public final class UserMessageSearch implements AutoCloseable {
                 } while (cursor != null);
             } catch (CompletionException error) {
                 if (!(error.getCause() instanceof ApiClientException api) || (api.httpStatus() != 403 && api.httpStatus() != 404)) throw error;
+                if (api.apiError().filter(e -> e.code() == ErrorCode.E2EE_DEVICE_UNTRUSTED).isPresent()) {
+                    unavailable++;
+                    progress.accept(new Progress(scanned, unavailable));
+                }
                 // Membership can be removed while scanning. Drop every hit from that group.
                 hits.values().removeIf(hit -> hit.conversationId().equals(group));
             }

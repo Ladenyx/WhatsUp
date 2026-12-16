@@ -46,3 +46,10 @@ Messenger là nguồn tham khảo về nhiều thiết bị và quản lý đầ
 - **Độ mạnh bí mật khôi phục khóa E2EE (thống nhất theo Issue #82):**
   - Ở Giai đoạn 1.4 (thử nghiệm rủi ro sớm): thử sinh khóa thiết bị (`X25519`/`Ed25519`), bọc khóa nhóm (`AES-256-GCM`), xác nhận từ thiết bị tin cậy (`TRUSTED_DEVICE`) và thử đóng gói backup với khóa/dữ liệu giả lập.
   - Trước khi triển khai chính thức `U-25` ở Giai đoạn 4: bắt buộc dùng **mã khôi phục ngẫu nhiên có entropy cao (tối thiểu 128 bit)** hoặc xác nhận từ thiết bị tin cậy (`TRUSTED_DEVICE`) để bảo vệ `e2ee_key_backups`; **không** dùng PIN 6 chữ số làm bí mật duy nhất bảo vệ backup khóa thật (các nhãn UI Version 1 trên `U-SCR-06` và `U-DLG-01` sẽ được cập nhật tương ứng ở Giai đoạn 4).
+
+## U-25 — định dạng v1
+
+- [REST](../architecture/contracts/openapi.yaml): UUID chuẩn, khóa công khai X.509, chữ ký Ed25519 và byte dạng Base64. Các transcript UTF-8 nối bằng `|`. Đích T = userId, deviceId, encryptionPublicKey, signingPublicKey. Nonce UUID v4; chỉ chuyển pending → trusted một lần, không tái sử dụng ID sau revoke. Server khóa theo tài khoản, kiểm tra lại trạng thái và revision khi ghi.
+- `approve-v1|approvingDeviceId|T|nonce` do thiết bị tin cậy ký; `recover-v1|revision|T|nonce` phải có cả chữ ký đích và chữ ký khóa chứng minh riêng sinh mới mỗi revision. `revoke-v1|actorId|T|nonce` do thiết bị tin cậy ký. Header device ID không phải chữ ký.
+- Sinh ngẫu nhiên 16 byte, biểu diễn 32 chữ số hex hoa (bỏ dấu gạch và khoảng trắng trước KDF). PBKDF2-HMAC-SHA256 600000 vòng, salt 16 byte, AES-256-GCM IV 12 byte, tag 128 bit. AAD = `backup-v1|userId|revision|salt|iv|verificationKey`. JSON mã hóa gồm khóa chứng minh PKCS#8 và bảng epochId → khóa nhóm. Chỉ khóa kiểm chứng công khai nằm ngoài bản mã. Thiết bị ký `write-v1|actorId|expectedRevision|AAD|payload` sau khi thử giải mã và kiểm tra đủ khóa.
+- Khôi phục giữ nguyên danh tính thiết bị mới. Chỉ đồng bộ epoch trong context được phép; bọc lại khóa cho chính thiết bị rồi dùng luồng envelope bình thường. Không cấp lịch sử ngoài quyền thành viên. Đổi mã phải mở được bản cũ, hợp nhất khóa, xác nhận lưu mã mới và ghi CAS; không tự chuyển về bản đã thay.

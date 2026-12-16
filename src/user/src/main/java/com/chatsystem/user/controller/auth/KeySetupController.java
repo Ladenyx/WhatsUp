@@ -1,249 +1,218 @@
 package com.chatsystem.user.controller.auth;
 
+import com.chatsystem.common.crypto.E2eeBackupCrypto;
+import com.chatsystem.common.dto.e2ee.E2eeModels.BackupStatus;
+import com.chatsystem.desktop.client.ApiClientException;
 import com.chatsystem.desktop.navigation.View;
 import com.chatsystem.desktop.navigation.ViewController;
 import com.chatsystem.desktop.navigation.ViewInput;
 import com.chatsystem.desktop.navigation.ViewNavigator;
+import com.chatsystem.user.UserApplication;
 import com.chatsystem.user.UserViews;
+import com.chatsystem.user.e2ee.E2eeClientService;
 import com.chatsystem.user.navigation.UserViewInputs.E2eeKeySetup;
-import java.util.ArrayList;
-import java.util.List;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import javafx.application.Platform;
 import javafx.css.PseudoClass;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.control.PasswordField;
-import javafx.scene.control.TextFormatter;
-import javafx.scene.input.KeyCode;
-import javafx.scene.layout.HBox;
+import javafx.scene.control.*;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.VBox;
 
-/** Offline presentation of recovery-code entry. No codes or key material are saved. */
 public final class KeySetupController implements ViewController {
-    private static final int CODE_LENGTH = 6;
     private static final PseudoClass ERROR = PseudoClass.getPseudoClass("error");
-
-    private enum Mode {
-        CHOOSE, SET_UP, RECOVER
-    }
-
-    @FXML private VBox choices;
-    @FXML private VBox codeForm;
-    @FXML private VBox confirmationGroup;
-    @FXML private Label formTitle;
-    @FXML private Label formHelp;
-    @FXML private Label notice;
-    @FXML private HBox digitRow;
-    @FXML private HBox confirmRow;
-    @FXML private Button keySubmit;
-
-    private final List<PasswordField> digits = new ArrayList<>();
-    private final List<PasswordField> confirmation = new ArrayList<>();
+    @FXML private VBox choices, codeForm, confirmationGroup;
+    @FXML private Label formTitle, formHelp, notice, backupInfo;
+    @FXML private Button keySubmit, keyCreate, keyRestore, keyCancel;
+    @FXML private TextField generatedCode;
+    @FXML private PasswordField recoveryCode;
+    @FXML private CheckBox savedCode;
     private ViewNavigator navigator;
-    private Mode mode = Mode.CHOOSE;
-    private boolean updatingDigits;
-    private long formRevision;
+    private E2eeClientService client;
+    private BackupStatus status;
+    private E2eeKeySetup mode;
+    private long generation;
+    private boolean busy;
 
     @FXML
     private void initialize() {
-        createDigits(digitRow, digits, "keyDigit", "Mã khôi phục");
-        createDigits(confirmRow, confirmation, "keyConfirm", "Nhập lại mã");
         notice.visibleProperty().bind(notice.textProperty().isNotEmpty());
         notice.managedProperty().bind(notice.visibleProperty());
-        showMode(Mode.CHOOSE);
+        recoveryCode.textProperty().addListener((obs, before, value) -> updateSubmit());
+        savedCode.selectedProperty().addListener((obs, before, value) -> updateSubmit());
     }
 
     @Override
     public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
         this.navigator = navigator;
-        if (input == E2eeKeySetup.SET_UP) {
-            showMode(Mode.SET_UP);
-        } else if (input == E2eeKeySetup.RECOVER) {
-            showMode(Mode.RECOVER);
-        } else {
-            showMode(Mode.CHOOSE);
+        long page = ++generation;
+        var auth = UserApplication.getAuthService(navigator);
+        var chat = UserApplication.getChatService();
+        var requested = input instanceof E2eeKeySetup setup ? setup : null;
+        client = null;
+        status = null;
+        busy = false;
+        showMode(null);
+        if (auth.isEmpty()) {
+            backupInfo.setText("Xem trước ngoại tuyến • Không lưu dữ liệu");
+            keyCreate.setDisable(false);
+            keyRestore.setDisable(false);
+            showMode(requested);
+            return;
         }
+        keyCreate.setDisable(true);
+        keyRestore.setDisable(true);
+        if (chat == null || chat.session() != auth.get().sessionStore() || !chat.session().isAuthenticated()) {
+            backupInfo.setText("Không thể kiểm tra phiên thiết bị.");
+            return;
+        }
+        client = chat.recovery();
+        backupInfo.setText("Đang kiểm tra bản sao lưu…");
+        client.status().whenComplete((result, error) -> Platform.runLater(() -> {
+            if (generation != page) return;
+            if (error != null) {
+                backupInfo.setText("Không đọc được bản sao lưu. Hãy mở lại màn hình để thử lại.");
+                return;
+            }
+            status = result;
+            boolean exists = status.current() != null;
+            keyCreate.setText(exists ? "Đổi mã" : "Thiết lập mã");
+            keyCreate.setDisable(!status.trusted());
+            keyRestore.setDisable(!exists);
+            backupInfo.setText(describe(status));
+            if (requested == E2eeKeySetup.SET_UP && status.trusted()) setup();
+            if (requested == E2eeKeySetup.RECOVER && exists) restore();
+        }));
+    }
+
+    static String describe(BackupStatus status) {
+        var text = new StringBuilder(status.current() == null ? "Chưa thiết lập" :
+                "Bản hiện hành: " + status.current().revision());
+        if (!status.trusted()) text.append(" • Chờ xác nhận thiết bị");
+        var date = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
+        for (var old : status.replaced()) {
+            text.append("\nBản ").append(old.revision()).append(" đã thay lúc ")
+                    .append(date.format(old.replacedAt())).append(" • Giữ 30 ngày");
+        }
+        return text.toString();
     }
 
     @Override
     public void onLeave() {
+        generation++;
         navigator = null;
-        clearDigits();
-        setNotice("", false);
-        updateSubmit();
+        client = null;
+        status = null;
+        showMode(null);
     }
 
-    @FXML
-    private void setup() {
-        showMode(Mode.SET_UP);
-        digits.getFirst().requestFocus();
-    }
-
-    @FXML
-    private void restore() {
-        showMode(Mode.RECOVER);
-        digits.getFirst().requestFocus();
-    }
+    @FXML private void setup() { showMode(E2eeKeySetup.SET_UP); }
+    @FXML private void restore() { showMode(E2eeKeySetup.RECOVER); }
 
     @FXML
     private void cancel() {
-        if (navigator != null && !navigator.goBack()) {
-            navigator.navigate(UserViews.CONVERSATIONS);
-        }
+        if (!busy && navigator != null && !navigator.goBack()) navigator.navigate(UserViews.CONVERSATIONS);
+    }
+
+    @FXML
+    private void copyCode() {
+        var content = new ClipboardContent();
+        content.putString(generatedCode.getText());
+        Clipboard.getSystemClipboard().setContent(content);
+    }
+
+    private void showMode(E2eeKeySetup next) {
+        mode = next;
+        clearFields();
+        feedback("", false);
+        boolean setup = mode == E2eeKeySetup.SET_UP;
+        boolean change = setup && status != null && status.current() != null;
+        show(choices, mode == null);
+        show(codeForm, mode != null);
+        show(keySubmit, mode != null);
+        show(confirmationGroup, setup);
+        show(recoveryCode, !setup || change);
+        recoveryCode.setPromptText(change ? "Nhập mã khôi phục hiện tại" : "Nhập hoặc dán mã khôi phục");
+        formTitle.setText(!setup ? "Khôi phục bằng mã" : change ? "Đổi mã khôi phục" : "Thiết lập mã khôi phục");
+        formHelp.setText(setup ? "Lưu mã mới ở nơi an toàn. Không gửi mã cho người khác."
+                : "Nhập 32 ký tự 0–9, A–F. Có thể bỏ dấu gạch ngang.");
+        keySubmit.setText(!setup ? "Khôi phục khóa" : change ? "Đổi mã" : "Lưu mã khôi phục");
+        keyCancel.setText("Hủy");
+        if (setup) generatedCode.setText(E2eeBackupCrypto.generateCode());
+        updateSubmit();
+    }
+
+    private void updateSubmit() {
+        keySubmit.setDisable(busy || mode == null
+                || (recoveryCode.isVisible() && !E2eeBackupCrypto.validCode(recoveryCode.getText()))
+                || (mode == E2eeKeySetup.SET_UP && (!savedCode.isSelected() || generatedCode.getText().isEmpty())));
     }
 
     @FXML
     private void submit() {
-        if (mode == Mode.CHOOSE || !complete(digits) || (mode == Mode.SET_UP && !complete(confirmation))) {
+        if (keySubmit.isDisabled()) return;
+        boolean setup = mode == E2eeKeySetup.SET_UP;
+        if (client == null) {
+            finish("Xem trước ngoại tuyến • Không lưu dữ liệu");
             return;
         }
-        if (mode == Mode.SET_UP && !confirmationMatches()) {
-            setNotice("Mã nhập lại chưa khớp.", true);
-            confirmation.getFirst().requestFocus();
-            return;
-        }
-
-        boolean setup = mode == Mode.SET_UP;
-        clearDigits();
-        setNotice(setup
-                ? "Đã thiết lập mã khôi phục."
-                : "Đã khôi phục khóa thành công.", false);
-        updateSubmit();
-    }
-
-    private void showMode(Mode next) {
-        mode = next;
-        clearDigits();
-        setNotice("", false);
-        setShown(choices, next == Mode.CHOOSE);
-        setShown(codeForm, next != Mode.CHOOSE);
-        setShown(confirmationGroup, next == Mode.SET_UP);
-        if (next == Mode.SET_UP) {
-            formTitle.setText("Tạo mã khôi phục 6 số");
-            formHelp.setText("Nhập mã 6 số và nhập lại để thiết lập mã khôi phục.");
-            keySubmit.setText("Lưu mã khôi phục");
-        } else if (next == Mode.RECOVER) {
-            formTitle.setText("Khôi phục bằng mã 6 số");
-            formHelp.setText("Nhập mã 6 số đã thiết lập để khôi phục khóa E2EE.");
-            keySubmit.setText("Khôi phục khóa");
-        }
-        updateSubmit();
-    }
-
-    private void createDigits(HBox row, List<PasswordField> fields, String prefix, String accessibleName) {
-        for (int index = 0; index < CODE_LENGTH; index++) {
-            int position = index;
-            PasswordField field = new PasswordField();
-            field.setId(prefix + (position + 1));
-            field.setAccessibleText(accessibleName + ", số " + (position + 1));
-            field.getStyleClass().add("key-digit");
-            field.setTextFormatter(new TextFormatter<String>(change -> {
-                if (!change.isContentChange() || change.getText().isEmpty()) {
-                    return change;
-                }
-                String input = change.getText();
-                if (input.length() == CODE_LENGTH && input.chars().allMatch(KeySetupController::isDigit)) {
-                    // A formatter cannot safely edit its own control while the change is being filtered.
-                    long revision = formRevision;
-                    Platform.runLater(() -> applyPaste(fields, input, revision));
-                    return null;
-                }
-                if (input.length() != 1 || !isDigit(input.charAt(0))) {
-                    return null;
-                }
-                change.setRange(0, change.getControlText().length());
-                change.selectRange(1, 1);
-                return change;
-            }));
-            field.textProperty().addListener((observable, previous, value) -> {
-                if (!updatingDigits) {
-                    setNotice("", false);
-                    updateSubmit();
-                    if (value != null && !value.isEmpty() && field.isFocused() && position + 1 < CODE_LENGTH) {
-                        fields.get(position + 1).requestFocus();
-                    }
-                }
-            });
-            field.setOnKeyPressed(event -> {
-                if (event.getCode() == KeyCode.BACK_SPACE && field.getLength() == 0 && position > 0) {
-                    PasswordField previous = fields.get(position - 1);
-                    previous.clear();
-                    previous.requestFocus();
-                    event.consume();
-                } else if (event.getCode() == KeyCode.ENTER && !keySubmit.isDisabled()) {
-                    submit();
-                    event.consume();
-                }
-            });
-            fields.add(field);
-            row.getChildren().add(field);
-        }
-    }
-
-    private void applyPaste(List<PasswordField> fields, String input, long revision) {
-        if (navigator == null || revision != formRevision || mode == Mode.CHOOSE
-                || (fields == confirmation && mode != Mode.SET_UP) || fields.getFirst().getScene() == null) {
-            return;
-        }
-        updatingDigits = true;
-        try {
-            for (int index = 0; index < CODE_LENGTH; index++) {
-                fields.get(index).setText(input.substring(index, index + 1));
+        long page = generation;
+        busy = true;
+        codeForm.setDisable(true);
+        feedback("Đang xử lý…", false);
+        CompletableFuture<Boolean> operation = setup
+                ? client.saveBackup(status, recoveryCode.getText(), generatedCode.getText()).thenApply(ignored -> true)
+                : client.restoreBackup(recoveryCode.getText());
+        operation.whenComplete((complete, error) -> Platform.runLater(() -> {
+            if (generation != page) return;
+            busy = false;
+            codeForm.setDisable(false);
+            if (error != null) {
+                recoveryCode.clear();
+                Throwable cause = error;
+                while (cause instanceof CompletionException && cause.getCause() != null) cause = cause.getCause();
+                feedback(cause instanceof ApiClientException || cause instanceof IllegalArgumentException
+                        || cause instanceof IllegalStateException ? cause.getMessage() : "Không thể đồng bộ khóa. Vui lòng thử lại.", true);
+                updateSubmit();
+                return;
             }
-        } finally {
-            updatingDigits = false;
-        }
-        setNotice("", false);
+            finish(setup ? "Đã lưu bản sao lưu mã hóa." : complete
+                    ? "Đã khôi phục khóa thành công." : "Đã mở khóa thiết bị. Một số nhóm vẫn đang chờ khóa.");
+        }));
+    }
+
+    private void finish(String message) {
+        mode = null;
+        clearFields();
+        backupInfo.setText("");
+        formHelp.setText("");
+        show(confirmationGroup, false);
+        show(recoveryCode, false);
+        show(keySubmit, false);
+        keyCancel.setText("Quay lại");
+        feedback(message, false);
         updateSubmit();
-        fields.getLast().requestFocus();
     }
 
-    private void clearDigits() {
-        // Prevent a queued paste from repopulating a cleared or cached form.
-        formRevision++;
-        updatingDigits = true;
-        try {
-            digits.forEach(PasswordField::clear);
-            confirmation.forEach(PasswordField::clear);
-        } finally {
-            updatingDigits = false;
-        }
+    private void clearFields() {
+        codeForm.setDisable(false);
+        recoveryCode.clear();
+        generatedCode.clear();
+        savedCode.setSelected(false);
     }
 
-    private void setNotice(String message, boolean error) {
+    private void feedback(String message, boolean error) {
         notice.setText(message);
         notice.pseudoClassStateChanged(ERROR, error);
     }
 
-    private void updateSubmit() {
-        keySubmit.setDisable(mode == Mode.CHOOSE || !complete(digits)
-                || (mode == Mode.SET_UP && !complete(confirmation)));
-    }
-
-    private boolean confirmationMatches() {
-        for (int index = 0; index < CODE_LENGTH; index++) {
-            if (!digits.get(index).getText().equals(confirmation.get(index).getText())) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean complete(List<PasswordField> fields) {
-        return fields.size() == CODE_LENGTH && fields.stream().allMatch(field -> {
-            String text = field.getText();
-            return text != null && text.length() == 1 && isDigit(text.charAt(0));
-        });
-    }
-
-    private static boolean isDigit(int character) {
-        return character >= '0' && character <= '9';
-    }
-
-    private static void setShown(Node node, boolean shown) {
-        node.setVisible(shown);
-        node.setManaged(shown);
+    private static void show(Node node, boolean visible) {
+        node.setVisible(visible);
+        node.setManaged(visible);
     }
 }

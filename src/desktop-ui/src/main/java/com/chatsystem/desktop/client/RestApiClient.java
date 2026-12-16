@@ -70,6 +70,10 @@ public final class RestApiClient {
         return sendAsync("POST", pathAndQuery, body, Void.class);
     }
 
+    public <T> CompletableFuture<T> putAsync(String pathAndQuery, Object body, Class<T> responseType) {
+        return sendAsync("PUT", pathAndQuery, body, responseType);
+    }
+
     public <T> CompletableFuture<T> patchAsync(String pathAndQuery, Object body, Class<T> responseType) {
         return sendAsync("PATCH", pathAndQuery, body, responseType);
     }

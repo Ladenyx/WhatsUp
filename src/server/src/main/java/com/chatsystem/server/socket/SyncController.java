@@ -4,6 +4,8 @@ import com.chatsystem.common.api.ApiHeaders;
 import com.chatsystem.common.api.ErrorCode;
 import com.chatsystem.common.dto.messaging.SyncEventsResponse;
 import com.chatsystem.server.api.ApiException;
+import com.chatsystem.common.socket.SocketEventType;
+import com.chatsystem.server.e2ee.E2eeRepository;
 import com.chatsystem.server.auth.AuthenticatedSession;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Objects;
@@ -18,7 +20,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class SyncController {
     private final UserEventLog userEventLog;
 
-    public SyncController(UserEventLog userEventLog) {
+    private final E2eeRepository devices;
+
+    public SyncController(UserEventLog userEventLog, E2eeRepository devices) {
+        this.devices = devices;
         this.userEventLog = Objects.requireNonNull(userEventLog, "userEventLog");
     }
 
@@ -42,6 +47,8 @@ public class SyncController {
         if (!(attr instanceof AuthenticatedSession session)) {
             throw new ApiException(ErrorCode.UNAUTHORIZED, "Không tìm thấy phiên đăng nhập hợp lệ.");
         }
-        return userEventLog.fetchAfter(session.userId(), afterSeq, limit, ignored -> true);
+        return userEventLog.fetchAfter(session.userId(), afterSeq, limit, event ->
+                event.eventType() != SocketEventType.E2EE_DEVICE_TRUST_REQUESTED
+                        || devices.canReplayTrustRequest(session.userId(), session.deviceId(), event.payload().get("deviceId")));
     }
 }

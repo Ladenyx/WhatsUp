@@ -13,6 +13,16 @@ import org.junit.jupiter.api.Test;
 
 class ViewLoadStateTest {
     @Test
+    void pendingDeviceDropsProtectedDataWithoutTreatingTheUserAsRemoved() {
+        var failure = LoadFailure.fromThrowable(new ApiClientException(ApiError.of(
+                ErrorCode.E2EE_DEVICE_UNTRUSTED, "Mở Khóa E2EE", Instant.now(), "/groups/id/e2ee", "req"), 403));
+        assertFalse(failure.isPermissionDenied());
+        assertFalse(failure.isSessionExpired());
+        assertEquals("Mở Khóa E2EE", failure.message());
+        assertNull(ViewLoadState.errorRetainingData(failure, "secret").data());
+    }
+
+    @Test
     void enforcesInvariantsAcrossAllFiveStates() {
         ViewLoadState<String> loading = ViewLoadState.loading();
         assertEquals(ViewLoadStatus.LOADING, loading.status());

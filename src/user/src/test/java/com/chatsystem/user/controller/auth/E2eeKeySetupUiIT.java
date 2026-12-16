@@ -2,6 +2,8 @@ package com.chatsystem.user.controller.auth;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.chatsystem.common.dto.e2ee.E2eeModels.BackupStatus;
+import com.chatsystem.common.dto.e2ee.E2eeModels.Replaced;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.desktop.theme.ThemeManager.Mode;
 import com.chatsystem.user.UserApplication;
@@ -10,6 +12,8 @@ import com.chatsystem.user.navigation.UserViewInputs.E2eeKeySetup;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
@@ -22,6 +26,8 @@ import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.TextField;
 import javafx.scene.image.PixelFormat;
 import javafx.scene.image.WritableImage;
 import javafx.scene.layout.StackPane;
@@ -47,6 +53,13 @@ class E2eeKeySetupUiIT {
     @AfterAll
     static void stopJavaFx() {
         Platform.exit();
+    }
+
+    @Test
+    void replacementTimeUsesVietnamDateAcrossMidnight() {
+        var old = new Replaced(1, Instant.parse("2026-12-16T18:30:00Z"));
+        var status = new BackupStatus(null, List.of(old), true, List.of());
+        assertTrue(KeySetupController.describe(status).contains("17/12/2026 01:30"));
     }
 
     @Test
@@ -86,60 +99,52 @@ class E2eeKeySetupUiIT {
     }
 
     @Test
-    void setupFiltersMaskedInputAndOnlyShowsOfflineFeedback() throws Exception {
+    void setupGeneratesReadOnly128BitsAndRequiresConfirmation() throws Exception {
         try (var window = openWindow(1280, 720)) {
             onFx(() -> {
                 var navigator = window.navigator();
                 var root = navigator.getRoot();
                 navigator.navigate(UserViews.E2EE_KEY_SETUP, E2eeKeySetup.SET_UP);
-                assertShowing(root, "confirmationGroup");
+                var generated = assertInstanceOf(TextField.class, assertShowing(root, "generatedCode"));
+                assertFalse(generated.isEditable());
+                assertTrue(generated.getText().matches("[0-9A-F]{4}(-[0-9A-F]{4}){7}"));
                 var submit = button(root, "keySubmit");
                 assertTrue(submit.isDisabled());
-
-                var first = field(root, "keyDigit1");
-                first.replaceText(0, 0, "x");
-                assertEquals("", first.getText());
-                first.replaceText(0, 0, "١");
-                assertEquals("", first.getText());
-                fill(root, "keyDigit", "012345");
-                assertTrue(submit.isDisabled(), "Setup requires both rows to be complete");
-                fill(root, "keyConfirm", "012346");
+                assertInstanceOf(CheckBox.class, assertShowing(root, "savedCode")).fire();
                 assertFalse(submit.isDisabled());
                 submit.fire();
-                String mismatch = notice(root);
-                assertFalse(mismatch.isBlank(), "The preview should illustrate a mismatch");
-
-                var last = field(root, "keyConfirm6");
-                last.replaceText(0, last.getLength(), "5");
-                submit.fire();
-                assertEquals(UserViews.E2EE_KEY_SETUP, navigator.currentViewProperty().get());
-                assertSuccessNotice(root, mismatch, "Đã thiết lập mã khôi phục.");
-                assertCleared(root);
-                assertTrue(submit.isDisabled());
+                assertEquals("", generated.getText());
+                assertTrue(notice(root).contains("Không lưu dữ liệu"));
+                assertFinished(root, submit);
+                button(root, "keyCancel").fire();
+                navigator.navigate(UserViews.E2EE_KEY_SETUP, E2eeKeySetup.SET_UP);
+                assertTrue(button(root, "keySubmit").isManaged());
                 return null;
             });
         }
     }
 
     @Test
-    void typedRecoveryUsesOneRowAndCancelWithoutHistoryFallsBackToConversations() throws Exception {
+    void recoveryRejectsPinAcceptsPasteAndCancelFallsBackToConversations() throws Exception {
         try (var window = openWindow(1024, 640)) {
             onFx(() -> {
                 var navigator = window.navigator();
                 var root = navigator.getRoot();
                 navigator.reset(UserViews.E2EE_KEY_SETUP, E2eeKeySetup.RECOVER);
                 assertFalse(navigator.canGoBackProperty().get());
-                assertShowing(root, "codeForm");
                 assertFalse(node(root, "confirmationGroup").isManaged());
                 var submit = button(root, "keySubmit");
-                fill(root, "keyDigit", "65432");
+                var code = field(root, "recoveryCode");
+                code.setText("654321");
                 assertTrue(submit.isDisabled());
-                fill(root, "keyDigit", "654321");
+                code.setText("z".repeat(32));
+                assertTrue(submit.isDisabled());
+                code.setText("abcd-0123-4567-89ab-cdef-0123-4567-89ab");
                 assertFalse(submit.isDisabled());
                 submit.fire();
-                assertSuccessNotice(root, "", "Đã khôi phục khóa thành công.");
-                assertCleared(root);
-                assertTrue(submit.isDisabled());
+                assertTrue(notice(root).contains("Không lưu dữ liệu"));
+                assertEquals("", code.getText());
+                assertFinished(root, submit);
                 button(root, "keyCancel").fire();
                 assertEquals(UserViews.CONVERSATIONS, navigator.currentViewProperty().get());
                 return null;
@@ -148,41 +153,42 @@ class E2eeKeySetupUiIT {
     }
 
     @Test
-    void queuedPasteFillsTheCurrentModeButCannotRepopulateAfterRouteChanges() throws Exception {
+    void navigatingAwayClearsGeneratedAndEnteredCodes() throws Exception {
         try (var window = openWindow(1024, 640)) {
-            var navigator = window.navigator();
-            var root = navigator.getRoot();
             onFx(() -> {
+                var navigator = window.navigator();
+                var root = navigator.getRoot();
                 navigator.navigate(UserViews.E2EE_KEY_SETUP, E2eeKeySetup.SET_UP);
-                field(root, "keyDigit1").replaceText(0, 0, "012345");
-                return null;
-            });
-            onFx(() -> {
-                assertEquals("012345", digits(root, "keyDigit"));
-                assertTrue(button(root, "keySubmit").isDisabled());
-                var detachedDigit = field(root, "keyDigit2");
+                var generated = assertInstanceOf(TextField.class, node(root, "generatedCode"));
                 assertTrue(navigator.goBack());
-                assertEquals(UserViews.CONVERSATIONS, navigator.currentViewProperty().get());
-                assertEquals("", detachedDigit.getText(), "Leaving must clear even a cached, detached form");
-
-                navigator.navigate(UserViews.E2EE_KEY_SETUP, E2eeKeySetup.SET_UP);
-                assertCleared(root);
-                field(root, "keyDigit1").replaceText(0, 0, "654321");
+                assertEquals("", generated.getText());
                 navigator.navigate(UserViews.E2EE_KEY_SETUP, E2eeKeySetup.RECOVER);
-                return null;
-            });
-            onFx(() -> {
-                assertCleared(root);
-                assertFalse(node(root, "confirmationGroup").isManaged());
-
-                field(root, "keyDigit1").replaceText(0, 0, "345678");
+                var entered = field(root, "recoveryCode");
+                entered.setText("a".repeat(32));
                 navigator.navigate(UserViews.CONTACTS);
-                navigator.navigate(UserViews.E2EE_KEY_SETUP, E2eeKeySetup.RECOVER);
+                assertEquals("", entered.getText());
                 return null;
             });
+        }
+    }
+
+    @Test
+    void profileKeysTabOpensTheSharedSetupAndRecoveryForms() throws Exception {
+        try (var window = openWindow(1024, 640)) {
             onFx(() -> {
-                assertCleared(root);
-                assertTrue(button(root, "keySubmit").isDisabled());
+                var navigator = window.navigator();
+                for (String id : new String[]{"openKeys", "openKeySetupScreen"}) {
+                    var profile = navigator.showModal(UserViews.PROFILE).getDialogPane();
+                    var tabs = assertInstanceOf(javafx.scene.control.TabPane.class, profile.getContent());
+                    tabs.getSelectionModel().select(2);
+                    profile.applyCss();
+                    profile.layout();
+                    assertEquals("Chưa thiết lập", assertInstanceOf(Label.class, node(profile, "deviceStatusLabel")).getText());
+                    button(profile, id).fire();
+                    assertEquals(UserViews.E2EE_KEY_SETUP, navigator.currentViewProperty().get());
+                    assertShowing(navigator.getRoot(), id.equals("openKeys") ? "generatedCode" : "recoveryCode");
+                    button(navigator.getRoot(), "keyCancel").fire();
+                }
                 return null;
             });
         }
@@ -208,13 +214,13 @@ class E2eeKeySetupUiIT {
                     capture(window.stage(), "U-SCR-06-choose-" + variant);
                     onFx(() -> {
                         navigator.navigate(UserViews.E2EE_KEY_SETUP, E2eeKeySetup.SET_UP);
-                        assertLayout(root, "keyDigit1", "keyDigit6", "keyConfirm6", "keySubmit", "keyCancel");
+                        assertLayout(root, "generatedCode", "savedCode", "copyCodeButton", "keySubmit", "keyCancel");
                         return null;
                     });
                     capture(window.stage(), "U-SCR-06-setup-" + variant);
                     onFx(() -> {
                         navigator.navigate(UserViews.E2EE_KEY_SETUP, E2eeKeySetup.RECOVER);
-                        assertLayout(root, "keyDigit1", "keyDigit6", "keySubmit", "keyCancel");
+                        assertLayout(root, "recoveryCode", "keySubmit", "keyCancel");
                         return null;
                     });
                     capture(window.stage(), "U-SCR-06-recovery-" + variant);
@@ -236,38 +242,15 @@ class E2eeKeySetupUiIT {
         }
     }
 
-    private static void assertSuccessNotice(Parent root, String previous, String expected) {
-        String notice = notice(root);
-        assertNotEquals(previous, notice);
-        assertEquals(expected, notice);
-        assertShowing(root, "notice");
+    private static void assertFinished(Parent root, Button submit) {
+        assertTrue(submit.isDisabled());
+        assertFalse(submit.isVisible());
+        assertFalse(submit.isManaged());
+        assertEquals("Quay lại", button(root, "keyCancel").getText());
     }
 
     private static String notice(Parent root) {
         return assertInstanceOf(Label.class, node(root, "notice")).getText();
-    }
-
-    private static void fill(Parent root, String prefix, String value) {
-        for (int i = 0; i < value.length(); i++) {
-            var field = field(root, prefix + (i + 1));
-            field.replaceText(0, field.getLength(), value.substring(i, i + 1));
-        }
-    }
-
-    private static String digits(Parent root, String prefix) {
-        var result = new StringBuilder();
-        for (int i = 1; i <= 6; i++) {
-            result.append(field(root, prefix + i).getText());
-        }
-        return result.toString();
-    }
-
-    private static void assertCleared(Parent root) {
-        for (String prefix : new String[]{"keyDigit", "keyConfirm"}) {
-            for (int i = 1; i <= 6; i++) {
-                assertEquals("", field(root, prefix + i).getText(), prefix + i);
-            }
-        }
     }
 
     private static Node assertShowing(Parent root, String id) {

@@ -13,4 +13,10 @@
     <artifactId>chatsystem-common</artifactId>
     <name>ChatSystem Common</name>
     <description>Shared DTOs and protocol models; independent of UI and server frameworks</description>
+    <dependencies>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+    </dependencies>
 </project>

@@ -18,6 +18,24 @@ public final class LocalKeyStore {
         return Path.of(System.getProperty("chatsystem.keys.dir", Path.of(System.getProperty("user.home"), ".chatsystem", "keys").toString()));
     }
 
+    // Only a UI hint. Recovered keys persist as self-envelopes, unlocked by this store's device identity.
+    public boolean synced(Device device, long revision) {
+        try {
+            return Files.readString(root.resolve(device.id() + ".revision")).equals(Long.toString(revision));
+        } catch (IOException unavailable) {
+            return false;
+        }
+    }
+
+    public void markSynced(Device device, long revision) {
+        try {
+            Files.writeString(root.resolve(device.id() + ".revision"), Long.toString(revision),
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException unavailable) {
+            // A missing hint must not turn a committed backup into a failed write.
+        }
+    }
+
     public synchronized Identity load(UUID user) {
         try {
             Files.createDirectories(root);

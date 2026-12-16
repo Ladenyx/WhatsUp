@@ -1,6 +1,7 @@
 package com.chatsystem.user.e2ee;
 
 import com.chatsystem.common.crypto.GroupCrypto;
+import com.chatsystem.common.crypto.E2eeBackupCrypto;
 import com.chatsystem.common.crypto.GroupCrypto.Identity;
 import com.chatsystem.common.dto.e2ee.E2eeModels.*;
 import com.chatsystem.common.dto.messaging.*;
@@ -20,7 +21,90 @@ public final class E2eeClientService implements AutoCloseable {
     private final Map<UUID, CompletableFuture<?>> work = new HashMap<>();
     private record Decoded(String text, boolean readable) {}
     private volatile boolean closed;
-    public E2eeClientService(RestApiClient rest, Identity identity) { this.rest = rest; this.identity = identity; }
+    private final LocalKeyStore store;
+    private static final String BACKUPS = "/api/v1/e2ee/backups";
+
+    public E2eeClientService(RestApiClient rest, Identity identity, LocalKeyStore store) {
+        this.rest = rest;
+        this.identity = identity;
+        this.store = store;
+    }
+
+    public CompletableFuture<BackupStatus> status() {
+        return rest.getAsync(BACKUPS + "/current", BackupStatus.class);
+    }
+
+    public boolean synced(BackupStatus status) {
+        return status.trusted() && status.current() != null && store.synced(identity.device(), status.current().revision());
+    }
+
+    public CompletableFuture<Void> saveBackup(BackupStatus shown, String oldCode, String newCode) {
+        return status().thenAcceptAsync(latest -> {
+            if (!latest.trusted()) throw new IllegalStateException("Thiết bị cần được xác nhận trước khi sao lưu.");
+            if (!Objects.equals(shown.current(), latest.current())) {
+                throw new IllegalStateException("Bản sao lưu đã thay đổi. Hãy mở lại màn hình.");
+            }
+            var device = identity.device();
+            var snapshot = new HashMap<UUID, String>();
+            Backup previous = latest.current();
+            if (previous != null) {
+                snapshot.putAll(E2eeBackupCrypto.open(device.userId(), previous, oldCode).keys());
+            }
+            for (UUID group : latest.groups()) {
+                queued(group, () -> {
+                    var context = fetch(group, List.of());
+                    for (var epoch : context.epochs()) {
+                        byte[] key = keys.get(epoch.id());
+                        if (key == null) throw new IllegalStateException("Đang chờ khóa lịch sử. Khôi phục hoặc đồng bộ trước khi đổi mã.");
+                        snapshot.put(epoch.id(), GroupCrypto.encode(key));
+                    }
+                    return null;
+                }).join();
+            }
+            var write = E2eeBackupCrypto.seal(identity, previous == null ? 0 : previous.revision(), newCode, snapshot);
+            if (closed) throw new CancellationException();
+            var saved = rest.putAsync(BACKUPS, write, Backup.class).join();
+            if (!write.backup().equals(saved)) throw new IllegalStateException("Không xác minh được bản sao lưu đã ghi.");
+            store.markSynced(device, saved.revision());
+        });
+    }
+
+    public CompletableFuture<Boolean> restoreBackup(String code) {
+        return status().thenApplyAsync(status -> {
+            Backup backup = status.current();
+            if (backup == null) throw new IllegalStateException("Chưa có bản sao lưu để khôi phục.");
+            var device = identity.device();
+            var contents = E2eeBackupCrypto.open(device.userId(), backup, code);
+            if (closed) throw new CancellationException();
+            if (!status.trusted()) {
+                var proof = E2eeBackupCrypto.recover(identity, backup.revision(), contents);
+                rest.postEmptyAsync("/api/v1/e2ee/devices/" + device.id() + "/trust/recovery", proof).join();
+            }
+            boolean complete = true;
+            for (UUID group : status.groups()) {
+                complete &= queued(group, () -> restoreGroup(group, contents.keys())).join();
+            }
+            if (complete) store.markSynced(device, backup.revision());
+            return complete;
+        });
+    }
+
+    private boolean restoreGroup(UUID group, Map<UUID, String> recovered) {
+        var context = fetch(group, List.of());
+        List<Envelope> own = new ArrayList<>();
+        for (var epoch : context.epochs()) {
+            String encoded = recovered.get(epoch.id());
+            if (!keys.containsKey(epoch.id()) && encoded != null) {
+                own.add(GroupCrypto.wrap(group, epoch.id(), identity, identity.device(), GroupCrypto.decode(encoded)));
+            }
+        }
+        // Import only committed self-envelopes, so a restart uses the same identity and permission checks.
+        if (!own.isEmpty()) {
+            rest.postEmptyAsync("/api/v1/groups/" + group + "/envelopes", new Share(own)).join();
+            context = fetch(group, List.of());
+        }
+        return context.epochs().stream().allMatch(epoch -> keys.containsKey(epoch.id()));
+    }
 
     private synchronized <T> CompletableFuture<T> queued(UUID group, Supplier<T> task) {
         var previous = work.getOrDefault(group, CompletableFuture.completedFuture(null));

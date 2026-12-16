@@ -288,7 +288,7 @@ public class ConversationRepository {
                 SELECT EXISTS(SELECT FROM e2ee_group_key_epochs e
                 JOIN e2ee_group_key_envelopes k ON k.epoch_id=e.id JOIN e2ee_devices d ON d.id=k.recipient_device_id
                 WHERE e.conversation_id=? AND e.id=? AND e.retired_at IS NULL
-                AND d.id=? AND d.user_id=? AND d.revoked_at IS NULL)
+                AND d.id=? AND d.user_id=? AND d.trusted_at IS NOT NULL AND d.revoked_at IS NULL)
                 """, Boolean.class, conversation, epoch, device, user));
         if (!allowed) throw new ApiException(ErrorCode.E2EE_EPOCH_STALE, "Khóa nhóm đã thay đổi hoặc thiết bị đang chờ khóa.");
     }
