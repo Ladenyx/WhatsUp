@@ -59,12 +59,17 @@ CREATE INDEX messages_sender_idx ON messages (sender_user_id, created_at);
 CREATE INDEX messages_plain_trgm_idx ON messages USING GIN (content_plain gin_trgm_ops)
     WHERE recalled_at IS NULL AND content_plain IS NOT NULL;
 
--- Add the foreign keys after messages exists.
-ALTER TABLE conversation_members
-    ADD COLUMN last_delivered_at TIMESTAMPTZ,
-    ADD COLUMN last_delivered_message_id UUID REFERENCES messages(id) ON DELETE SET NULL,
-    ADD COLUMN last_read_at TIMESTAMPTZ,
-    ADD COLUMN last_read_message_id UUID REFERENCES messages(id) ON DELETE SET NULL;
+CREATE TABLE conversation_receipt_states (
+    conversation_id UUID NOT NULL,
+    user_id UUID NOT NULL,
+    last_delivered_at TIMESTAMPTZ,
+    last_delivered_message_id UUID REFERENCES messages(id) ON DELETE SET NULL,
+    last_read_at TIMESTAMPTZ,
+    last_read_message_id UUID REFERENCES messages(id) ON DELETE SET NULL,
+    PRIMARY KEY (conversation_id, user_id),
+    FOREIGN KEY (conversation_id, user_id)
+        REFERENCES conversation_members(conversation_id, user_id) ON DELETE CASCADE
+);
 
 CREATE TABLE message_reactions (
     message_id UUID NOT NULL REFERENCES messages(id) ON DELETE CASCADE,

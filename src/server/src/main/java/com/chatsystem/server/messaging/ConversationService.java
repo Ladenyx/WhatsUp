@@ -3,6 +3,9 @@ package com.chatsystem.server.messaging;
 import com.chatsystem.common.api.*;
 import com.chatsystem.common.crypto.GroupCrypto;
 import com.chatsystem.common.domain.PresenceStatus;
+import com.chatsystem.common.domain.MessageDeliveryState;
+import com.chatsystem.common.socket.SocketReceiptPayload;
+import java.time.Instant;
 import com.chatsystem.common.dto.messaging.*;
 import com.chatsystem.common.socket.SocketEventType;
 import com.chatsystem.server.api.ApiException;
@@ -194,6 +197,47 @@ public class ConversationService {
         }
         return accepted.message();
     }
+
+    public void receipt(UUID user, UUID conversation, List<UUID> delivered, UUID readThrough) {
+        boolean read = readThrough != null;
+        var update = transactions.execute(status -> {
+            var audience = requireInteraction(conversation, user);
+            UUID boundary;
+            if (read) {
+                if (!repository.markRead(conversation, user, readThrough)) return null;
+                boundary = readThrough;
+            } else {
+                boundary = repository.markDelivered(conversation, user, delivered);
+                if (boundary == null) return null;
+            }
+            var payload = new SocketReceiptPayload(conversation, user, read ? List.of() : List.of(boundary),
+                    boundary, read ? MessageDeliveryState.READ : MessageDeliveryState.DELIVERED, Instant.now());
+            return new Update(audience, payload);
+        });
+        if (update != null) publish(conversation, SocketEventType.RECEIPT_UPDATED, update);
+    }
+
+    private Audience requireInteraction(UUID conversation, UUID user) {
+        if (repository.isGroup(conversation)) {
+            repository.requireGroupMember(conversation, user);
+            return new Audience(repository.groupMembers(conversation), true);
+        }
+        UUID peer = repository.requireDirectPeer(conversation, user);
+        repository.lockPair(user, peer);
+        requireUnblocked(user, peer);
+        return new Audience(List.of(user, peer), false);
+    }
+
+    private void publish(UUID conversation, SocketEventType type, Update update) {
+        var audience = update.audience();
+        for (var member : audience.members()) {
+            dispatcher.sendToUser(member, type, null, update.payload(), audience.group()
+                    ? () -> repository.isCurrentGroupMember(conversation, member) : null);
+        }
+    }
+
+    private record Audience(List<UUID> members, boolean group) {}
+    private record Update(Audience audience, Object payload) {}
 
     private void requireConversation(UUID conversation, UUID user) {
         if (repository.isGroup(conversation)) repository.requireGroupMember(conversation, user);

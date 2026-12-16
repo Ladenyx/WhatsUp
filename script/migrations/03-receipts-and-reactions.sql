@@ -1,11 +1,16 @@
 \set ON_ERROR_STOP on
 BEGIN;
--- Add the foreign keys after messages exists.
-ALTER TABLE conversation_members
-    ADD COLUMN IF NOT EXISTS last_delivered_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS last_delivered_message_id UUID REFERENCES messages(id) ON DELETE SET NULL,
-    ADD COLUMN IF NOT EXISTS last_read_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS last_read_message_id UUID REFERENCES messages(id) ON DELETE SET NULL;
+CREATE TABLE IF NOT EXISTS conversation_receipt_states (
+    conversation_id UUID NOT NULL,
+    user_id UUID NOT NULL,
+    last_delivered_at TIMESTAMPTZ,
+    last_delivered_message_id UUID REFERENCES messages(id) ON DELETE SET NULL,
+    last_read_at TIMESTAMPTZ,
+    last_read_message_id UUID REFERENCES messages(id) ON DELETE SET NULL,
+    PRIMARY KEY (conversation_id, user_id),
+    FOREIGN KEY (conversation_id, user_id)
+        REFERENCES conversation_members(conversation_id, user_id) ON DELETE CASCADE
+);
 
 CREATE TABLE IF NOT EXISTS message_reactions (
     message_id UUID NOT NULL REFERENCES messages(id) ON DELETE CASCADE,

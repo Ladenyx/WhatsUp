@@ -90,9 +90,18 @@ public class ConversationRepository {
         args.add(limit+1);
         var rows = jdbc.query("""
                 SELECT c.id,c.type,c.group_name,c.created_at,peer.id peer_id,peer.full_name,
-                       last_msg.content_plain,last_msg.created_at last_at,member_count.total member_count
+                       last_msg.content_plain,last_msg.created_at last_at,member_count.total member_count,
+                       (SELECT count(*) FROM messages m
+                        WHERE m.conversation_id=c.id AND m.sender_user_id<>own.user_id
+                          AND m.recalled_at IS NULL AND m.created_at>=own.joined_at
+                          AND NOT EXISTS (SELECT FROM message_deletions d
+                                          WHERE d.message_id=m.id AND d.user_id=own.user_id)
+                          AND (r.last_read_at IS NULL OR (m.created_at,m.id) >
+                               (r.last_read_at,r.last_read_message_id))) unread_count
                 FROM conversations c
                 JOIN conversation_members own ON own.conversation_id=c.id AND own.user_id=? AND own.left_at IS NULL
+                LEFT JOIN conversation_receipt_states r
+                    ON r.conversation_id=c.id AND r.user_id=own.user_id
                 LEFT JOIN LATERAL (
                     SELECT u.id,u.full_name FROM conversation_members m JOIN users u ON u.id=m.user_id
                     WHERE m.conversation_id=c.id AND m.user_id<>? AND m.left_at IS NULL AND c.type='DIRECT'
@@ -113,7 +122,7 @@ public class ConversationRepository {
                     return new ConversationSummaryDto(rs.getObject("id",UUID.class),
                             group ? ConversationType.GROUP : ConversationType.DIRECT,
                             rs.getString(group ? "group_name" : "full_name"),rs.getObject("peer_id",UUID.class),
-                            group ? null : PresenceStatus.OFFLINE,group,0,rs.getInt("member_count"),
+                            group ? null : PresenceStatus.OFFLINE,group,rs.getInt("unread_count"),rs.getInt("member_count"),
                             rs.getString("content_plain"),instant(rs,"last_at"),instant(rs,"created_at"),null);
                 }, args.toArray());
         boolean more = rows.size()>limit;
@@ -122,6 +131,60 @@ public class ConversationRepository {
         String next = more ? new MessageCursor(last.lastMessageAt()==null ? last.createdAt() : last.lastMessageAt(),
                 last.id()).encode() : null;
         return new CursorPage<>(items,next,more);
+    }
+
+    private static final String VIEWER_MESSAGE = """
+            SELECT m.*, CASE
+                WHEN m.recalled_at IS NOT NULL THEN 'RECALLED'
+                WHEN m.sender_user_id=? THEN (
+                    SELECT CASE
+                        WHEN bool_or((r.last_read_at,r.last_read_message_id)>=(m.created_at,m.id)) THEN 'READ'
+                        WHEN bool_or((r.last_delivered_at,r.last_delivered_message_id)>=(m.created_at,m.id)) THEN 'DELIVERED'
+                        ELSE 'STORED' END
+                    FROM conversation_receipt_states r
+                    JOIN conversation_members other USING (conversation_id,user_id)
+                    WHERE r.conversation_id=m.conversation_id AND other.user_id<>m.sender_user_id
+                      AND other.left_at IS NULL
+                ) ELSE 'STORED' END AS delivery_state
+            FROM messages m
+            """;
+
+    public UUID markDelivered(UUID conversationId, UUID userId, List<UUID> messageIds) {
+        if (messageIds.isEmpty()) return null;
+        List<Object> args = new ArrayList<>(List.of(userId, conversationId));
+        args.addAll(messageIds);
+        var advanced = jdbc.query("""
+                INSERT INTO conversation_receipt_states AS r
+                    (conversation_id,user_id,last_delivered_at,last_delivered_message_id)
+                SELECT m.conversation_id,own.user_id,m.created_at,m.id FROM messages m
+                JOIN conversation_members own ON own.conversation_id=m.conversation_id AND own.user_id=?
+                WHERE m.conversation_id=? AND own.left_at IS NULL AND m.sender_user_id<>own.user_id
+                  AND m.created_at>=own.joined_at AND m.recalled_at IS NULL
+                  AND NOT EXISTS (SELECT FROM message_deletions d WHERE d.message_id=m.id AND d.user_id=own.user_id)
+                  AND m.id IN (%s)
+                ORDER BY m.created_at DESC,m.id DESC LIMIT 1
+                ON CONFLICT (conversation_id,user_id) DO UPDATE SET
+                    last_delivered_at=excluded.last_delivered_at,
+                    last_delivered_message_id=excluded.last_delivered_message_id
+                WHERE r.last_delivered_at IS NULL OR (r.last_delivered_at,r.last_delivered_message_id)
+                    < (excluded.last_delivered_at,excluded.last_delivered_message_id)
+                RETURNING last_delivered_message_id
+                """.formatted(placeholders(messageIds.size())), (rs, n) -> rs.getObject(1, UUID.class), args.toArray());
+        return advanced.isEmpty() ? null : advanced.getFirst();
+    }
+
+    public boolean markRead(UUID conversationId, UUID userId, UUID upToMessageId) {
+        // Delivery may already be ahead of this read. Both writes share the service transaction.
+        markDelivered(conversationId, userId, List.of(upToMessageId));
+        return jdbc.update("""
+                UPDATE conversation_receipt_states r SET last_read_at=m.created_at,last_read_message_id=m.id
+                FROM messages m JOIN conversation_members own ON own.conversation_id=m.conversation_id
+                WHERE r.conversation_id=? AND r.user_id=? AND m.id=? AND m.conversation_id=r.conversation_id
+                  AND own.user_id=r.user_id AND own.left_at IS NULL AND m.sender_user_id<>own.user_id
+                  AND m.created_at>=own.joined_at AND m.recalled_at IS NULL
+                  AND NOT EXISTS (SELECT FROM message_deletions d WHERE d.message_id=m.id AND d.user_id=own.user_id)
+                  AND (r.last_read_at IS NULL OR (r.last_read_at,r.last_read_message_id)<(m.created_at,m.id))
+                """, conversationId, userId, upToMessageId) > 0;
     }
 
     public MessageWindowResponse history(UUID user, UUID conversation, int limit, MessageCursor cursor) {
@@ -143,10 +206,10 @@ public class ConversationRepository {
     }
 
     public MessageWindowResponse aroundMessage(UUID user, UUID conversation, int limit, UUID messageId) {
-        var anchors = jdbc.query("""
-                SELECT m.* FROM messages m WHERE m.id=? AND m.conversation_id=? AND m.recalled_at IS NULL
+        var anchors = jdbc.query(VIEWER_MESSAGE + """
+                WHERE m.id=? AND m.conversation_id=? AND m.recalled_at IS NULL
                 AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=m.id AND d.user_id=?)
-                """, ConversationRepository::message, messageId, conversation, user);
+                """, ConversationRepository::message, user, messageId, conversation, user);
         if (anchors.isEmpty()) {
             throw new ApiException(ErrorCode.NOT_FOUND, "Tin nhắn không còn được phép xem.");
         }
@@ -165,7 +228,7 @@ public class ConversationRepository {
 
     private List<MessageDto> fetchMessages(UUID user, UUID conversation, int count,
             MessageCursor cursor, boolean newer) {
-        List<Object> args = new ArrayList<>(List.of(conversation, user));
+        List<Object> args = new ArrayList<>(List.of(user, conversation, user));
         String boundary = "";
         if (cursor != null) {
             boundary = " AND (m.created_at,m.id) " + (newer ? ">" : "<") + " (?,?)";
@@ -174,8 +237,8 @@ public class ConversationRepository {
         }
         args.add(count);
         String order = newer ? " ASC" : " DESC";
-        return jdbc.query("""
-                SELECT m.* FROM messages m WHERE m.conversation_id=? AND NOT EXISTS (
+        return jdbc.query(VIEWER_MESSAGE + """
+                WHERE m.conversation_id=? AND NOT EXISTS (
                     SELECT 1 FROM message_deletions d WHERE d.message_id=m.id AND d.user_id=?)
                 """ + boundary + " ORDER BY m.created_at" + order + ",m.id" + order + " LIMIT ?",
                 ConversationRepository::message, args.toArray());
@@ -258,7 +321,11 @@ public class ConversationRepository {
     }
 
     public MessageDto findMessage(UUID id) {
-        var rows=jdbc.query("SELECT * FROM messages WHERE id=?",ConversationRepository::message,id);
+        return findMessage(id, null);
+    }
+
+    public MessageDto findMessage(UUID id, UUID viewerUserId) {
+        var rows = jdbc.query(VIEWER_MESSAGE + " WHERE m.id=?", ConversationRepository::message, viewerUserId, id);
         return rows.isEmpty() ? null : rows.getFirst();
     }
 
@@ -297,7 +364,7 @@ public class ConversationRepository {
         byte[] cipher = request.contentCipher() == null ? null : Base64.getDecoder().decode(request.contentCipher());
         return jdbc.queryForObject("""
                 INSERT INTO messages(id,conversation_id,sender_user_id,content_plain,content_cipher,crypto_metadata)
-                VALUES (?,?,?,?,?,?::jsonb) RETURNING *
+                VALUES (?,?,?,?,?,?::jsonb) RETURNING *, 'STORED' AS delivery_state
                 """, ConversationRepository::message, request.messageId(), request.conversationId(), sender,
                 request.contentPlain(), cipher, request.cryptoMetadata() == null ? null : JSON.writeValueAsString(request.cryptoMetadata()));
     }
@@ -322,6 +389,6 @@ public class ConversationRepository {
                 rs.getObject("sender_user_id",UUID.class),instant(rs,"created_at"),rs.getString("content_plain"),
                 rs.getBytes("content_cipher") == null ? null : Base64.getEncoder().encodeToString(rs.getBytes("content_cipher")),
                 rs.getString("crypto_metadata") == null ? null : JSON.readValue(rs.getString("crypto_metadata"), new TypeReference<Map<String,Object>>() {}),
-                recalled,recalled==null ? MessageDeliveryState.STORED : MessageDeliveryState.RECALLED);
+                recalled, MessageDeliveryState.valueOf(rs.getString("delivery_state")));
     }
 }
