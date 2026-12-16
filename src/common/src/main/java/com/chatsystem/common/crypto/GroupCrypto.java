@@ -108,13 +108,13 @@ public final class GroupCrypto {
             return result;
         } catch (GeneralSecurityException e) { throw invalid(e); }
     }
-    private static String sign(PrivateKey key, byte[] input) {
+    static String sign(PrivateKey key, byte[] input) {
         try {
             var signature = Signature.getInstance("Ed25519");
             signature.initSign(key); signature.update(input); return encode(signature.sign());
         } catch (GeneralSecurityException e) { throw invalid(e); }
     }
-    private static byte[] aes(int mode, byte[] key, byte[] nonce, byte[] aad, byte[] input) {
+    static byte[] aes(int mode, byte[] key, byte[] nonce, byte[] aad, byte[] input) {
         if (key.length != 32 || nonce.length != 12) throw new IllegalArgumentException("Invalid AES key/nonce");
         try {
             var cipher = Cipher.getInstance("AES/GCM/NoPadding");
