@@ -18,9 +18,24 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 /** Small smoke test against a running server and disposable PostgreSQL with demo seed. */
 @EnabledIfSystemProperty(named="chatsystem.liveTests", matches="true")
 class UserChatServiceLiveTest {
+    // All tests use the same seeded accounts. Keep one INITIAL identity per user, not a new pending device per test.
+    @org.junit.jupiter.api.io.TempDir static java.nio.file.Path keys;
+    private static String previousRoot;
+
+    @org.junit.jupiter.api.BeforeAll
+    static void useTestDevices() {
+        previousRoot = System.setProperty("chatsystem.keys.dir", keys.resolve("primary").toString());
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void restoreRoot() {
+        if (previousRoot == null) System.clearProperty("chatsystem.keys.dir");
+        else System.setProperty("chatsystem.keys.dir", previousRoot);
+    }
+
     @Test
     @EnabledIfSystemProperty(named="chatsystem.uiTests", matches="true")
-    void loginAndSendFromDesktopScreen(@org.junit.jupiter.api.io.TempDir java.nio.file.Path keys) throws Exception {
+    void loginAndSendFromDesktopScreen() throws Exception {
         var ready = new CountDownLatch(1);
         javafx.application.Platform.startup(() -> {
             javafx.application.Platform.setImplicitExit(false);
@@ -185,7 +200,7 @@ class UserChatServiceLiveTest {
                     ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#conversationItems"))
                             .getSelectionModel().getSelectedItem()).id());
             verifyAiModes(navigator, stage, "encrypted-group");
-            try (var peer = new UserChatService(ClientConfig.fromSystemPropertiesOrDefaults(), keys.resolve("peer"))) {
+            try (var peer = new UserChatService(ClientConfig.fromSystemPropertiesOrDefaults())) {
                 peer.login("user02", "User@123").get(10, TimeUnit.SECONDS);
                 peer.connect().get(10, TimeUnit.SECONDS);
                 long readyDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -507,9 +522,9 @@ class UserChatServiceLiveTest {
     }
 
     @Test
-    void encryptedGroupSharesHistoryToNewDeviceAndRotatesWhenRemovingMember(@org.junit.jupiter.api.io.TempDir java.nio.file.Path keys) throws Exception {
+    void encryptedGroupSharesHistoryToNewDeviceAndRotatesWhenRemovingMember() throws Exception {
         var config = ClientConfig.fromSystemPropertiesOrDefaults();
-        try (var a = new UserChatService(config, keys.resolve("a")); var b = new UserChatService(config, keys.resolve("b"))) {
+        try (var a = new UserChatService(config); var b = new UserChatService(config)) {
             a.login("user01", "User@123").get(10, TimeUnit.SECONDS);
             b.login("user02", "User@123").get(10, TimeUnit.SECONDS);
             a.connect().get(10, TimeUnit.SECONDS); b.connect().get(10, TimeUnit.SECONDS);
@@ -535,7 +550,7 @@ class UserChatServiceLiveTest {
             a.addGroupMembers(group, List.of(userC)).get(10, TimeUnit.SECONDS);
             var afterAdd = a.sendGroup(new SendMessageRequest(UUID.randomUUID(), group, "After add", null, null)).get(10, TimeUnit.SECONDS);
             assertNotEquals(stored.cryptoMetadata().get("epochId"), afterAdd.cryptoMetadata().get("epochId"));
-            try (var c = new UserChatService(config, keys.resolve("new-c")); var restarted = new UserChatService(config, keys.resolve("b"))) {
+            try (var c = new UserChatService(config); var restarted = new UserChatService(config)) {
                 c.login("user03", "User@123").get(10, TimeUnit.SECONDS); c.connect().get(10, TimeUnit.SECONDS);
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
                 while (!c.prepareGroup(group).get(10, TimeUnit.SECONDS) && System.nanoTime() < deadline) Thread.sleep(50);
@@ -565,9 +580,9 @@ class UserChatServiceLiveTest {
     }
 
     @Test
-    void searchesAllEncryptedPagesAndMergesDirectHits(@org.junit.jupiter.api.io.TempDir java.nio.file.Path keys) throws Exception {
+    void searchesAllEncryptedPagesAndMergesDirectHits() throws Exception {
         var config = ClientConfig.fromSystemPropertiesOrDefaults();
-        try (var a = new UserChatService(config, keys.resolve("a")); var b = new UserChatService(config, keys.resolve("b"))) {
+        try (var a = new UserChatService(config); var b = new UserChatService(config)) {
             a.login("user01", "User@123").get(10, TimeUnit.SECONDS); b.login("user02", "User@123").get(10, TimeUnit.SECONDS);
             a.connect().get(10, TimeUnit.SECONDS);
             UUID group = UUID.randomUUID(); UUID userB = b.session().sessionInfo().orElseThrow().user().id();

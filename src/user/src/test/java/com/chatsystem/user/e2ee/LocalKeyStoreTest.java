@@ -9,6 +9,17 @@ import org.junit.jupiter.api.io.TempDir;
 
 class LocalKeyStoreTest {
     @TempDir Path directory;
+    @Test void syncHintIsScopedToDeviceAndRevision() {
+        var store = new LocalKeyStore(directory);
+        var user = UUID.randomUUID();
+        var device = store.load(user).device();
+        assertFalse(store.synced(device, 1));
+        store.markSynced(device, 1);
+        assertTrue(new LocalKeyStore(directory).synced(device, 1));
+        assertFalse(store.synced(device, 2));
+        assertFalse(store.synced(GroupCrypto.identity(user).device(), 1));
+    }
+
     @Test void restartKeepsDeviceAndPrivateKeysForHistory() {
         UUID user = UUID.randomUUID();
         var first = new LocalKeyStore(directory).load(user);
