@@ -19,9 +19,31 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 class SocketProtocolModelsTest {
     private static final Instant NOW = Instant.parse("2026-11-15T03:00:00Z");
+
+    @Test
+    void typingFramesRoundTripWithoutSequenceNumbers() {
+        var json = JsonMapper.builder().build();
+        UUID conversation = UUID.randomUUID();
+        var command = SocketCommand.of(SocketEventType.TYPING_UPDATE, UUID.randomUUID(), NOW,
+                new SocketTypingUpdatePayload(conversation, true));
+        assertEquals("typing.update", command.type());
+        assertFalse(command.eventType().sequenced());
+        assertEquals(command, json.readValue(json.writeValueAsBytes(command),
+                new TypeReference<SocketCommand<SocketTypingUpdatePayload>>() {}));
+
+        var event = SocketEvent.ephemeral(SocketEventType.TYPING_CHANGED, UUID.randomUUID(), null, NOW,
+                new SocketTypingChangedPayload(conversation, UUID.randomUUID(), "Tuấn Kiệt", true, NOW.plusSeconds(5)));
+        assertEquals("typing.changed", event.type());
+        assertFalse(event.eventType().sequenced());
+        assertNull(event.seq());
+        assertEquals(event, json.readValue(json.writeValueAsBytes(event),
+                new TypeReference<SocketEvent<SocketTypingChangedPayload>>() {}));
+    }
 
     @Test
     void everySocketEventTypeRoundTripsByWireName() {

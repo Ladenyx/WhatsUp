@@ -14,6 +14,7 @@ public enum SocketEventType {
     SYSTEM_PING("system.ping", Direction.CLIENT_TO_SERVER, false),
     SYNC_RESUME("sync.resume", Direction.CLIENT_TO_SERVER, false),
     MESSAGE_SEND("message.send", Direction.CLIENT_TO_SERVER, false),
+    TYPING_UPDATE("typing.update", Direction.CLIENT_TO_SERVER, false),
     RECEIPT_DELIVERED("receipt.delivered", Direction.CLIENT_TO_SERVER, false),
     RECEIPT_READ("receipt.read", Direction.CLIENT_TO_SERVER, false),
 
@@ -27,6 +28,7 @@ public enum SocketEventType {
     SYNC_BATCH("sync.batch", Direction.SERVER_TO_CLIENT, false),
     PRESENCE_SNAPSHOT("presence.snapshot", Direction.SERVER_TO_CLIENT, false),
     PRESENCE_CHANGED("presence.changed", Direction.SERVER_TO_CLIENT, false),
+    TYPING_CHANGED("typing.changed", Direction.SERVER_TO_CLIENT, false),
 
     // Server -> Client sequenced User Client domain events (seq != null)
     MESSAGE_ACK("message.ack", Direction.SERVER_TO_CLIENT, true),
