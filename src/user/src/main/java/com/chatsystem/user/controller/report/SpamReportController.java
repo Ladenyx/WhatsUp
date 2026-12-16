@@ -353,6 +353,10 @@ public final class SpamReportController implements DialogViewController {
         }
 
         if (targetUserId == null || targetUserId.isBlank()) {
+            Label empty = new Label("Không có tin nhắn hợp lệ để báo cáo");
+            empty.getStyleClass().add("chat-caption");
+            empty.setWrapText(true);
+            messagesList.getChildren().add(empty);
             updateSelectionCounter();
             return;
         }

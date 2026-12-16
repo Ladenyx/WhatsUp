@@ -60,9 +60,9 @@ Triển khai song song với Giai đoạn 3 sau khi có phiên đăng nhập và
 - [ ] **4.1. Xây dựng nhóm chat và mã hóa đầu cuối (`U-19` đến `U-25`, `A-08` và `A-09`)**
   - Triển khai tạo/đổi tên nhóm, thêm/xóa thành viên, cấp quyền Admin nhóm và chọn người kế nhiệm khi cần. Nối màn hình Admin Console để lọc danh sách nhóm và xem thành viên cùng Admin nhóm.
   - Xử lý xác nhận thiết bị mới, cấp và khôi phục khóa, xoay epoch khi thành viên thay đổi; bảo đảm người đã rời nhóm không nhận được khóa cho tin mới. Trên client, bổ sung xem lịch sử, xóa và tìm kiếm tin nhóm trong phạm vi có quyền đọc. [Quyền nhóm và E2EE](../../decisions/group-permissions-and-e2ee.md)
-- [ ] **4.2. Hoàn thiện luồng báo cáo và xử lý spam (`U-26`, `A-10` và `A-11`)**
+- [x] **4.2. Hoàn thiện luồng báo cáo và xử lý spam (`U-26`, `A-10` và `A-11`)**
   - Trên User Client, cho phép chọn, xem trước và xác nhận gói bằng chứng. Phía Admin chỉ đọc phần bằng chứng được chia sẻ, tách riêng hai thao tác khóa tài khoản và đánh dấu đã xử lý, kèm kiểm thử hồ sơ hết hạn hoặc bị ẩn danh sau purge. [Kiểm duyệt spam](../../decisions/spam-moderation-and-retention.md)
-- [ ] **4.3. Tích hợp nút Trợ lý AI thống nhất trên thanh soạn tin (`U-27`)**
+- [x] **4.3. Tích hợp nút Trợ lý AI thống nhất trên thanh soạn tin (`U-27`)**
   - Gộp hai chế độ **Refine** và **Recommend** vào một nút AI thống nhất (ô nháp trống chạy `RECOMMEND`, có chữ chạy `REFINE`), dùng chung popover và một API phân biệt theo `mode`. Client gửi tối đa 50 tin hợp lệ qua Server đến nhà cung cấp LLM và hiển thị ba phương án; khi người dùng chọn một phương án, nội dung được điền vào ô nháp.
   - Ghi rõ trong spec về việc gửi bản rõ ngữ cảnh. Kiểm tra ô nháp vẫn giữ nguyên khi gặp timeout 15 giây, hết hạn mức, dữ liệu trả về sai định dạng hoặc người dùng đã đổi hội thoại. [Thanh soạn tin hiện tại](../../../src/user/src/main/resources/com/chatsystem/user/fxml/messaging/chat-history.fxml#L68-L85) · [DEC-08](../../decisions/llm-assistant.md)
 - [x] **4.4. Nối Dashboard Tổng quan và thống kê (`A-12` đến `A-16`)** *(PR #93: `A-SCR-02`, `A-12`, `A-13`; PR #94: `A-14`, `A-15`, `A-16`)*

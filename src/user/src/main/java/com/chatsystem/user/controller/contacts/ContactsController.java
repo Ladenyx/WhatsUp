@@ -538,8 +538,19 @@ public final class ContactsController implements ViewController {
     }
 
     private Button group(ContactItem user) {
-        Button button = button(user, "group", "Tạo nhóm", ActionTone.QUIET,
-                () -> navigator.showModal(UserViews.CREATE_GROUP, new UserViewInputs.CreateGroup(List.of(user.id()))));
+        Button button = button(user, "group", "Tạo nhóm", ActionTone.QUIET, () -> {
+            var dialog = navigator.showModal(UserViews.CREATE_GROUP, new UserViewInputs.CreateGroup(List.of(user.id())));
+            if (service != null) {
+                var previous = dialog.getOnHidden();
+                dialog.setOnHidden(event -> {
+                    if (previous != null) previous.handle(event);
+                    var result = dialog.getResult();
+                    if (navigator != null && result != null && result.getButtonData() == ButtonBar.ButtonData.OK_DONE) {
+                        navigator.navigate(UserViews.CONVERSATIONS);
+                    }
+                });
+            }
+        });
         button.setTooltip(new Tooltip(GROUP_TOOLTIP));
         button.setAccessibleHelp(GROUP_TOOLTIP);
         return button;
