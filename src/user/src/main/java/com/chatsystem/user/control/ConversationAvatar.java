@@ -59,7 +59,12 @@ public final class ConversationAvatar extends StackPane {
 
     /** Builds the compact status indicator graphic (E2EE lock or presence dot) for headers and drawers. */
     public static Node statusGraphic(MockConversation chat, ConversationCatalog catalog) {
-        if (chat.encrypted()) {
+        return statusGraphic(chat.encrypted(), catalog.isOnline(chat));
+    }
+
+    /** Builds the compact status indicator graphic (E2EE lock or presence dot) for live and preview views. */
+    public static Node statusGraphic(boolean encrypted, boolean online) {
+        if (encrypted) {
             FontIcon icon = new FontIcon("fth-lock");
             icon.setIconSize(12);
             icon.getStyleClass().add("chat-status-icon");
@@ -67,7 +72,7 @@ public final class ConversationAvatar extends StackPane {
         }
         Region dot = new Region();
         dot.getStyleClass().add("chat-status-dot");
-        if (catalog.isOnline(chat)) {
+        if (online) {
             dot.getStyleClass().add("status-online");
         }
         return dot;

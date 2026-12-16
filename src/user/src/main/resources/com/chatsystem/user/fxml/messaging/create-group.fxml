@@ -22,7 +22,7 @@
     </HBox>
     <Label fx:id="description" styleClass="chat-caption" wrapText="true"/>
     <VBox fx:id="nameSection" spacing="8">
-        <Label text="Tên nhóm" styleClass="chat-result-title"/>
+        <Label text="Tên nhóm" labelFor="$groupNameField" styleClass="chat-result-title"/>
         <TextField fx:id="groupNameField" id="groupNameField" promptText="Nhập tên nhóm" accessibleText="Tên nhóm"/>
     </VBox>
     <VBox fx:id="picker" spacing="8">
@@ -40,4 +40,5 @@
         </ScrollPane>
     </VBox>
     <Label fx:id="footnote" styleClass="chat-caption" wrapText="true"/>
+    <Label fx:id="errorLabel" id="groupFormError" styleClass="chat-field-error" wrapText="true"/>
 </VBox>

@@ -13,6 +13,8 @@ import com.chatsystem.user.UserViews;
 import com.chatsystem.user.service.UserChatService;
 import com.chatsystem.user.service.UserRelationshipService;
 import com.chatsystem.common.dto.group.GroupDetailDto;
+import com.chatsystem.common.dto.messaging.ConversationSummaryDto;
+import com.chatsystem.common.dto.messaging.MessageSearchHitDto;
 import com.chatsystem.common.domain.GroupMemberRole;
 import com.chatsystem.common.domain.ConversationType;
 import com.chatsystem.common.domain.PresenceStatus;
@@ -22,9 +24,15 @@ import com.chatsystem.desktop.async.AsyncViewLoader;
 import com.chatsystem.desktop.async.LoadFailure;
 import com.chatsystem.desktop.async.UiTaskScope;
 import com.chatsystem.desktop.async.ViewLoadState;
+import com.chatsystem.desktop.skeleton.SearchResultsSkeleton;
+import com.chatsystem.user.service.UserMessageSearch;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
 import tools.jackson.databind.JsonNode;
 import com.chatsystem.user.control.ConversationAvatar;
 import com.chatsystem.user.control.SearchResultCard;
@@ -50,6 +58,7 @@ import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -96,16 +105,46 @@ public final class ConversationInfoController implements ViewController {
     private HBox activeMenuRow;
     private Dialog<ButtonType> activeDialog;
     private UserChatService liveService;
+    private ConversationSummaryDto liveConversation;
     private UUID liveGroupId;
+    private Runnable liveFindMessages;
+    private Consumer<UUID> liveRevealMessage;
     private Runnable clearLiveHistory;
     private Runnable reportLiveSpam;
     private AsyncViewLoader<UUID, GroupDetailDto> liveLoader;
+    private AsyncViewLoader<String, UserMessageSearch.Result> liveSearchLoader;
+    private UserMessageSearch liveSearchOperation;
+    private final PauseTransition liveSearchDebounce = new PauseTransition(Duration.millis(250));
+    private final Map<UUID, String> liveGroupMemberNames = new HashMap<>();
+    private final List<MessageSearchHitDto> liveSearchHits = new ArrayList<>();
+    private final List<SearchResultCard> liveSearchCards = new ArrayList<>();
+    private long liveSearchGeneration;
+    private String liveSearchQuery;
+    private String liveSearchNextCursor;
+    private boolean liveSearchHasMore;
+    private int liveCurrentIndex = -1;
+    private boolean liveSearchBusy;
+    private String liveSearchError;
+    private String liveSearchIncomplete = "";
     private UiTaskScope liveTasks;
     private final Label liveFeedback = new Label();
+    private boolean preserveLiveFeedback;
     private final Consumer<SocketEvent<JsonNode>> liveListener = event -> Platform.runLater(() -> {
-        if (navigator != null && liveGroupId != null && event.type().startsWith("group.")
-                && event.payload().has("conversationId")
-                && event.payload().get("conversationId").asString().equals(liveGroupId.toString())) loadLiveGroup();
+        if (navigator == null) return;
+        String eventConversationId = event.payload().path("conversationId").asText("");
+        if (liveGroupId != null && event.type().startsWith("group.")
+                && eventConversationId.equals(liveGroupId.toString())) {
+            loadLiveGroup();
+        }
+        if (liveConversation != null && liveSearchQuery != null
+                && eventConversationId.equals(liveConversation.id().toString())
+                && (event.eventType() == SocketEventType.MESSAGE_DELETED_FOR_SELF
+                || event.eventType() == SocketEventType.CONVERSATION_CLEARED
+                || event.eventType() == SocketEventType.E2EE_KEYS_REQUESTED
+                || event.eventType() == SocketEventType.E2EE_KEY_ENVELOPE_AVAILABLE)) {
+            if (liveSearchLoader != null) liveSearchLoader.reset();
+            loadLiveSearch(null);
+        }
     });
 
     @FXML
@@ -118,6 +157,26 @@ public final class ConversationInfoController implements ViewController {
         conversationSearchField.textProperty().addListener((observable, old, query) -> {
             if (search != null) {
                 renderResults(query);
+            } else if (liveConversation != null) {
+                scheduleLiveSearch(query);
+            }
+        });
+        conversationSearchField.setOnAction(event -> {
+            if (liveConversation != null) {
+                liveSearchDebounce.stop();
+                startLiveSearch(conversationSearchField.getText());
+            }
+        });
+        conversationSearchField.setOnKeyPressed(event -> {
+            if (liveConversation != null && event.getCode() == KeyCode.ESCAPE
+                    && !conversationSearchField.getText().isEmpty()) {
+                conversationSearchField.clear();
+                event.consume();
+            }
+        });
+        liveSearchDebounce.setOnFinished(event -> {
+            if (liveConversation != null) {
+                startLiveSearch(conversationSearchField.getText());
             }
         });
     }
@@ -126,8 +185,19 @@ public final class ConversationInfoController implements ViewController {
     public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
         this.navigator = navigator;
         if (UserApplication.isLiveMode() && input instanceof UserViewInputs.Conversation details) {
+            liveConversation = null;
+            conversationSearchField.clear();
+            liveConversation = details.summary();
+            liveFindMessages = details.findMessages();
+            liveRevealMessage = details.revealMessage();
             clearLiveHistory = details.clearHistory();
             reportLiveSpam = details.reportSpam();
+            liveGroupMemberNames.clear();
+            resetLiveSearch();
+            liveService = UserApplication.getChatService();
+            liveService.addListener(liveListener);
+            liveSearchLoader = new AsyncViewLoader<>(() -> liveService.session().sessionToken().orElse(null),
+                    result -> false, this::onLiveSearchResult);
             if (details.summary().type() == ConversationType.GROUP) enterLive(details.summary().id());
             else {
                 liveGroupId = null;
@@ -148,29 +218,40 @@ public final class ConversationInfoController implements ViewController {
     public void onLeave() {
         closeMemberMenu();
         closeConfirmDialog();
+        liveSearchDebounce.stop();
         catalog.removeChangeListener(catalogListener);
         if (liveService != null) liveService.removeListener(liveListener);
         if (liveLoader != null) liveLoader.close();
+        if (liveSearchLoader != null) liveSearchLoader.close();
+        if (liveSearchOperation != null) liveSearchOperation.close();
         if (liveTasks != null) liveTasks.close();
+        liveConversation = null;
+        conversationSearchField.clear();
+        resetLiveSearch();
+        liveGroupMemberNames.clear();
         liveService = null;
         liveLoader = null;
+        liveSearchLoader = null;
+        liveSearchOperation = null;
         liveTasks = null;
         liveGroupId = null;
+        liveFindMessages = null;
+        liveRevealMessage = null;
         clearLiveHistory = null;
         reportLiveSpam = null;
+        preserveLiveFeedback = false;
         navigator = null;
     }
 
     private void enterLive(UUID group) {
         liveGroupId = group;
-        liveService = UserApplication.getChatService();
         liveTasks = new UiTaskScope();
         liveLoader = new AsyncViewLoader<>(() -> liveService.session().sessionToken().orElse(null), data -> false,
                 this::onLiveGroup);
-        liveService.addListener(liveListener);
         drawerLayout.setCenter(infoPane);
         heading.setText("Thông tin nhóm");
         back.setVisible(false);
+        preserveLiveFeedback = false;
         liveFeedback.setId("liveGroupFeedback");
         liveFeedback.setWrapText(true);
         liveFeedback.setText("Đang tải thông tin nhóm...");
@@ -195,6 +276,7 @@ public final class ConversationInfoController implements ViewController {
     }
 
     private void renderLiveGroup(GroupDetailDto group) {
+        closeMemberMenu();
         UUID actor = liveService.session().sessionInfo().orElseThrow().user().id();
         boolean admin = group.members().stream().anyMatch(member -> member.userId().equals(actor)
                 && member.role() == GroupMemberRole.ADMIN);
@@ -205,27 +287,32 @@ public final class ConversationInfoController implements ViewController {
         name.setTextAlignment(TextAlignment.CENTER);
         var avatar = new ConversationAvatar(); avatar.getStyleClass().add("chat-info-avatar");
         avatar.show(group.name(), true, false);
-        var profile = new VBox(8, avatar, name); profile.setAlignment(Pos.CENTER);
+        var status = new Label(group.members().size() + " thành viên · Mã hóa đầu cuối",
+                ConversationAvatar.statusGraphic(true, false));
+        status.getStyleClass().add("chat-header-status");
+        status.setGraphicTextGap(6);
+        Label notice = new Label("Thành viên bị xóa sẽ không nhận tin nhắn mới");
+        notice.setWrapText(true);
+        notice.getStyleClass().add("chat-caption");
+        notice.setTextAlignment(TextAlignment.CENTER);
+        liveGroupMemberNames.clear();
+        group.members().forEach(member -> liveGroupMemberNames.put(member.userId(), member.fullName()));
+        var profileInner = new VBox(8, avatar, name, status, notice);
+        profileInner.setAlignment(Pos.CENTER);
+        var profile = new VBox(12, profileInner,
+                action("searchInConversation", "fth-search", "Tìm kiếm trong hội thoại", false, this::showLiveSearch));
         profile.getStyleClass().addAll("chat-drawer-section", "chat-drawer-identity");
         Label count = sectionLabel("Thành viên (" + group.members().size() + ")");
         count.setId("groupMembersHeading");
-        Label notice = new Label("Tin nhắn được mã hóa đầu cuối. Thành viên bị xóa sẽ không nhận tin nhắn mới.");
-        notice.setWrapText(true); notice.getStyleClass().add("chat-caption");
-        profile.getChildren().add(notice);
-        liveFeedback.setText("");
-        Button rename = new Button("Đổi tên nhóm");
-        rename.setId("renameConversationGroup");
-        rename.getStyleClass().add("chat-drawer-action"); rename.setGraphic(new FontIcon("fth-edit-2"));
-        rename.setMaxWidth(Double.MAX_VALUE); rename.setAlignment(Pos.CENTER_LEFT);
-        rename.setDisable(!admin);
-        rename.setOnAction(event -> openLiveForm(GroupFormController.Mode.RENAME));
-        Button add = new Button("Thêm thành viên");
-        add.setId("addConversationMember");
-        add.getStyleClass().add("chat-drawer-action"); add.setGraphic(new FontIcon("fth-user-plus"));
-        add.setMaxWidth(Double.MAX_VALUE); add.setAlignment(Pos.CENTER_LEFT);
-        add.setDisable(!admin);
-        add.setOnAction(event -> openLiveForm(GroupFormController.Mode.ADD));
-        var memberRows = new VBox(8);
+        if (!preserveLiveFeedback) {
+            liveFeedback.setText("");
+        }
+        preserveLiveFeedback = false;
+        Button rename = action("renameConversationGroup", "fth-edit-2", "Đổi tên nhóm", false,
+                admin ? () -> openLiveForm(GroupFormController.Mode.RENAME) : null);
+        Button add = action("addConversationMember", "fth-user-plus", "Thêm thành viên", false,
+                admin ? () -> openLiveForm(GroupFormController.Mode.ADD) : null);
+        var memberRows = new VBox(4);
         for (var member : group.members()) {
             Label badge = new Label(ConversationAvatar.initials(member.fullName()));
             badge.getStyleClass().add("chat-info-member-avatar");
@@ -240,29 +327,13 @@ public final class ConversationInfoController implements ViewController {
             HBox row = new HBox(8, badge, text); row.getStyleClass().add("chat-info-member");
             row.setId("group-member-" + member.userId()); row.setAlignment(Pos.CENTER_LEFT);
             if (admin && !actor.equals(member.userId())) {
-                VBox actions = new VBox(4);
-                if (member.role() == GroupMemberRole.MEMBER) {
-                    Button grant = new Button("Cấp Admin");
-                    grant.setId("grantGroupAdmin-" + member.userId());
-                    grant.setOnAction(event -> showConfirmDialog("grantGroupAdminDialog", "Cấp quyền Admin",
-                            "grantGroupAdminTitle", "grantGroupAdminClose", "Cấp quyền quản lý nhóm cho " + member.fullName() + "?",
-                            "grantGroupAdminCancel", "Hủy", "grantGroupAdminSubmit", "Cấp Admin", "chat-primary",
-                            () -> mutateLive(liveService.grantGroupAdmin(group.id(), member.userId()))));
-                    grant.getStyleClass().add("chat-drawer-action"); grant.setMaxWidth(Double.MAX_VALUE);
-                    actions.getChildren().add(grant);
-                }
-                Button remove = new Button("Xóa khỏi nhóm");
-                remove.setId("removeGroupMember-" + member.userId());
-                remove.setOnAction(event -> showConfirmDialog("removeGroupMemberDialog", "Xóa thành viên",
-                        "removeGroupMemberTitle", "removeGroupMemberClose", "Xóa " + member.fullName() + " khỏi nhóm?",
-                        "removeGroupMemberCancel", "Hủy", "removeGroupMemberSubmit", "Xóa", "chat-danger-solid",
-                        () -> mutateLive(liveService.removeGroupMember(group.id(), member.userId()))));
-                remove.getStyleClass().addAll("chat-drawer-action", "chat-drawer-danger"); remove.setMaxWidth(Double.MAX_VALUE);
-                actions.getChildren().add(remove);
-                var more = new Button(null, new FontIcon("fth-more-horizontal")); more.getStyleClass().add("chat-drawer-icon");
-                more.setId("groupMemberActions-" + member.userId()); more.setAccessibleText("Quản lý " + member.fullName());
-                var menu = new javafx.scene.control.ContextMenu(new javafx.scene.control.CustomMenuItem(actions, true));
-                more.setOnAction(event -> menu.show(more, javafx.geometry.Side.BOTTOM, 0, 4));
+                Button more = new Button();
+                more.setId("groupMemberActions-" + member.userId());
+                more.getStyleClass().add("chat-info-member-more");
+                more.setGraphic(FontIcon.of(Feather.MORE_HORIZONTAL, 16));
+                more.setAccessibleText("Quản lý " + member.fullName());
+                more.setTooltip(new Tooltip("Tùy chọn thành viên"));
+                more.setOnAction(event -> openLiveMemberMenu(row, group, member, more));
                 row.getChildren().add(more);
             }
             memberRows.getChildren().add(row);
@@ -284,12 +355,15 @@ public final class ConversationInfoController implements ViewController {
 
     private void mutateLive(CompletableFuture<?> request) {
         infoContent.setDisable(true);
+        preserveLiveFeedback = false;
+        liveFeedback.setText("");
         UUID group = liveGroupId;
         liveTasks.track(request).whenComplete((value, error) -> Platform.runLater(() -> {
             if (navigator == null || !group.equals(liveGroupId)) return;
             infoContent.setDisable(false);
             if (error != null) {
                 var failure = LoadFailure.fromThrowable(error);
+                preserveLiveFeedback = true;
                 liveFeedback.setText(failure.cause() instanceof IllegalStateException
                         ? Objects.toString(failure.cause().getMessage(), failure.message()) : failure.message());
                 return;
@@ -320,11 +394,11 @@ public final class ConversationInfoController implements ViewController {
         var avatar = new ConversationAvatar();
         avatar.getStyleClass().add("chat-info-avatar");
         avatar.show(summary.title(), false, online);
-        var status = new Label(online ? "Đang hoạt động" : "Ngoại tuyến");
+        var status = new Label(online ? "Đang hoạt động" : "Ngoại tuyến",
+                ConversationAvatar.statusGraphic(false, online));
         status.getStyleClass().add("chat-header-status");
-        status.setGraphic(new FontIcon("fth-circle"));
         status.setGraphicTextGap(6);
-        var identity = conversationIdentity(avatar, summary.title(), status, details.findMessages());
+        var identity = conversationIdentity(avatar, summary.title(), status, this::showLiveSearch);
         UUID peerUserId = summary.peerUserId();
         Button blockButton = action("blockConversationPeer", "fth-slash", "Chặn người dùng", true, null);
         if (peerUserId != null) {
@@ -577,19 +651,10 @@ public final class ConversationInfoController implements ViewController {
     }
 
     private void openMemberMenu(HBox row, MockConversation chat, MockUser member, boolean isAdmin, Button anchor) {
-        if (memberActionPopup != null && memberActionPopup.isShowing() && activeMenuRow == row) {
-            closeMemberMenu();
+        VBox menu = prepareMemberMenu(row);
+        if (menu == null) {
             return;
         }
-        closeMemberMenu();
-
-        VBox menu = new VBox(2);
-        menu.setId("memberActionMenu");
-        menu.getStyleClass().add("chat-message-menu");
-        menu.setFocusTraversable(true);
-        navigator.themes().apply(menu);
-        menu.getStylesheets().addAll(TOKENS_CSS, CHAT_CSS);
-
         if (isAdmin) {
             menu.getChildren().add(memberMenuItem("memberActionRevokeAdmin", "Thu hồi quyền Admin",
                     Feather.SHIELD_OFF, false, () -> confirmAdminRoleChange(chat, member, false)));
@@ -599,6 +664,45 @@ public final class ConversationInfoController implements ViewController {
         }
         menu.getChildren().add(memberMenuItem("memberActionRemove", "Xóa khỏi nhóm",
                 Feather.USER_MINUS, true, () -> confirmRemoveMember(chat, member)));
+        showMemberMenuPopup(row, menu, anchor);
+    }
+
+    private void openLiveMemberMenu(HBox row, GroupDetailDto group, GroupDetailDto.Member member, Button anchor) {
+        VBox menu = prepareMemberMenu(row);
+        if (menu == null) {
+            return;
+        }
+        if (member.role() == GroupMemberRole.MEMBER) {
+            menu.getChildren().add(memberMenuItem("grantGroupAdmin-" + member.userId(), "Cấp quyền Admin",
+                    Feather.SHIELD, false, () -> showConfirmDialog("grantGroupAdminDialog", "Cấp quyền Admin",
+                            "grantGroupAdminTitle", "grantGroupAdminClose", "Cấp quyền quản lý nhóm cho " + member.fullName() + "?",
+                            "grantGroupAdminCancel", "Hủy", "grantGroupAdminSubmit", "Cấp Admin", "chat-primary",
+                            () -> mutateLive(liveService.grantGroupAdmin(group.id(), member.userId())))));
+        }
+        menu.getChildren().add(memberMenuItem("removeGroupMember-" + member.userId(), "Xóa khỏi nhóm",
+                Feather.USER_MINUS, true, () -> showConfirmDialog("removeGroupMemberDialog", "Xóa thành viên",
+                        "removeGroupMemberTitle", "removeGroupMemberClose", "Xóa " + member.fullName() + " khỏi nhóm?",
+                        "removeGroupMemberCancel", "Hủy", "removeGroupMemberSubmit", "Xóa", "chat-danger-solid",
+                        () -> mutateLive(liveService.removeGroupMember(group.id(), member.userId())))));
+        showMemberMenuPopup(row, menu, anchor);
+    }
+
+    private VBox prepareMemberMenu(HBox row) {
+        if (memberActionPopup != null && memberActionPopup.isShowing() && activeMenuRow == row) {
+            closeMemberMenu();
+            return null;
+        }
+        closeMemberMenu();
+        VBox menu = new VBox(2);
+        menu.setId("memberActionMenu");
+        menu.getStyleClass().add("chat-message-menu");
+        menu.setFocusTraversable(true);
+        navigator.themes().apply(menu);
+        menu.getStylesheets().addAll(TOKENS_CSS, CHAT_CSS);
+        return menu;
+    }
+
+    private void showMemberMenuPopup(HBox row, VBox menu, Button anchor) {
 
         Popup popup = new Popup();
         popup.setAutoHide(true);
@@ -824,10 +928,237 @@ public final class ConversationInfoController implements ViewController {
     private void showInfo() {
         closeMemberMenu();
         drawerLayout.setCenter(infoPane);
-        boolean isGroup = currentChat != null
-                && (currentChat.kind() == MockConversation.Kind.GROUP || currentChat.encrypted());
+        boolean isGroup = liveConversation != null
+                ? liveConversation.type() == ConversationType.GROUP
+                : (currentChat != null && (currentChat.kind() == MockConversation.Kind.GROUP || currentChat.encrypted()));
         heading.setText(isGroup ? "Thông tin nhóm" : "Thông tin đoạn chat");
         back.setVisible(false);
+    }
+
+    private void showLiveSearch() {
+        closeMemberMenu();
+        drawerLayout.setCenter(searchPane);
+        heading.setText("Tìm trong đoạn chat");
+        back.setVisible(true);
+        if (liveFindMessages != null) {
+            liveFindMessages.run();
+        }
+        renderLiveSearchState(null);
+        conversationSearchField.requestFocus();
+    }
+
+    private void scheduleLiveSearch(String query) {
+        liveSearchDebounce.stop();
+        String trimmed = query == null ? "" : query.strip();
+        if (trimmed.isEmpty()) {
+            resetLiveSearch();
+            renderLiveSearchState(null);
+            return;
+        }
+        if (trimmed.length() > 200) {
+            resetLiveSearch();
+            resultCount.setText("Nhập từ khóa từ 1 đến 200 ký tự");
+            return;
+        }
+        liveSearchError = null;
+        liveSearchBusy = true;
+        resultCount.setText("Đang tìm kiếm");
+        previousResult.setDisable(true);
+        nextResult.setDisable(true);
+        localResults.getChildren().setAll(new SearchResultsSkeleton(2));
+        liveSearchDebounce.playFromStart();
+    }
+
+    private void startLiveSearch(String query) {
+        liveSearchDebounce.stop();
+        if (navigator == null || liveConversation == null) {
+            return;
+        }
+        String trimmed = query == null ? "" : query.strip();
+        if (trimmed.isEmpty()) {
+            resetLiveSearch();
+            renderLiveSearchState(null);
+            return;
+        }
+        if (trimmed.length() > 200) {
+            resetLiveSearch();
+            resultCount.setText("Nhập từ khóa từ 1 đến 200 ký tự");
+            return;
+        }
+        resetLiveSearch();
+        liveSearchQuery = trimmed;
+        if (liveFindMessages != null) {
+            liveFindMessages.run();
+        }
+        loadLiveSearch(null);
+    }
+
+    private void resetLiveSearch() {
+        liveSearchGeneration++;
+        if (liveSearchOperation != null) {
+            liveSearchOperation.close();
+            liveSearchOperation = null;
+        }
+        if (liveSearchLoader != null) {
+            liveSearchLoader.reset();
+        }
+        liveSearchQuery = null;
+        liveSearchNextCursor = null;
+        liveSearchHasMore = false;
+        liveCurrentIndex = -1;
+        liveSearchBusy = false;
+        liveSearchError = null;
+        liveSearchIncomplete = "";
+        liveSearchHits.clear();
+        liveSearchCards.clear();
+    }
+
+    private void loadLiveSearch(String cursor) {
+        if (navigator == null || liveConversation == null || liveSearchQuery == null || liveSearchLoader == null) {
+            return;
+        }
+        String query = liveSearchQuery;
+        boolean group = liveConversation.type() == ConversationType.GROUP;
+        if (cursor == null || liveSearchOperation == null) {
+            if (liveSearchOperation != null) {
+                liveSearchOperation.close();
+            }
+            liveSearchHits.clear();
+            liveSearchCards.clear();
+            liveCurrentIndex = -1;
+            liveSearchNextCursor = null;
+            liveSearchHasMore = false;
+            liveSearchIncomplete = "";
+            long generation = ++liveSearchGeneration;
+            liveSearchOperation = liveService.searchMessages(liveConversation.id(), group, query,
+                    progress -> Platform.runLater(() -> {
+                        if (navigator != null && generation == liveSearchGeneration && liveSearchBusy) {
+                            resultCount.setText("Đang tìm · Đã kiểm tra " + progress.scannedMessages() + " tin"
+                                    + (progress.unavailableGroups() == 0 ? "" : " · Chưa đủ khóa"));
+                        }
+                    }));
+        }
+        liveSearchError = null;
+        liveSearchBusy = true;
+        renderLiveSearchState(null);
+        var operation = liveSearchOperation;
+        liveSearchLoader.load(liveConversation.id() + ":" + query + ":" + cursor, () -> operation.page(cursor));
+    }
+
+    private void onLiveSearchResult(ViewLoadState<UserMessageSearch.Result> state) {
+        if (navigator == null || liveConversation == null) {
+            return;
+        }
+        if (state.failure() != null) {
+            liveSearchBusy = false;
+            liveSearchError = state.failure().message();
+            renderLiveSearchState(null);
+            return;
+        }
+        if (state.data() == null || state.refreshing()) {
+            return;
+        }
+        liveSearchBusy = false;
+        liveSearchError = null;
+        var result = state.data();
+        result.page().items().forEach(hit -> {
+            if (liveSearchHits.stream().noneMatch(existing -> existing.messageId().equals(hit.messageId()))) {
+                liveSearchHits.add(hit);
+            }
+        });
+        liveSearchNextCursor = result.page().nextCursor();
+        liveSearchHasMore = result.page().hasMore();
+        liveSearchIncomplete = (result.unavailableGroups() == 0 && result.unreadableMessages() == 0)
+                ? "" : " · Chưa đủ khóa hoặc chưa giải mã hết";
+        renderLiveSearchState(result);
+    }
+
+    private void renderLiveSearchState(UserMessageSearch.Result result) {
+        localResults.getChildren().clear();
+        liveSearchCards.clear();
+        if (liveSearchError != null) {
+            resultCount.setText("Không thể tìm kiếm");
+            previousResult.setDisable(true);
+            nextResult.setDisable(true);
+            var message = new Label(liveSearchError);
+            message.setWrapText(true);
+            message.getStyleClass().add("chat-caption");
+            var retry = new Button("Thử lại");
+            retry.setAccessibleText("Thử tìm kiếm lại");
+            retry.getStyleClass().add("chat-outline");
+            retry.setOnAction(event -> loadLiveSearch(liveSearchHits.isEmpty() ? null : liveSearchNextCursor));
+            var feedback = new VBox(8, message, retry);
+            feedback.getStyleClass().add("chat-search-feedback");
+            localResults.getChildren().add(feedback);
+            return;
+        }
+        if (liveSearchQuery == null && !liveSearchBusy) {
+            resultCount.setText("Nhập từ khóa");
+            previousResult.setDisable(true);
+            nextResult.setDisable(true);
+            return;
+        }
+        if (liveSearchBusy && liveSearchHits.isEmpty()) {
+            resultCount.setText("Đang tìm kiếm");
+            previousResult.setDisable(true);
+            nextResult.setDisable(true);
+            localResults.getChildren().add(new SearchResultsSkeleton(2));
+            return;
+        }
+        UUID actor = liveService.session().sessionInfo().map(info -> info.user().id()).orElse(null);
+        for (int i = 0; i < liveSearchHits.size(); i++) {
+            int index = i;
+            var hit = liveSearchHits.get(i);
+            String senderName;
+            if (Objects.equals(actor, hit.senderUserId())) {
+                senderName = "Bạn";
+            } else if (liveConversation.type() == ConversationType.GROUP) {
+                senderName = liveGroupMemberNames.getOrDefault(hit.senderUserId(), "Thành viên");
+            } else {
+                senderName = liveConversation.title();
+            }
+            var card = new SearchResultCard(senderName, hit.snippet(), hit.createdAt(), null,
+                    () -> revealLiveHit(index));
+            card.setId("drawer-hit-" + hit.messageId());
+            if (i == liveCurrentIndex) {
+                card.setCurrent(true);
+            }
+            liveSearchCards.add(card);
+        }
+        localResults.getChildren().setAll(liveSearchCards);
+        if (liveSearchHasMore) {
+            Button more = new Button("Thêm kết quả");
+            more.setId("moreLocalSearchResults");
+            more.getStyleClass().add("chat-outline");
+            more.setMaxWidth(Double.MAX_VALUE);
+            more.setDisable(liveSearchBusy);
+            more.setOnAction(event -> loadLiveSearch(liveSearchNextCursor));
+            localResults.getChildren().add(more);
+        }
+        if (liveCurrentIndex >= 0 && liveCurrentIndex < liveSearchHits.size()) {
+            resultCount.setText("Kết quả " + (liveCurrentIndex + 1) + " / " + liveSearchHits.size() + liveSearchIncomplete);
+        } else {
+            resultCount.setText(liveSearchHits.size() + " kết quả"
+                    + (liveSearchHasMore ? "+" : "") + liveSearchIncomplete);
+        }
+        previousResult.setDisable(liveCurrentIndex <= 0);
+        nextResult.setDisable(liveSearchHits.isEmpty() || liveCurrentIndex >= liveSearchHits.size() - 1);
+    }
+
+    private void revealLiveHit(int index) {
+        if (index < 0 || index >= liveSearchHits.size()) {
+            return;
+        }
+        liveCurrentIndex = index;
+        for (int i = 0; i < liveSearchCards.size(); i++) {
+            liveSearchCards.get(i).setCurrent(i == index);
+        }
+        resultCount.setText("Kết quả " + (index + 1) + " / " + liveSearchHits.size() + liveSearchIncomplete);
+        previousResult.setDisable(index == 0);
+        nextResult.setDisable(index == liveSearchHits.size() - 1);
+        if (liveRevealMessage != null) {
+            liveRevealMessage.accept(liveSearchHits.get(index).messageId());
+        }
     }
 
     private void showSearch() {
@@ -879,11 +1210,19 @@ public final class ConversationInfoController implements ViewController {
 
     @FXML
     private void previous() {
+        if (liveConversation != null) {
+            revealLiveHit(liveCurrentIndex - 1);
+            return;
+        }
         reveal(currentIndex - 1);
     }
 
     @FXML
     private void next() {
+        if (liveConversation != null) {
+            revealLiveHit(liveCurrentIndex + 1);
+            return;
+        }
         reveal(currentIndex + 1);
     }
 

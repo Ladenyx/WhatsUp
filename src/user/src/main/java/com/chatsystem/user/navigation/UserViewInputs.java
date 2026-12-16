@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 import java.util.function.BooleanSupplier;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 public final class UserViewInputs {
@@ -35,10 +36,16 @@ public final class UserViewInputs {
 
     public record Conversation(ConversationSummaryDto summary, Runnable clearHistory,
                                Runnable findMessages, Runnable selectMessages,
-                               Runnable reportSpam) implements ViewInput {
+                               Runnable reportSpam, Consumer<UUID> revealMessage) implements ViewInput {
+        public Conversation(ConversationSummaryDto summary, Runnable clearHistory,
+                            Runnable findMessages, Runnable selectMessages,
+                            Runnable reportSpam) {
+            this(summary, clearHistory, findMessages, selectMessages, reportSpam, null);
+        }
+
         public Conversation(ConversationSummaryDto summary, Runnable clearHistory,
                             Runnable findMessages, Runnable selectMessages) {
-            this(summary, clearHistory, findMessages, selectMessages, null);
+            this(summary, clearHistory, findMessages, selectMessages, null, null);
         }
 
         public Conversation {
