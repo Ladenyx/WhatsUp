@@ -100,8 +100,12 @@ class E2eeServiceTest {
         for (var id : List.of(a, b, c)) service.register(user, id.device().id(), id.device());
         assertThat(repo.devices(List.of(user))).containsExactly(a.device());
         assertThat(service.current(user, target).trusted()).isFalse();
+        assertThat(repo.canReplayTrustRequest(user, actor, target)).isTrue();
+        assertThat(repo.canReplayTrustRequest(user, third, target)).isFalse();
         service.approve(user, actor, target, E2eeBackupCrypto.approve(a, b.device()));
+        assertThat(repo.canReplayTrustRequest(user, actor, target)).isFalse();
         service.revoke(user, actor, target, E2eeBackupCrypto.revoke(a, b.device()));
+        assertThat(repo.canReplayTrustRequest(user, target, third)).isFalse();
         assertThatThrownBy(() -> service.requireDevice(user, target)).isInstanceOf(ApiException.class);
         var code = E2eeBackupCrypto.generateCode();
         var backup = service.replace(user, actor, E2eeBackupCrypto.seal(a, 0, code, Map.of()));

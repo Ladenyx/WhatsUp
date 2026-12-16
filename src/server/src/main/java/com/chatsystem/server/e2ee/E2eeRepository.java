@@ -46,6 +46,15 @@ public class E2eeRepository {
                 """, Boolean.class, id));
     }
 
+    public boolean canReplayTrustRequest(UUID user, UUID recipient, Object target) {
+        if (recipient == null || target == null) return false;
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT FROM e2ee_devices d JOIN e2ee_devices t ON t.user_id=d.user_id
+                    WHERE d.user_id=? AND d.id=? AND d.trusted_at IS NOT NULL AND d.revoked_at IS NULL
+                    AND t.id=? AND t.trusted_at IS NULL AND t.revoked_at IS NULL)
+                """, Boolean.class, user, recipient, UUID.fromString(target.toString())));
+    }
+
     public void lockUser(UUID user) {
         jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended('e2ee:' || ?::text,0))", user);
     }

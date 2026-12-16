@@ -8,6 +8,7 @@ import com.chatsystem.common.socket.SocketEvent;
 import com.chatsystem.common.socket.SocketEventType;
 import com.chatsystem.common.socket.SocketSyncResumePayload;
 import com.chatsystem.server.api.ApiException;
+import com.chatsystem.server.e2ee.E2eeRepository;
 import java.time.Clock;
 import java.util.Objects;
 import java.util.UUID;
@@ -22,7 +23,10 @@ public class SyncResumeCommandHandler implements SocketCommandHandler {
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
-    public SyncResumeCommandHandler(UserEventLog userEventLog, ObjectMapper objectMapper, Clock clock) {
+    private final E2eeRepository devices;
+
+    public SyncResumeCommandHandler(UserEventLog userEventLog, ObjectMapper objectMapper, Clock clock, E2eeRepository devices) {
+        this.devices = devices;
         this.userEventLog = Objects.requireNonNull(userEventLog, "userEventLog");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -50,7 +54,9 @@ public class SyncResumeCommandHandler implements SocketCommandHandler {
                 connection.session().userId(),
                 resume.lastAckedSeq(),
                 resume.limit(),
-                ignored -> true
+                event -> event.eventType() != SocketEventType.E2EE_DEVICE_TRUST_REQUESTED
+                        || devices.canReplayTrustRequest(connection.session().userId(),
+                                connection.session().deviceId(), event.payload().get("deviceId"))
         );
         SocketEvent<SyncEventsResponse> response = SocketEvent.ephemeral(
                 SocketEventType.SYNC_BATCH,
