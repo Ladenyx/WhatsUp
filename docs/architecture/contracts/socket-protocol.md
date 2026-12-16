@@ -113,11 +113,11 @@ sequenceDiagram
     Server-->>Sender: SocketEvent(message.ack, requestId, messageId, status=STORED, createdAt, seq)
     Server-->>Sender: (các thiết bị khác của Sender) SocketEvent(message.created, seq)
     Server-->>Peer: (nếu ONLINE & đủ quyền) SocketEvent(message.created, seq)
-    Peer->>Server: SocketCommand(receipt.delivered, messageId)
-    Server-->>Sender: SocketEvent(receipt.updated, status=DELIVERED)
+    Peer->>Server: SocketCommand(receipt.delivered, conversationId, messageIds)
+    Server-->>Sender: SocketEvent(receipt.updated, state=DELIVERED)
     Note over Peer: Người nhận mở khung chat & giải mã hiển thị
     Peer->>Server: SocketCommand(receipt.read, conversationId, upToMessageId)
-    Server-->>Sender: SocketEvent(receipt.updated, status=READ)
+    Server-->>Sender: SocketEvent(receipt.updated, state=READ)
 ```
 
 - **Quy tắc chống mất/trùng tin ([DEC-02](../../decisions/message-deletion.md), [DEC-09](../../decisions/performance-and-acceptance.md)):**
@@ -127,7 +127,17 @@ sequenceDiagram
 - **Thứ tự hiển thị:** Nguồn sắp xếp chuẩn của hội thoại là `(createdAt ASC, id ASC)` theo thời gian Server ghi nhận. Khi nhận `message.ack`, Client cập nhật `createdAt` chính thức từ Server.
 - **Biên nhận không lùi trạng thái (`UC-USR-MSG-01` NFR-01, BR-02):**
   - Thứ tự đơn điệu theo từng người nhận: `STORED` → `DELIVERED` → `READ`.
+  - Client gửi `receipt.delivered` khi nhận `message.created` của người khác, kể cả khi đang ở tab Bạn bè.
   - Client chỉ gửi `receipt.read` sau khi tin đã được hiển thị (và đã giải mã thành công nếu là nhóm E2EE).
+  - Server xác định người nhận từ phiên, không từ payload. Mỗi lệnh hợp lệ nhận `system.ack` cùng `requestId`.
+    Chỉ khi mốc tiến lên, server phát `receipt.updated` gồm `conversationId`, `userId`, `state`, `upToMessageId`,
+    `messageIds` và `updatedAt`. Mốc là tin đến mới nhất hợp lệ theo `(createdAt, id)`; đọc bao hàm đã nhận.
+    Với nhóm, chỉ cần một thành viên khác còn hoạt động đạt mốc tương ứng để nâng trạng thái cho người gửi.
+- **Cảm xúc (E-03):** `POST /api/v1/conversations/{conversationId}/messages/{messageId}/reaction` thay đổi
+  tối đa một emoji mỗi người trên mỗi tin. Chọn lại hoặc gửi `null`/chuỗi trống để gỡ. Sau commit,
+  `message.reacted` mang `{ conversationId, messageId, actorUserId, reactions }`, trong đó `reactions` là
+  toàn bộ ánh xạ UUID người dùng → emoji (rỗng nếu đã gỡ hết). Client thay thế thay vì cộng dồn khi nhận lại event.
+  Lịch sử trả các nhóm `{ emoji, count, reactedByMe }`. Cảm xúc là metadata, không chứa nội dung giải mã của nhóm.
 
 ---
 
@@ -175,10 +185,11 @@ sequenceDiagram
 | `presence.changed` | Không | Bạn bè / đối phương chat 1-1 đang online và không có quan hệ chặn hai chiều |
 | `message.ack` | Có | Kết nối gửi `message.send` (khớp `requestId`) |
 | `message.created` | Có | Thành viên còn quyền đọc của hội thoại (với 1-1: cả hai phía nếu chưa chặn tại thời điểm chấp nhận tin; với nhóm: chỉ thành viên `left_at IS NULL`) và các thiết bị khác của người gửi |
+| `message.reacted` | Có | Thành viên đang hoạt động, bao gồm người vừa đổi cảm xúc |
 | `message.recalled` | Có | Thành viên còn quyền xem lịch sử hội thoại (để cập nhật nhãn thu hồi & xóa nội dung khỏi bộ nhớ tìm kiếm local) |
 | `message.deleted_for_self` | Có | Các thiết bị `USER_CLIENT` khác của **chính người thực hiện** (đồng bộ trạng thái xóa phía mình theo DEC-02) |
 | `conversation.cleared` | Có | Các thiết bị `USER_CLIENT` khác của **chính người thực hiện** (`U-15`) |
-| `receipt.updated` | Có | Người gửi tin (và các thiết bị khác của người nhận để đồng bộ `unreadCount`) |
+| `receipt.updated` | Có | Thành viên đang hoạt động và các phiên của người nhận để đồng bộ `unreadCount` |
 | `friend_request.created` | Có | Người nhận lời mời & các thiết bị khác của người gửi |
 | `friend_request.updated` | Có | Hai bên liên quan (`ACCEPTED`, `REJECTED`, `CANCELLED`) |
 | `friendship.created` | Có | Hai người bạn mới |

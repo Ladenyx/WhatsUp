@@ -1287,6 +1287,55 @@ paths:
         '409':
           $ref: '#/components/responses/ApiErrorResponse'
 
+  /conversations/{conversationId}/messages/{messageId}/reaction:
+    post:
+      tags: [Messaging]
+      summary: Thả, đổi hoặc gỡ cảm xúc trên tin nhắn (E-03)
+      operationId: toggleMessageReaction
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - name: messageId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                emoji:
+                  description: Chọn lại cùng emoji, gửi null hoặc chuỗi trống để gỡ.
+                  anyOf:
+                    - $ref: '#/components/schemas/ReactionEmoji'
+                    - type: 'null'
+                    - type: string
+                      pattern: '^\s*$'
+      responses:
+        '200':
+          description: Trạng thái mới, cũng được phát qua message.reacted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversationId, messageId, actorUserId, reactions]
+                properties:
+                  conversationId: {type: string, format: uuid}
+                  messageId: {type: string, format: uuid}
+                  actorUserId: {type: string, format: uuid}
+                  reactions:
+                    type: object
+                    propertyNames: {format: uuid}
+                    additionalProperties:
+                      $ref: '#/components/schemas/ReactionEmoji'
+        '400':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '403':
+          $ref: '#/components/responses/ApiErrorResponse'
+        '404':
+          $ref: '#/components/responses/ApiErrorResponse'
+
   /conversations/{conversationId}/messages/{messageId}/recall:
     post:
       tags: [Messaging]
@@ -2788,6 +2837,22 @@ components:
           format: date-time
         state:
           $ref: '#/components/schemas/MessageDeliveryState'
+        reactions:
+          type: array
+          maxItems: 6
+          description: Rỗng nếu chưa có cảm xúc hoặc tin đã thu hồi.
+          items:
+            type: object
+            required: [emoji, count, reactedByMe]
+            properties:
+              emoji:
+                $ref: '#/components/schemas/ReactionEmoji'
+              count: {type: integer, minimum: 1}
+              reactedByMe: {type: boolean}
+
+    ReactionEmoji:
+      type: string
+      enum: ['👍', '❤️', '😂', '😮', '😢', '😡']
 
     MessageWindowResponse:
       type: object
