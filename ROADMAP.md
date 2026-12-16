@@ -2,7 +2,7 @@
 
 Progress tracker for the Java Real-Time Chat System. The project overview and setup instructions are in [README.md](README.md).
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-16
 
 ## Contents
 
@@ -78,10 +78,10 @@ The complete system. The archive contains `src/`, `release/`, `script/`, `git/` 
 
 | Deliverable | Status |
 |-------------|:------:|
-| `src/`: runnable source of both applications | 🚧 |
+| `src/`: runnable source of both applications | ✅ |
 | `release/`: at least two JAR files (admin and user) | 🚧 |
 | `release/`: one configuration file holding the database connection settings | 🚧 |
-| `script/`: database creation script (final) | ⬜ |
+| `script/`: database creation script (final) | 🚧 |
 | `git/`: commit screenshots of every member | ⬜ |
 | Report: team information, task list, contribution table (total 100) | ⬜ |
 | Report: features and techniques the team considers outstanding or beyond the requirements | ⬜ |
@@ -105,7 +105,7 @@ The complete system. The archive contains `src/`, `release/`, `script/`, `git/` 
 | ID | Task | Status |
 |----|------|:------:|
 | X-01 | Database design and creation script | ✅ |
-| X-02 | Chat server: connections, message routing, presence | 🚧 |
+| X-02 | Chat server: connections, message routing, presence | ✅ |
 | X-03 | Configuration file loading (database, server, email, LLM) | ✅ |
 | X-04 | Build and packaging of the runnable JARs | ✅ |
 | X-05 | Release test: JARs start on a clean machine after editing only the configuration file | ⬜ |
@@ -114,13 +114,13 @@ X-01: Version 1 database design and creation are complete. Six editable draw.io 
 
 [Acceptance on main](https://github.com/Ladenyx/ChatSystem/actions/runs/44610003728) passed on fresh Docker Compose and native Windows Server 2025 with PostgreSQL 18.7: 381 integrated SQL checks per environment, independent suites (95 Auth/Friends, 156 Messaging/E2EE/Spam, 140 Logs/Analytics), concurrent-write probes and resource cleanup. The [database workflow](.github/workflows/database.yml) repeats acceptance for SQL/Compose changes. Server integration, authorization, E2EE protocol execution and retention jobs belong to Version 2.
 
-X-02–X-04: Spring Boot server foundation, external configuration loading (`X-03`, `application.properties`, `ClientConfig`), session/token authentication, and WebSocket presence (`X-02` core) are merged on `main` (PR #85; message routing remains open for user messaging slices). Shared desktop async 5-state framework and skeleton/loading UI components live in `desktop-ui` (PR #86–#87), and live PostgreSQL login plus Admin user listing (`A-01`) with [demo-seed.sql](script/seed/demo-seed.sql) are integrated on `main` (PR #88). Cross-platform `-Prelease` fat-JAR packaging (`server.jar`, `user.jar`, `admin.jar` bundling `win`, `linux` and `mac-aarch64` JavaFX 25 natives) and external property fallback are complete (PR #89; see [release/README.md](release/README.md)); final JAR artifacts in `release/` and clean-machine acceptance belong to `X-05`.
+X-02–X-04: Spring Boot server foundation, external configuration loading (`X-03`, `application.properties`, `ClientConfig`), session/token authentication, WebSocket/TCP routing, presence, sync, messaging, E2EE device trust/backup, spam moderation, and retention cleanup (`X-02`) are merged on `main` (PR #85, #99, #108, #109, #110, #113). Shared desktop async 5-state framework and skeleton/loading UI components live in `desktop-ui` (PR #86–#87), and live PostgreSQL login plus Admin user/analytics/group/spam management (`A-01`–`A-16`) with [demo-seed.sql](script/seed/demo-seed.sql) are integrated on `main`. Cross-platform `-Prelease` fat-JAR packaging (`server.jar`, `user.jar`, `admin.jar` bundling `win`, `linux` and `mac-aarch64` JavaFX 25 natives) and external property fallback are complete (PR #89; see [release/README.md](release/README.md)); final JAR artifacts in `release/` and clean-machine acceptance belong to `X-05`.
 
 ### User Client
 
 `U-01`–`U-05` logic is implemented: pending registration → OTP → profile completion, username preflight, pending-email change/resend, multi-session sign-in, throttling and required email-verification/forced-password transitions (`U-01`, `U-02`), basic profile editing plus email-change OTP/resend/verify/cancel (`U-03`), proactive password change retaining only the caller session (`U-04`), and anti-enumeration `202 Accepted` password recovery with both temporary-password confirmation paths (`U-05`). Verification includes headless tests, JavaFX UI tests (`AuthPreviewUiIT`, `ProfileLiveUiIT`), and opt-in PostgreSQL acceptance with captured SMTP.
 
-`U-06`–`U-11` logic is implemented together on `feature/v2-u06-u11-relationships`: live friends/online lists, session-scoped TCP presence, user search, idempotent friend requests with sender withdrawal, accept/decline, unfriend and atomic block/unblock. Unit tests and PostgreSQL REST/presence smoke checks pass. Logic remains 🚧 pending teammate UI acceptance and merge into `main`, per the definition of done. See the [manual UI checklist](docs/testing/relationships-manual-test.md); the [in-place upgrade](script/migrations/01-relationships.sql) preserves the existing development database. Chat/group controllers owned by PR #99/#107 are unchanged.
+`U-06`–`U-11` logic is merged on `main` (PR #108) and wired into live navigation, direct chat, peer blocking and group creation (PR #111, #112): live friends/online lists, session-scoped TCP presence, user search, idempotent friend requests with sender withdrawal, accept/decline, unfriend and atomic block/unblock. See the [manual UI checklist](docs/testing/relationships-manual-test.md); the [in-place upgrade](script/migrations/01-relationships.sql) preserves the existing development database.
 
 | ID | Feature | UI | Logic |
 |----|---------|:--:|:-----:|
@@ -131,35 +131,33 @@ X-02–X-04: Spring Boot server foundation, external configuration loading (`X-0
 | U-04 | Change password | ✅ | ✅ |
 | U-05 | Reset password: random password sent by email | ✅ | ✅ |
 | **Relationship management** | | | |
-| U-06 | Friend list with name filter and online/offline status | ✅ | 🚧 |
-| U-07 | Search users by name or username; send or withdraw a pending friend request (blockers hidden) | ✅ | 🚧 |
-| U-08 | Friend requests: list with name filter, accept or decline | ✅ | 🚧 |
-| U-09 | Unfriend | ✅ | 🚧 |
-| U-10 | Block a user (unfriends; no new requests allowed) | ✅ | 🚧 |
-| U-11 | Online friends list with name filter, chat and create group | ✅ | 🚧 |
+| U-06 | Friend list with name filter and online/offline status | ✅ | ✅ |
+| U-07 | Search users by name or username; send or withdraw a pending friend request (blockers hidden) | ✅ | ✅ |
+| U-08 | Friend requests: list with name filter, accept or decline | ✅ | ✅ |
+| U-09 | Unfriend | ✅ | ✅ |
+| U-10 | Block a user (unfriends; no new requests allowed) | ✅ | ✅ |
+| U-11 | Online friends list with name filter, chat and create group | ✅ | ✅ |
 | **Messaging** | | | |
-| U-12 | Real-time chat with an online friend | ✅ | ⬜ |
-| U-13 | Offline delivery: messages stored for a friend who is away | ✅ | ⬜ |
-| U-14 | Chat history | ✅ | ⬜ |
-| U-15 | Delete the whole chat history | ✅ | ⬜ |
-| U-16 | Delete one or several messages | ✅ | ⬜ |
-| U-17 | Search text in one conversation and jump to the match | ✅ | ⬜ |
-| U-18 | Search text across all conversations and jump to the match | ✅ | ⬜ |
+| U-12 | Real-time chat with an online friend | ✅ | ✅ |
+| U-13 | Offline delivery: messages stored for a friend who is away | ✅ | ✅ |
+| U-14 | Chat history | ✅ | ✅ |
+| U-15 | Delete the whole chat history | ✅ | ✅ |
+| U-16 | Delete one or several messages | ✅ | ✅ |
+| U-17 | Search text in one conversation and jump to the match | ✅ | ✅ |
+| U-18 | Search text across all conversations and jump to the match | ✅ | ✅ |
 | **Group chat** | | | |
-| U-19 | Create a group (at least one other username) | ✅ | ⬜ |
-| U-20 | Rename a group | ✅ | ⬜ |
-| U-21 | Add members | ✅ | ⬜ |
-| U-22 | Grant group-admin rights | ✅ | ⬜ |
-| U-23 | Remove members (group admins only) | ✅ | ⬜ |
-| U-24 | Group chat | ✅ | ⬜ |
+| U-19 | Create a group (at least one other username) | ✅ | ✅ |
+| U-20 | Rename a group | ✅ | ✅ |
+| U-21 | Add members | ✅ | ✅ |
+| U-22 | Grant group-admin rights | ✅ | ✅ |
+| U-23 | Remove members (group admins only) | ✅ | ✅ |
+| U-24 | Group chat | ✅ | ✅ |
 | **Security, moderation and AI** | | | |
-| U-25 | Encrypted group chat — [device trust, backup and recovery](docs/testing/e2ee-recovery-manual-test.md) | ✅ | 🚧 |
+| U-25 | Encrypted group chat — [device trust, backup and recovery](docs/testing/e2ee-recovery-manual-test.md) | ✅ | ✅ |
 | U-26 | Report a user for spam | ✅ | ✅ |
-| U-27 | LLM assistant: refine a draft and suggest a reply | ✅ | ⬜ |
+| U-27 | LLM assistant: refine a draft and suggest a reply | ✅ | ✅ |
 
-U-26 có submit thật, gói bằng chứng đã xác nhận và retry theo DEC-10. Entry point hội thoại thật
-thuộc PR #99, chưa sửa trong cụm này. Dùng manual launcher để nghiệm thu UI trước khi nối entry point.
-[Xem hướng dẫn Cụm 2](docs/testing/spam-manual-test.md).
+`U-12`–`U-25` and `U-27` (single unified `#aiAssistantButton` supporting `RECOMMEND` and `REFINE`) are merged on `main` and aligned with V1 workspace/drawer layouts (PR #99, #111, #112, #113). `U-26` submits confirmed DEC-10 evidence packages from live DM/group drawers and message hover menus (PR #109, #111); see [spam verification guide](docs/testing/spam-manual-test.md).
 
 ### Admin Console (Desktop GUI)
 
@@ -174,8 +172,8 @@ thuộc PR #99, chưa sửa trong cụm này. Dùng manual launcher để nghi�
 | A-06 | View a user's friend list | ✅ | ✅ |
 | **Access logs and groups** | | | |
 | A-07 | Login log in chronological order (time, username, full name) | ✅ | ✅ |
-| A-08 | Group list: sort by name, creation time; filter by name | ✅ | ⬜ |
-| A-09 | Members and admins of a group | ✅ | ⬜ |
+| A-08 | Group list: sort by name, creation time; filter by name | ✅ | ✅ |
+| A-09 | Members and admins of a group | ✅ | ✅ |
 | **Spam resolution** | | | |
 | A-10 | Spam reports: sort and filter by time, username | ✅ | ✅ |
 | A-11 | Lock a user's account from a spam report | ✅ | ✅ |
