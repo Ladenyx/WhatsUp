@@ -90,11 +90,11 @@ public final class KeySetupController implements ViewController {
         }));
     }
 
-    private static String describe(BackupStatus status) {
+    static String describe(BackupStatus status) {
         var text = new StringBuilder(status.current() == null ? "Chưa thiết lập" :
                 "Bản hiện hành: " + status.current().revision());
         if (!status.trusted()) text.append(" • Chờ xác nhận thiết bị");
-        var date = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.systemDefault());
+        var date = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
         for (var old : status.replaced()) {
             text.append("\nBản ").append(old.revision()).append(" đã thay lúc ")
                     .append(date.format(old.replacedAt())).append(" • Giữ 30 ngày");
@@ -134,6 +134,7 @@ public final class KeySetupController implements ViewController {
         boolean change = setup && status != null && status.current() != null;
         show(choices, mode == null);
         show(codeForm, mode != null);
+        show(keySubmit, mode != null);
         show(confirmationGroup, setup);
         show(recoveryCode, !setup || change);
         recoveryCode.setPromptText(change ? "Nhập mã khôi phục hiện tại" : "Nhập hoặc dán mã khôi phục");
@@ -192,6 +193,7 @@ public final class KeySetupController implements ViewController {
         formHelp.setText("");
         show(confirmationGroup, false);
         show(recoveryCode, false);
+        show(keySubmit, false);
         keyCancel.setText("Quay lại");
         feedback(message, false);
         updateSubmit();

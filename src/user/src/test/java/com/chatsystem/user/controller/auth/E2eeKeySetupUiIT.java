@@ -2,6 +2,8 @@ package com.chatsystem.user.controller.auth;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.chatsystem.common.dto.e2ee.E2eeModels.BackupStatus;
+import com.chatsystem.common.dto.e2ee.E2eeModels.Replaced;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.desktop.theme.ThemeManager.Mode;
 import com.chatsystem.user.UserApplication;
@@ -10,6 +12,8 @@ import com.chatsystem.user.navigation.UserViewInputs.E2eeKeySetup;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
@@ -49,6 +53,13 @@ class E2eeKeySetupUiIT {
     @AfterAll
     static void stopJavaFx() {
         Platform.exit();
+    }
+
+    @Test
+    void replacementTimeUsesVietnamDateAcrossMidnight() {
+        var old = new Replaced(1, Instant.parse("2026-12-16T18:30:00Z"));
+        var status = new BackupStatus(null, List.of(old), true, List.of());
+        assertTrue(KeySetupController.describe(status).contains("17/12/2026 01:30"));
     }
 
     @Test
@@ -104,7 +115,10 @@ class E2eeKeySetupUiIT {
                 submit.fire();
                 assertEquals("", generated.getText());
                 assertTrue(notice(root).contains("Không lưu dữ liệu"));
-                assertTrue(submit.isDisabled());
+                assertFinished(root, submit);
+                button(root, "keyCancel").fire();
+                navigator.navigate(UserViews.E2EE_KEY_SETUP, E2eeKeySetup.SET_UP);
+                assertTrue(button(root, "keySubmit").isManaged());
                 return null;
             });
         }
@@ -130,7 +144,7 @@ class E2eeKeySetupUiIT {
                 submit.fire();
                 assertTrue(notice(root).contains("Không lưu dữ liệu"));
                 assertEquals("", code.getText());
-                assertTrue(submit.isDisabled());
+                assertFinished(root, submit);
                 button(root, "keyCancel").fire();
                 assertEquals(UserViews.CONVERSATIONS, navigator.currentViewProperty().get());
                 return null;
@@ -226,6 +240,13 @@ class E2eeKeySetupUiIT {
             assertTrue(bounds.getMinX() >= -1 && bounds.getMaxX() <= root.getScene().getWidth() + 1,
                     () -> id + " is outside the horizontal viewport: " + bounds);
         }
+    }
+
+    private static void assertFinished(Parent root, Button submit) {
+        assertTrue(submit.isDisabled());
+        assertFalse(submit.isVisible());
+        assertFalse(submit.isManaged());
+        assertEquals("Quay lại", button(root, "keyCancel").getText());
     }
 
     private static String notice(Parent root) {
