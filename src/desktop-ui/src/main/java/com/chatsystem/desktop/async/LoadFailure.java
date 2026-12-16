@@ -74,7 +74,8 @@ public record LoadFailure(
     }
 
     public boolean isPermissionDenied() {
-        return httpStatus == 403
+        // A pending device still belongs to the group. Keep the group visible with its unlock prompt.
+        return (httpStatus == 403 && errorCode != ErrorCode.E2EE_DEVICE_UNTRUSTED)
                 || errorCode == ErrorCode.FORBIDDEN
                 || errorCode == ErrorCode.SESSION_SCOPE_MISMATCH
                 || errorCode == ErrorCode.ACCOUNT_LOCKED
@@ -82,12 +83,12 @@ public record LoadFailure(
                 || errorCode == ErrorCode.EMAIL_NOT_VERIFIED
                 || errorCode == ErrorCode.BLOCKED_BY_RELATIONSHIP
                 || errorCode == ErrorCode.NOT_CONVERSATION_MEMBER
-                || errorCode == ErrorCode.GROUP_ADMIN_REQUIRED
-                || errorCode == ErrorCode.E2EE_DEVICE_UNTRUSTED;
+                || errorCode == ErrorCode.GROUP_ADMIN_REQUIRED;
     }
 
     public boolean isPermissionOrSessionLoss() {
-        return isSessionExpired() || isPermissionDenied();
+        // Still discard cached sensitive data when E2EE access is denied.
+        return isSessionExpired() || isPermissionDenied() || errorCode == ErrorCode.E2EE_DEVICE_UNTRUSTED;
     }
 
     private static Throwable unwrap(Throwable throwable) {
