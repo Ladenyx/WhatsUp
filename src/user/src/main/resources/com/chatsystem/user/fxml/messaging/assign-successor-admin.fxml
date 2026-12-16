@@ -40,4 +40,5 @@
         </ScrollPane>
     </VBox>
     <Label fx:id="footnote" styleClass="chat-caption" wrapText="true"/>
+    <Label fx:id="errorLabel" id="groupFormError" styleClass="chat-selection-warning" wrapText="true"/>
 </VBox>

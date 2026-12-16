@@ -29,6 +29,7 @@ import java.util.stream.Collectors;
 import javafx.beans.binding.Bindings;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -68,6 +69,7 @@ public final class GroupFormController implements DialogViewController {
     @FXML private ScrollPane candidateScroll;
     @FXML private VBox candidates;
     @FXML private Label footnote;
+    @FXML private Label errorLabel;
 
     private final ToggleGroup successorChoices = new ToggleGroup();
     private final Set<String> selectedUserIds = new LinkedHashSet<>();
@@ -89,9 +91,10 @@ public final class GroupFormController implements DialogViewController {
 
     @FXML
     private void initialize() {
-        for (Node node : List.of(nameSection, picker, searchSection, description, footnote)) {
+        for (Node node : List.of(nameSection, picker, searchSection, description, footnote, errorLabel)) {
             node.managedProperty().bind(node.visibleProperty());
         }
+        setLiveError("");
         groupNameField.textProperty().addListener((observable, oldText, newText) -> updateFormState());
         memberSearchField.textProperty().addListener((observable, oldText, query) -> renderCandidates(query));
     }
@@ -105,6 +108,7 @@ public final class GroupFormController implements DialogViewController {
                 : List.of();
         mode = settings.mode();
         conversationId = settings.conversationId() == null ? "" : settings.conversationId();
+        setLiveError("");
         heading.setText(switch (mode) {
             case CREATE -> "Tạo nhóm mới";
             case ADD -> "Thêm thành viên";
@@ -325,13 +329,18 @@ public final class GroupFormController implements DialogViewController {
         description.setVisible(true);
         footnote.setText("Tin nhóm dùng AES-GCM. Người chưa có khóa sẽ chờ thành viên online cấp khóa.");
         footnote.setVisible(true);
+        setLiveError("");
         loadLiveData();
     }
 
     private void loadLiveData() {
         liveLoading = true;
+        setLiveError("");
         updateFormState();
-        candidates.getChildren().setAll(new Label("Đang tải thành viên..."));
+        var loading = new Label("Đang tải thành viên...");
+        loading.getStyleClass().add("chat-caption");
+        loading.setPadding(new Insets(8, 4, 8, 4));
+        candidates.getChildren().setAll(loading);
         CompletableFuture<List<GroupDetailDto.Candidate>> request;
         if (mode == Mode.CREATE) request = liveService.groupCandidates(null);
         else request = liveService.groupDetail(UUID.fromString(conversationId)).thenCompose(group -> {
@@ -342,9 +351,10 @@ public final class GroupFormController implements DialogViewController {
             if (!liveActive) return;
             liveLoading = false;
             if (error != null) {
-                footnote.setText(LoadFailure.fromThrowable(error).message());
+                setLiveError(LoadFailure.fromThrowable(error).message());
                 liveCandidates = List.of();
                 Button retry = new Button("Thử tải lại");
+                retry.getStyleClass().add("chat-outline");
                 retry.setOnAction(event -> loadLiveData());
                 candidates.getChildren().setAll(retry);
                 updateFormState();
@@ -359,7 +369,8 @@ public final class GroupFormController implements DialogViewController {
                 pendingPreselectedIds.stream().filter(validCandidateIds::contains).forEach(selectedUserIds::add);
                 pendingPreselectedIds = List.of();
             }
-            candidateScroll.setPrefViewportHeight(Math.clamp(users.size(), 1, 3) * 64.0);
+            int visibleRows = Math.clamp(users.size(), 1, 3);
+            candidateScroll.setPrefViewportHeight(visibleRows * 56.0 + (visibleRows - 1) * 8.0);
             renderLiveCandidates(memberSearchField.getText());
             updateFormState();
         }));
@@ -368,26 +379,62 @@ public final class GroupFormController implements DialogViewController {
     private void renderLiveCandidates(String query) {
         String filter = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
         candidates.getChildren().clear();
-        liveCandidates.stream().filter(user -> user.fullName().toLowerCase(Locale.ROOT).contains(filter)
-                || user.username().toLowerCase(Locale.ROOT).contains(filter)).forEach(user -> {
-            CheckBox check = new CheckBox(user.fullName() + " · @" + user.username());
-            check.setId("group-candidate-" + user.userId());
-            check.setSelected(selectedUserIds.contains(user.userId().toString()));
-            check.setOnAction(event -> {
-                if (check.isSelected()) selectedUserIds.add(user.userId().toString());
-                else selectedUserIds.remove(user.userId().toString());
-                updateFormState();
-            });
-            check.setWrapText(true);
-            check.getStyleClass().add("chat-group-candidate");
-            candidates.getChildren().add(check);
+        liveCandidates.stream()
+                .filter(user -> user.fullName().toLowerCase(Locale.ROOT).contains(filter)
+                        || user.username().toLowerCase(Locale.ROOT).contains(filter))
+                .map(this::liveCandidate)
+                .forEach(candidates.getChildren()::add);
+        if (candidates.getChildren().isEmpty()) {
+            var empty = new Label("Không có bạn bè phù hợp để thêm.");
+            empty.getStyleClass().add("chat-caption");
+            empty.setWrapText(true);
+            empty.setPadding(new Insets(8, 4, 8, 4));
+            candidates.getChildren().add(empty);
+        }
+    }
+
+    private CheckBox liveCandidate(GroupDetailDto.Candidate user) {
+        Label badge = new Label(ConversationAvatar.initials(user.fullName()));
+        badge.getStyleClass().add("chat-info-member-avatar");
+
+        Label name = new Label(user.fullName());
+        name.getStyleClass().add("chat-result-title");
+        name.setTextOverrun(OverrunStyle.ELLIPSIS);
+        name.setMinWidth(0);
+
+        Label meta = new Label("@" + user.username());
+        meta.getStyleClass().add("chat-caption");
+        meta.setTextOverrun(OverrunStyle.ELLIPSIS);
+
+        VBox text = new VBox(2, name, meta);
+        text.setMinWidth(0);
+        HBox.setHgrow(text, Priority.ALWAYS);
+
+        HBox cardContent = new HBox(12, badge, text);
+        cardContent.setAlignment(Pos.CENTER_LEFT);
+        cardContent.getStyleClass().add("chat-group-candidate-label");
+
+        var check = new CheckBox();
+        check.setId("group-candidate-" + user.userId());
+        check.setSelected(selectedUserIds.contains(user.userId().toString()));
+        check.setOnAction(event -> {
+            if (check.isSelected()) selectedUserIds.add(user.userId().toString());
+            else selectedUserIds.remove(user.userId().toString());
+            updateFormState();
         });
-        if (candidates.getChildren().isEmpty()) candidates.getChildren().add(new Label("Không có bạn bè phù hợp để thêm."));
+        cardContent.prefWidthProperty().bind(Bindings.createDoubleBinding(
+                () -> Math.max(0, check.getWidth() - 56), check.widthProperty()));
+        check.setGraphic(cardContent);
+        check.getStyleClass().add("chat-group-candidate");
+        check.setMaxWidth(Double.MAX_VALUE);
+        check.setAccessibleText(user.fullName() + " · @" + user.username());
+        return check;
     }
 
     private void submitLive(Dialog<ButtonType> dialog, ButtonType result) {
         if (!isValid()) return;
         liveBusy = true;
+        setLiveError("");
         updateFormState();
         List<UUID> ids = selectedUserIds.stream().map(UUID::fromString).toList();
         CompletableFuture<GroupDetailDto> request = switch (mode) {
@@ -402,7 +449,7 @@ public final class GroupFormController implements DialogViewController {
             updateFormState();
             if (error != null) {
                 var failure = LoadFailure.fromThrowable(error);
-                footnote.setText(failure.cause() instanceof IllegalStateException
+                setLiveError(failure.cause() instanceof IllegalStateException
                         ? Objects.toString(failure.cause().getMessage(), failure.message()) : failure.message());
                 return;
             }
@@ -410,6 +457,12 @@ public final class GroupFormController implements DialogViewController {
             dialog.setResult(result);
             dialog.close();
         }));
+    }
+
+    private void setLiveError(String message) {
+        String text = message == null ? "" : message;
+        errorLabel.setText(text);
+        errorLabel.setVisible(!text.isEmpty());
     }
 
     @Override

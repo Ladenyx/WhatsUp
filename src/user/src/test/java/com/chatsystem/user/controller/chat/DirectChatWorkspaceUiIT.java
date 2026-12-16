@@ -432,8 +432,14 @@ class DirectChatWorkspaceUiIT {
                 ((Button) showingNode("#groupFormSubmit")).fire();
                 return null;
             });
-            awaitFx(() -> showingNode("#footnote") instanceof Label label
+            awaitFx(() -> showingNode("#groupFormError") instanceof Label label
                     && label.getText().equals("Đang chờ khóa nhóm; chưa thể thay đổi thành viên."));
+            fx(() -> {
+                assertTrue(showingNode("#footnote") instanceof Label label
+                        && label.isVisible()
+                        && label.getText().contains("AES-GCM"));
+                return null;
+            });
         } else {
             fx(() -> { ((Button) navigator.getRoot().lookup("#groupMemberActions-" + MEMBER)).fire(); return null; });
             awaitFx(() -> showingNode("#removeGroupMember-" + MEMBER) != null);
