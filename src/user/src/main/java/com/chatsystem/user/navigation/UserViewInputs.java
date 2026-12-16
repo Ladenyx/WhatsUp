@@ -34,7 +34,13 @@ public final class UserViewInputs {
     }
 
     public record Conversation(ConversationSummaryDto summary, Runnable clearHistory,
-                               Runnable findMessages, Runnable selectMessages) implements ViewInput {
+                               Runnable findMessages, Runnable selectMessages,
+                               Runnable reportSpam) implements ViewInput {
+        public Conversation(ConversationSummaryDto summary, Runnable clearHistory,
+                            Runnable findMessages, Runnable selectMessages) {
+            this(summary, clearHistory, findMessages, selectMessages, null);
+        }
+
         public Conversation {
             Objects.requireNonNull(summary, "summary");
             Objects.requireNonNull(clearHistory, "clearHistory");

@@ -18,5 +18,11 @@ class ReportContextTest {
         };
         var input = new ReportContext("conversation", "Demo", local);
         assertInstanceOf(ViewInput.class, input);
+        assertTrue(input.preselectedMessageIds().isEmpty());
+        assertTrue(new ReportContext("conversation", "Demo").preselectedMessageIds().isEmpty());
+
+        var withPreselected = new ReportContext("conversation", "Demo", local, List.of("msg-1", "msg-2"));
+        assertEquals(List.of("msg-1", "msg-2"), withPreselected.preselectedMessageIds());
+        assertSame(local, withPreselected.localCatalog());
     }
 }

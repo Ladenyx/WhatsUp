@@ -317,7 +317,7 @@ class AdminApplicationTest {
                 root.layout();
                 var trend = (LineChart<?, ?>) root.lookup("#monthlyChart");
                 assertEquals(12, trend.getData().stream().mapToInt(series -> series.getData().size()).sum());
-                assertEquals(0, trend.getData().getLast().getData().getLast().getYValue());
+                assertEquals(0L, ((Number) trend.getData().getLast().getData().getLast().getYValue()).longValue());
                 ((Button) root.lookup("#month-11")).fire();
                 var activity = (TableView<?>) root.lookup("#activityRows");
                 assertEquals(data.monthlyStatistics(2026).get(10).activeUsers(), IntStream.range(0, activity.getItems().size())

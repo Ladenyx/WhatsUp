@@ -70,7 +70,7 @@ public final class UserRelationshipService implements AutoCloseable {
         var previous = (UserRelationshipService) navigator.getRoot().getProperties().get(KEY);
         if (previous != null && !previous.closed && previous.sessionId.equals(current)) return previous;
         if (previous != null) previous.close();
-        var service = new UserRelationshipService(ClientConfig.fromSystemPropertiesOrDefaults(), auth.sessionStore());
+        var service = new UserRelationshipService(auth.config(), auth.sessionStore());
         navigator.getRoot().getProperties().put(KEY, service);
         ChangeListener<View> route = (observable, old, next) -> {
             if (UserViews.isAuthView(next)) service.close();

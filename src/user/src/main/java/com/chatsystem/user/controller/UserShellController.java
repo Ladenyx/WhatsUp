@@ -38,10 +38,6 @@ public final class UserShellController {
 
     public void connect(ViewNavigator navigator) {
         this.navigator = navigator;
-        if (UserApplication.isLiveMode()) {
-            contactsButton.setDisable(true);
-            contactsButton.setTooltip(new javafx.scene.control.Tooltip("Danh sách bạn bè đang được tích hợp; mở chat bằng username."));
-        }
         ToggleGroup group = new ToggleGroup();
         chatsButton.setToggleGroup(group);
         contactsButton.setToggleGroup(group);

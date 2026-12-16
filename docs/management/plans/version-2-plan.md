@@ -60,10 +60,10 @@ Triển khai song song với Giai đoạn 3 sau khi có phiên đăng nhập và
 - [ ] **4.1. Xây dựng nhóm chat và mã hóa đầu cuối (`U-19` đến `U-25`, `A-08` và `A-09`)**
   - Triển khai tạo/đổi tên nhóm, thêm/xóa thành viên, cấp quyền Admin nhóm và chọn người kế nhiệm khi cần. Nối màn hình Admin Console để lọc danh sách nhóm và xem thành viên cùng Admin nhóm.
   - Xử lý xác nhận thiết bị mới, cấp và khôi phục khóa, xoay epoch khi thành viên thay đổi; bảo đảm người đã rời nhóm không nhận được khóa cho tin mới. Trên client, bổ sung xem lịch sử, xóa và tìm kiếm tin nhóm trong phạm vi có quyền đọc. [Quyền nhóm và E2EE](../../decisions/group-permissions-and-e2ee.md)
-- [ ] **4.2. Hoàn thiện luồng báo cáo và xử lý spam (`U-26`, `A-10` và `A-11`)**
+- [x] **4.2. Hoàn thiện luồng báo cáo và xử lý spam (`U-26`, `A-10` và `A-11`)**
   - Trên User Client, cho phép chọn, xem trước và xác nhận gói bằng chứng. Phía Admin chỉ đọc phần bằng chứng được chia sẻ, tách riêng hai thao tác khóa tài khoản và đánh dấu đã xử lý, kèm kiểm thử hồ sơ hết hạn hoặc bị ẩn danh sau purge. [Kiểm duyệt spam](../../decisions/spam-moderation-and-retention.md)
-- [ ] **4.3. Tích hợp hai nút AI trên thanh soạn tin (`U-27`)**
-  - Tách nút hiện tại thành **Refine** và **Recommend**, dùng chung popover và một API phân biệt theo `mode` nếu phù hợp. Client gửi tối đa 50 tin hợp lệ qua Server đến nhà cung cấp LLM và hiển thị ba phương án; khi người dùng chọn một phương án, nội dung được điền vào ô nháp.
+- [x] **4.3. Tích hợp nút Trợ lý AI thống nhất trên thanh soạn tin (`U-27`)**
+  - Gộp hai chế độ **Refine** và **Recommend** vào một nút AI thống nhất (ô nháp trống chạy `RECOMMEND`, có chữ chạy `REFINE`), dùng chung popover và một API phân biệt theo `mode`. Client gửi tối đa 50 tin hợp lệ qua Server đến nhà cung cấp LLM và hiển thị ba phương án; khi người dùng chọn một phương án, nội dung được điền vào ô nháp.
   - Ghi rõ trong spec về việc gửi bản rõ ngữ cảnh. Kiểm tra ô nháp vẫn giữ nguyên khi gặp timeout 15 giây, hết hạn mức, dữ liệu trả về sai định dạng hoặc người dùng đã đổi hội thoại. [Thanh soạn tin hiện tại](../../../src/user/src/main/resources/com/chatsystem/user/fxml/messaging/chat-history.fxml#L68-L85) · [DEC-08](../../decisions/llm-assistant.md)
 - [x] **4.4. Nối Dashboard Tổng quan và thống kê (`A-12` đến `A-16`)** *(PR #93: `A-SCR-02`, `A-12`, `A-13`; PR #94: `A-14`, `A-15`, `A-16`)*
   - Nối số liệu thật cho bảng và biểu đồ đăng ký mới, hoạt động và mạng lưới bạn bè. Áp dụng bộ lọc và múi giờ `Asia/Ho_Chi_Minh`, hiển thị đủ 12 tháng (tháng không có dữ liệu ghi 0) và kiểm tra để việc gửi lại tin không làm tăng số liệu. [Thống kê và thời gian](../../decisions/statistics-and-time.md)
@@ -109,7 +109,7 @@ Triển khai song song với Giai đoạn 3 sau khi có phiên đăng nhập và
 ### Thái Nguyễn Tuấn Kiệt (`@tkiet24`)
 
 - **Giai đoạn 1-3.** Phụ trách gửi/nhận tin, lịch sử, tìm kiếm và đồng bộ chat 1-1 (`U-12` đến `U-18`). Nối gửi tin và tải lịch sử bằng hai User Client để demo đợt đầu. Thử gửi bản mã, xoay khóa nhóm và kết nối LLM sớm. Tích hợp skeleton vào danh sách hội thoại, khung chat và kết quả tìm kiếm.
-- **Giai đoạn 4.** Làm quyền và thao tác nhóm (`U-19` đến `U-24`), xoay epoch khi đổi thành viên và tích hợp khóa của Bảo vào luồng gửi/nhận tin nhóm E2EE. Nối màn hình tra cứu nhóm trên Admin App (`A-08` và `A-09`). Làm hai nút Refine và Recommend cùng phần gọi LLM qua Server (`U-27`).
+- **Giai đoạn 4.** Làm quyền và thao tác nhóm (`U-19` đến `U-24`), xoay epoch khi đổi thành viên và tích hợp khóa của Bảo vào luồng gửi/nhận tin nhóm E2EE. Nối màn hình tra cứu nhóm trên Admin App (`A-08` và `A-09`). Làm nút Trợ lý AI thống nhất (chế độ Refine và Recommend) cùng phần gọi LLM qua Server (`U-27`).
 - **Giai đoạn 5.** Đo độ trễ hiển thị chat và kiểm tra đồng bộ sau reconnect. Chạy độc lập bộ JAR do Quân đóng gói trên Windows sạch và chuẩn bị demo chat, E2EE, AI.
 
 ### Các điểm bàn giao và review chéo
