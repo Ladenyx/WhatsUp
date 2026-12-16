@@ -73,12 +73,17 @@ public final class UserChatService implements AutoCloseable {
     /** Initialize E2EE for the session granted by the authentication flow, without logging in again. */
     public CompletableFuture<Void> initializeSession() {
         return CompletableFuture.supplyAsync(() -> {
-            var identity = new LocalKeyStore(keyRoot).load(session.sessionInfo().orElseThrow().user().id());
+            var store = new LocalKeyStore(keyRoot);
+            var identity = store.load(session.sessionInfo().orElseThrow().user().id());
             if (closed) throw new CancellationException();
             session.setDeviceId(identity.device().id());
-            encryption = new E2eeClientService(rest, identity);
+            encryption = new E2eeClientService(rest, identity, store);
             return identity;
         }).thenCompose(identity -> rest.postAsync("/api/v1/e2ee/devices", identity.device(), Device.class)).thenAccept(ignored -> {});
+    }
+
+    public E2eeClientService recovery() {
+        return Objects.requireNonNull(encryption, "Chưa khởi tạo khóa thiết bị.");
     }
 
     public CompletableFuture<Void> connect() {
@@ -243,6 +248,10 @@ public final class UserChatService implements AutoCloseable {
             var ids = new ArrayList<UUID>();
             event.payload().path("messageIds").forEach(id -> ids.add(UUID.fromString(id.asText())));
             encryption.forgetMessages(UUID.fromString(event.payload().path("conversationId").asText()), ids);
+        }
+        if (type == SocketEventType.E2EE_DEVICE_REVOKED && session.deviceId()
+                .map(id -> id.toString().equals(event.payload().path("deviceId").asText())).orElse(false)) {
+            clearEncryption();
         }
         if (encryption != null && type == SocketEventType.CONVERSATION_CLEARED)
             encryption.clearPlaintext(UUID.fromString(event.payload().path("conversationId").asText()));
