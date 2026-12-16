@@ -38,7 +38,7 @@ Cung cấp trải nghiệm nhắn tin cá nhân, nhóm và kết nối bạn bè
   - Nhắn tin thời gian thực khi người nhận online; lưu tin nhắn chờ khi người nhận offline.
   - Xem lịch sử chat; xóa một/vài dòng hoặc xóa toàn bộ lịch sử chat.
   - Tìm kiếm chuỗi trong lịch sử chat với 1 người hoặc với tất cả mọi người, cho phép di chuyển đến đúng đoạn hội thoại tìm thấy.
-  - Tích hợp **LLM** với **2 nút thao tác riêng**: **1 nút chỉnh sửa** nội dung đang soạn nháp và **1 nút gợi ý (recommend)** câu trả lời theo ngữ cảnh hội thoại.
+  - Tích hợp **LLM** qua **1 nút Trợ lý AI thống nhất** trên thanh soạn tin: tự động **gợi ý (recommend)** câu trả lời theo ngữ cảnh hội thoại khi ô nháp trống và **chỉnh sửa (refine)** nội dung đang soạn khi ô nháp đã có chữ.
 - **Nhóm chat**:
   - Tạo nhóm (thêm tối thiểu 1 thành viên theo tên đăng nhập), đổi tên nhóm, chat nhóm.
   - Quản trị thành viên: thêm thành viên, gán quyền admin nhóm, xóa thành viên (chỉ admin mới có quyền xóa).

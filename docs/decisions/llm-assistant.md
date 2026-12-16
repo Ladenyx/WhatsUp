@@ -2,7 +2,7 @@
 
 **DEC-08:** sử dụng **Meta Model API (Muse API)** (`https://dev.meta.ai/docs/overview`), triển khai đầy đủ **chỉnh sửa câu nháp và gợi ý trả lời** với ngân sách mục tiêu **2 USD/tháng**, tách biệt với chi phí hosting.
 
-- **Giao diện & Luồng thao tác (`U-27`, `U-DLG-03`):** thực hiện cả hai chức năng qua **hai nút riêng biệt** trên thanh soạn tin: **nút Chỉnh sửa (Refine)** viết lại/trau chuốt nội dung đang gõ ở ô nháp và **nút Gợi ý (Recommend)** sinh câu phản hồi theo ngữ cảnh hội thoại. Kết quả đều đưa vào bản nháp để người dùng tự kiểm tra và gửi.
+- **Giao diện & Luồng thao tác (`U-27`, `U-DLG-03`):** thực hiện cả hai chức năng qua **một nút Trợ lý AI thống nhất** trên thanh soạn tin (`#aiAssistantButton`): tự động chạy chế độ **Gợi ý (Recommend)** sinh câu phản hồi theo ngữ cảnh hội thoại khi ô nháp trống và chế độ **Chỉnh sửa (Refine)** viết lại/trau chuốt nội dung đang gõ khi ô nháp đã có chữ. Kết quả đều đưa vào bản nháp để người dùng tự kiểm tra và gửi.
 - **Model & Giao thức API đã chốt:**
   - **Endpoint:** `POST https://api.meta.ai/v1/chat/completions` (xác thực bằng `Authorization: Bearer <MODEL_API_KEY>` tại Server).
   - **Model mặc định:** `muse-spark-1.3-contributor` (Pay-as-you-go Contributor mode: `0.10 USD / 1M input tokens`, `0.20 USD / 1M output tokens`, `0.002 USD / 1M cached input tokens`; giới hạn `150 RPM` và `3,000,000 TPM` mỗi team). Cho phép đổi model qua file cấu hình Server (ví dụ sang `muse-spark-1.3` hoặc `muse-ember-1.0` ở chế độ Standard khi cần).
