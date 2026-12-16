@@ -642,7 +642,13 @@ class UserApplicationTest {
                 draft.setText("mai mình gửi bản tổng hợp các màn hình. Bạn xem giúp mình phần Hội thoại trước nhé.");
                 root.applyCss();
                 root.layout();
-                ((Button) root.lookup("#aiAssistantButton")).fire();
+                stage.requestFocus();
+                return null;
+            });
+            long secondFocusDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!onFx(() -> stageRef.get().isFocused()) && System.nanoTime() < secondFocusDeadline) Thread.sleep(25);
+            onFx(() -> {
+                ((Button) navRef.get().getRoot().lookup("#aiAssistantButton")).fire();
                 return null;
             });
 

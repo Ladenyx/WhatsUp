@@ -882,10 +882,9 @@ class AuthPreviewUiIT {
                 click(root, "cancelEmailChange");
                 assertEquals(previous, authField(root, "email").getText());
                 click(root, "changeEmailButton");
-                var eye = assertInstanceOf(javafx.scene.image.ImageView.class, ((Button) requireNode(root, "showEmailPassword")).getGraphic());
-                assertFalse(eye.getImage().isError());
-                assertEquals(20.0, eye.getImage().getWidth());
-                assertEquals(20.0, eye.getFitWidth());
+                var eye = assertInstanceOf(org.kordamp.ikonli.javafx.FontIcon.class, ((Button) requireNode(root, "showEmailPassword")).getGraphic());
+                assertEquals("fth-eye-off", eye.getIconLiteral());
+                assertTrue(eye.getIconSize() > 0);
                 captureAuth((Stage) root.getScene().getWindow(), "U-DLG-01-email-change-preview" + preview.suffix());
                 authField(root, "newEmail").setText("preview.new@example.test");
                 authField(root, "emailPassword").setText("Preview@123");
