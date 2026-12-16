@@ -35,15 +35,11 @@
     -fx-font-weight: 600;
 }
 
-.key-digit {
-    -fx-pref-width: 56px;
-    -fx-max-width: 56px;
-    -fx-min-width: 32px;
-    -fx-pref-height: 48px;
+.key-code {
+    -fx-pref-height: 40px;
     -fx-alignment: center;
     -fx-font-family: "Monospaced";
-    -fx-font-size: 18px;
-    -fx-font-weight: 600;
+    -fx-font-size: 13px;
     -fx-background-radius: 8px;
     -fx-border-radius: 8px;
 }
