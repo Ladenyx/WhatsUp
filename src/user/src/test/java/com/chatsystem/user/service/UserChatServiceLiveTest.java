@@ -77,28 +77,34 @@ class UserChatServiceLiveTest {
             assertTrue(fx(() -> navigator.getRoot().lookupAll(".conversation-cell").size() > 0));
             screenshot(stage, "direct");
             verifyAiModes(navigator, stage, "direct");
-            fx(() -> { ((javafx.scene.control.TitledPane) navigator.getRoot().lookup("#messageSearchPanel")).setExpanded(true); return null; });
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#conversationInfo")).fire(); return null; });
+            awaitFx(() -> navigator.getRoot().lookup("#searchInConversation") != null);
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#searchInConversation")).fire(); return null; });
+            awaitFx(() -> navigator.getRoot().lookup("#conversationSearchField") != null);
             fx(() -> {
-                ((javafx.scene.control.TextField) navigator.getRoot().lookup("#messageSearchQuery")).setText(text);
-                ((javafx.scene.control.Button) navigator.getRoot().lookup("#searchMessages")).fire();
+                var field = (javafx.scene.control.TextField) navigator.getRoot().lookup("#conversationSearchField");
+                field.setText(text);
+                field.fireEvent(new javafx.event.ActionEvent());
                 return null;
             });
-            awaitFx(() -> ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults"))
-                    .getItems().size() == 1);
+            awaitFx(() -> navigator.getRoot().lookupAll(".chat-search-result").stream()
+                    .anyMatch(node -> node.getId() != null && node.getId().startsWith("drawer-hit-")));
+            fx(() -> { ((javafx.scene.control.Button) navigator.getRoot().lookup("#drawerClose")).fire(); return null; });
             fx(() -> {
-                ((javafx.scene.control.ComboBox<?>) navigator.getRoot().lookup("#messageSearchScope"))
-                        .getSelectionModel().select(1);
-                ((javafx.scene.control.Button) navigator.getRoot().lookup("#searchMessages")).fire();
+                var filter = (javafx.scene.control.TextField) navigator.getRoot().lookup("#conversationFilter");
+                filter.setText(text);
+                filter.fireEvent(new javafx.event.ActionEvent());
                 return null;
             });
-            awaitFx(() -> ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults"))
-                    .getItems().size() == 1);
+            awaitFx(() -> navigator.getRoot().lookup("#globalSearch").isVisible()
+                    && navigator.getRoot().lookupAll(".chat-search-result").stream()
+                    .anyMatch(node -> node.getId() != null && node.getId().startsWith("global-hit-")));
             UUID messageId = fx(() -> {
-                var results = (javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults");
-                results.getSelectionModel().select(0);
-                UUID id = ((MessageSearchHitDto) results.getItems().getFirst()).messageId();
-                results.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,
-                        "", "", javafx.scene.input.KeyCode.ENTER, false, false, false, false));
+                var hit = (javafx.scene.control.Button) navigator.getRoot().lookupAll(".chat-search-result").stream()
+                        .filter(node -> node.getId() != null && node.getId().startsWith("global-hit-"))
+                        .findFirst().orElseThrow();
+                UUID id = UUID.fromString(hit.getId().substring("global-hit-".length()));
+                hit.fire();
                 return id;
             });
             awaitFx(() -> {
@@ -120,7 +126,8 @@ class UserChatServiceLiveTest {
             assertNotNull(fx(() -> navigator.getRoot().lookup("#message-" + messageId)));
             confirmButton(deleteButton, true);
             awaitFx(() -> navigator.getRoot().lookup("#message-" + messageId) == null);
-            awaitFx(() -> ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults")).getItems().isEmpty());
+            awaitFx(() -> navigator.getRoot().lookup("#global-hit-" + messageId) == null
+                    && navigator.getRoot().lookup("#globalSearchEmpty") != null);
             var client = com.chatsystem.user.UserApplication.getChatService();
             UUID conversation = client.openDirect(null, "user02").get(10, TimeUnit.SECONDS);
             var extra = client.send(new SendMessageRequest(UUID.randomUUID(), conversation,
@@ -166,17 +173,19 @@ class UserChatServiceLiveTest {
             fx(() -> {
                 var list = (javafx.scene.control.ListView<com.chatsystem.common.dto.messaging.ConversationSummaryDto>) navigator.getRoot().lookup("#conversationItems");
                 list.getSelectionModel().select(list.getItems().stream().filter(row -> row.id().equals(conversation)).findFirst().orElseThrow());
-                ((javafx.scene.control.TitledPane) navigator.getRoot().lookup("#messageSearchPanel")).setExpanded(true);
-                ((javafx.scene.control.ComboBox<?>) navigator.getRoot().lookup("#messageSearchScope")).getSelectionModel().select(1);
-                ((javafx.scene.control.TextField) navigator.getRoot().lookup("#messageSearchQuery")).setText(groupText);
-                ((javafx.scene.control.Button) navigator.getRoot().lookup("#searchMessages")).fire(); return null;
+                var filter = (javafx.scene.control.TextField) navigator.getRoot().lookup("#conversationFilter");
+                filter.setText(groupText);
+                filter.fireEvent(new javafx.event.ActionEvent());
+                return null;
             });
-            awaitFx(() -> ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults")).getItems().size() == 1);
+            awaitFx(() -> navigator.getRoot().lookupAll(".chat-search-result").stream()
+                    .anyMatch(node -> node.getId() != null && node.getId().startsWith("global-hit-")));
             UUID groupMessage = fx(() -> {
-                var results = (javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults");
-                results.getSelectionModel().selectFirst();
-                UUID id = ((MessageSearchHitDto) results.getItems().getFirst()).messageId();
-                results.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", javafx.scene.input.KeyCode.ENTER, false, false, false, false));
+                var hit = (javafx.scene.control.Button) navigator.getRoot().lookupAll(".chat-search-result").stream()
+                        .filter(node -> node.getId() != null && node.getId().startsWith("global-hit-"))
+                        .findFirst().orElseThrow();
+                UUID id = UUID.fromString(hit.getId().substring("global-hit-".length()));
+                hit.fire();
                 return id;
             });
             awaitFx(() -> navigator.getRoot().lookup("#message-" + groupMessage) != null
@@ -205,8 +214,7 @@ class UserChatServiceLiveTest {
                     delivered.get(10, TimeUnit.SECONDS);
                 } finally { client.removeListener(listener); }
                 awaitFx(() -> !navigator.getRoot().lookup("#loadLatestMessages").isDisabled());
-                awaitFx(() -> ((javafx.scene.control.ListView<?>) navigator.getRoot().lookup("#messageSearchResults"))
-                        .getItems().stream().anyMatch(item -> ((MessageSearchHitDto) item).messageId().equals(groupMessage)));
+                awaitFx(() -> navigator.getRoot().lookup("#global-hit-" + groupMessage) != null);
                 fx(() -> {
                     var row = navigator.getRoot().lookup("#message-" + groupMessage);
                     assertNotNull(row);

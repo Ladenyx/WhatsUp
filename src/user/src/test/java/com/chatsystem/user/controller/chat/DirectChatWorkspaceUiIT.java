@@ -170,6 +170,14 @@ class DirectChatWorkspaceUiIT {
             exchange.getResponseBody().write(bytes);
             exchange.close();
         });
+        server.createContext("/api/v1/messages/search", exchange -> {
+            byte[] bytes = MAPPER.writeValueAsBytes(new CursorPage<>(List.of(new MessageSearchHitDto(
+                    MESSAGE, CONVERSATION, USER, now, "Existing message")), null, false));
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
         server.createContext("/api/v1/e2ee/devices", exchange -> {
             byte[] bytes = exchange.getRequestBody().readAllBytes();
             exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -355,9 +363,32 @@ class DirectChatWorkspaceUiIT {
             assertNull(info.getContextMenu(), "Info must reuse the V1 drawer");
             assertFalse(info.getTooltip().isShowing());
             ((Button) navigator.getRoot().lookup("#searchInConversation")).fire();
-            assertTrue(((TitledPane) root.lookup("#messageSearchPanel")).isExpanded());
+            assertNotNull(navigator.getRoot().lookup("#conversationSearchField"));
+            assertEquals("Tìm trong đoạn chat", ((Label) navigator.getRoot().lookup("#drawerHeading")).getText());
+            assertTrue(navigator.getRoot().lookup("#drawerBack").isVisible());
             assertCurrentChatUnchanged();
             return null;
+        });
+    }
+
+    @Test
+    void inConversationDrawerSearchFindsAndRevealsMessage() throws Exception {
+        fx(() -> { ((Button) root.lookup("#conversationInfo")).fire(); return null; });
+        awaitFx(() -> navigator.getRoot().lookup("#searchInConversation") != null);
+        fx(() -> { ((Button) navigator.getRoot().lookup("#searchInConversation")).fire(); return null; });
+        awaitFx(() -> navigator.getRoot().lookup("#conversationSearchField") != null);
+        fx(() -> {
+            var field = (TextField) navigator.getRoot().lookup("#conversationSearchField");
+            field.setText("Existing");
+            field.fireEvent(new javafx.event.ActionEvent());
+            return null;
+        });
+        awaitFx(() -> navigator.getRoot().lookup("#drawer-hit-" + MESSAGE) != null);
+        fx(() -> { ((Button) navigator.getRoot().lookup("#drawer-hit-" + MESSAGE)).fire(); return null; });
+        awaitFx(() -> {
+            var row = root.lookup("#message-" + MESSAGE);
+            return row != null && row.getStyleClass().contains("chat-search-highlight")
+                    && "Kết quả 1 / 1".equals(((Label) navigator.getRoot().lookup("#localResultCount")).getText());
         });
     }
 
@@ -801,24 +832,20 @@ class DirectChatWorkspaceUiIT {
 
     private void runSearch() throws Exception {
         fx(() -> {
-            ((TitledPane) root.lookup("#messageSearchPanel")).setExpanded(true);
-            ((TextField) root.lookup("#messageSearchQuery")).setText("Existing");
-            ((Button) root.lookup("#searchMessages")).fire();
+            var filter = (TextField) root.lookup("#conversationFilter");
+            filter.setText("Existing");
+            filter.fireEvent(new javafx.event.ActionEvent());
             return null;
         });
-        awaitFx(() -> !((ListView<?>) root.lookup("#messageSearchResults")).getItems().isEmpty());
+        awaitFx(() -> root.lookup("#globalSearch").isVisible()
+                && root.lookup("#global-hit-" + MESSAGE) != null);
     }
 
-    @SuppressWarnings("unchecked")
     private void openSearchHit(boolean hasMoreNewer) throws Exception {
         anchorHasMoreNewer = hasMoreNewer;
         runSearch();
         fx(() -> {
-            var results = (ListView<MessageSearchHitDto>) root.lookup("#messageSearchResults");
-            results.getSelectionModel().selectFirst();
-            results.getOnKeyPressed().handle(new javafx.scene.input.KeyEvent(
-                    javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", javafx.scene.input.KeyCode.ENTER,
-                    false, false, false, false));
+            ((Button) root.lookup("#global-hit-" + MESSAGE)).fire();
             return null;
         });
         awaitFx(() -> {

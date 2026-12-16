@@ -30,6 +30,8 @@ public final class ChatMessageRow extends HBox {
     public record Message(String id, String text, Instant sentAt, MessageDeliveryState state) {}
     private final Message message;
     private final boolean outgoing;
+    private final Label metadata;
+    private final HBox metaRow;
     private final CheckBox selectionBox;
     private final Consumer<Boolean> onToggleSelect;
     private boolean updatingSelection;
@@ -108,13 +110,15 @@ public final class ChatMessageRow extends HBox {
             content.getChildren().add(incomingRow);
         }
         String status = outgoing && !recalled ? " · " + deliveryLabel(message.state()) : "";
-        Label metadata = new Label(TIME.format(message.sentAt()) + status);
+        metadata = new Label(TIME.format(message.sentAt()) + status);
         metadata.setWrapText(true);
         metadata.getStyleClass().addAll("chat-caption", "chat-message-meta");
         if (outgoing && message.state() == MessageDeliveryState.READ) {
             metadata.getStyleClass().add("chat-receipt-read");
         }
-        content.getChildren().add(metadata);
+        metaRow = new HBox(8, metadata);
+        metaRow.setAlignment(outgoing ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
+        content.getChildren().add(metaRow);
 
         if (selectionMode && onToggleSelect != null) {
             CheckBox checkBox = new CheckBox();
@@ -174,6 +178,17 @@ public final class ChatMessageRow extends HBox {
 
     public void setMenuOpen(boolean open) {
         pseudoClassStateChanged(MENU_OPEN, open);
+    }
+
+    public void setRetryAction(Runnable onRetry) {
+        metaRow.getChildren().setAll(metadata);
+        if (onRetry == null) {
+            return;
+        }
+        Button retry = new Button("Gửi lại");
+        retry.getStyleClass().addAll("chat-outline", "chat-retry-btn");
+        retry.setOnAction(event -> onRetry.run());
+        metaRow.getChildren().add(retry);
     }
 
     public void setSelected(boolean selected) {
