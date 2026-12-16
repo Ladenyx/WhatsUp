@@ -2,6 +2,7 @@ package com.chatsystem.server.e2ee;
 
 import com.chatsystem.common.api.ErrorCode;
 import com.chatsystem.common.crypto.GroupCrypto;
+import com.chatsystem.common.crypto.E2eeBackupCrypto;
 import com.chatsystem.common.domain.ConversationType;
 import com.chatsystem.common.domain.GroupMemberRole;
 import com.chatsystem.common.dto.e2ee.E2eeModels.*;
@@ -29,31 +30,104 @@ public class E2eeService {
     }
 
     public Device register(UUID user, UUID deviceId, Device proposed) {
-        if (deviceId == null || !deviceId.equals(proposed.id()) || !user.equals(proposed.userId())) throw invalid();
+        if (proposed == null || deviceId == null || !deviceId.equals(proposed.id()) || !user.equals(proposed.userId())) throw invalid();
         try {
             GroupCrypto.publicKey("X25519", proposed.encryptionPublicKey());
             GroupCrypto.publicKey("Ed25519", proposed.signingPublicKey());
         } catch (RuntimeException e) { throw invalid(); }
-        boolean created = Boolean.TRUE.equals(transactions.execute(status -> {
+        Boolean initial = transactions.execute(status -> {
+            repository.lockUser(user);
             repository.lockDevice(deviceId);
             var existing = repository.device(deviceId);
-            if (existing != null && existing.equals(proposed)) return false;
-            if (repository.deviceExists(deviceId)) throw new ApiException(ErrorCode.FORBIDDEN, "Không được thay chủ sở hữu hoặc public key của thiết bị.");
-            repository.insertDevice(proposed); return true;
-        }));
-        if (created) {
-            for (UUID group : repository.groups(user)) {
-                notifyMembers(group, SocketEventType.E2EE_KEYS_REQUESTED);
-            }
+            if (proposed.equals(existing)) return null;
+            if (repository.deviceExists(deviceId)) throw new ApiException(ErrorCode.FORBIDDEN,
+                    "Không được thay chủ sở hữu hoặc public key của thiết bị.");
+            boolean first = !repository.hasHistory(user);
+            repository.insertDevice(proposed, first);
+            return first;
+        });
+        if (Boolean.TRUE.equals(initial)) requestKeys(user);
+        if (Boolean.FALSE.equals(initial)) {
+            var trusted = repository.devices(List.of(user)).stream().map(Device::id).toList();
+            dispatcher.sendToDevices(user, SocketEventType.E2EE_DEVICE_TRUST_REQUESTED, null,
+                    Map.of("deviceId", deviceId), null, trusted::contains);
         }
         return proposed;
     }
 
+    public List<DeviceState> devices(UUID user) {
+        return repository.list(user);
+    }
+
+    public BackupStatus current(UUID user, UUID actor) {
+        return transactions.execute(status -> {
+            repository.lockUser(user);
+            owned(user, actor);
+            return new BackupStatus(repository.current(user), repository.replaced(user),
+                    repository.trusted(actor), repository.groups(user));
+        });
+    }
+
+    public Backup replace(UUID user, UUID actor, BackupWrite request) {
+        return transactions.execute(status -> {
+            repository.lockUser(user);
+            Device device = requireDevice(user, actor);
+            if (!E2eeBackupCrypto.validWrite(device, request)) throw invalid();
+            Backup backup = repository.current(user);
+            if (request.expectedRevision() != (backup == null ? 0 : backup.revision())) {
+                throw new ApiException(ErrorCode.E2EE_BACKUP_REVISION_CONFLICT,
+                        "Bản sao lưu đã thay đổi. Mở lại màn hình để tải bản mới.");
+            }
+            repository.replace(user, request.backup());
+            return request.backup();
+        });
+    }
+
+    public void approve(UUID user, UUID actor, UUID target, Approval proof) {
+        transactions.executeWithoutResult(status -> {
+            repository.lockUser(user);
+            Device source = requireDevice(user, actor);
+            Device proposed = owned(user, target);
+            if (repository.trusted(target) || !E2eeBackupCrypto.validApproval(source, proposed, proof)) throw pending();
+            repository.trust(target, actor, proof);
+        });
+        trusted(user, target);
+    }
+
+    public void recover(UUID user, UUID actor, UUID target, Recovery proof) {
+        transactions.executeWithoutResult(status -> {
+            repository.lockUser(user);
+            Device proposed = owned(user, target);
+            if (!target.equals(actor) || repository.trusted(target)
+                    || !E2eeBackupCrypto.validRecovery(proposed, repository.current(user), proof)) throw pending();
+            repository.trust(target, null, proof);
+        });
+        trusted(user, target);
+    }
+
+    public void revoke(UUID user, UUID actor, UUID target, Revocation proof) {
+        transactions.executeWithoutResult(status -> {
+            repository.lockUser(user);
+            if (!E2eeBackupCrypto.validRevocation(requireDevice(user, actor), owned(user, target), proof)) throw pending();
+            repository.revoke(target);
+        });
+        dispatcher.sendToUser(user, SocketEventType.E2EE_DEVICE_REVOKED, null, Map.of("deviceId", target), null);
+    }
+
+    private void trusted(UUID user, UUID target) {
+        dispatcher.sendToUser(user, SocketEventType.E2EE_DEVICE_TRUSTED, null, Map.of("deviceId", target), null);
+        requestKeys(user);
+    }
+
+    private void requestKeys(UUID user) {
+        for (UUID group : repository.groups(user)) notifyMembers(group, SocketEventType.E2EE_KEYS_REQUESTED);
+    }
+
     public Context context(UUID user, UUID device, UUID group, List<UUID> additionalUsers) {
         return transactions.execute(status -> {
+            requireDevice(user, device);
             var members = requireGroup(user, group, false);
             boolean admin = members.stream().anyMatch(m -> m.userId().equals(user) && m.role() == GroupMemberRole.ADMIN);
-            requireDevice(user, device);
             Set<UUID> users = new HashSet<>(members.stream().map(GroupDetailDto.Member::userId).toList());
             if (!additionalUsers.isEmpty() && !admin) throw new ApiException(ErrorCode.GROUP_ADMIN_REQUIRED, "Chỉ Admin nhóm được thêm người.");
             if (additionalUsers.size() > 99) throw invalid();
@@ -74,6 +148,7 @@ public class E2eeService {
 
     public void initialize(UUID user, UUID device, UUID group, Rotation rotation) {
         transactions.executeWithoutResult(status -> {
+            requireDevice(user, device);
             var members = requireGroup(user, group, true);
             UUID current = repository.activeEpoch(group);
             if (current != null) {
@@ -111,15 +186,20 @@ public class E2eeService {
 
     public void share(UUID user, UUID device, UUID group, Share request) {
         boolean changed = Boolean.TRUE.equals(transactions.execute(status -> {
-            var members = requireGroup(user, group, false);
             Device issuer = requireDevice(user, device);
+            var members = requireGroup(user, group, false);
             Set<UUID> allowed = new HashSet<>(repository.devices(members.stream().map(GroupDetailDto.Member::userId).toList())
                     .stream().map(Device::id).toList());
             Set<UUID> epochs = new HashSet<>(repository.epochs(group).stream().map(Epoch::id).toList());
             int inserted = 0;
             for (var envelope : request.envelopes()) {
                 validateEnvelope(group, envelope, issuer, allowed);
-                if (!epochs.contains(envelope.epochId()) || !repository.hasEnvelope(envelope.epochId(), device)) throw invalid();
+                if (!epochs.contains(envelope.epochId())) throw invalid();
+                // A restored device can bootstrap only its own envelope for an epoch already issued to its account.
+                if (!repository.hasEnvelope(envelope.epochId(), device)
+                        && !(device.equals(envelope.recipientDeviceId()) && repository.accountHasEnvelope(user, envelope.epochId()))) {
+                    throw invalid();
+                }
                 inserted += repository.insertEnvelope(envelope);
             }
             return inserted > 0;
@@ -136,6 +216,12 @@ public class E2eeService {
     }
 
     public Device requireDevice(UUID user, UUID id) {
+        Device device = owned(user, id);
+        if (!repository.trusted(id)) throw pending();
+        return device;
+    }
+
+    private Device owned(UUID user, UUID id) {
         var device = id == null ? null : repository.device(id);
         if (device == null || !device.userId().equals(user)) throw pending();
         return device;
@@ -154,6 +240,6 @@ public class E2eeService {
                 Map.of("conversationId", group), null);
     }
     private static ApiException invalid() { return new ApiException(ErrorCode.VALIDATION_ERROR, "Dữ liệu cấp khóa không hợp lệ."); }
-    private static ApiException pending() { return new ApiException(ErrorCode.E2EE_DEVICE_UNTRUSTED, "Thiết bị đang chờ cấp khóa nhóm."); }
+    private static ApiException pending() { return new ApiException(ErrorCode.E2EE_DEVICE_UNTRUSTED, "Thiết bị chưa được tin cậy. Mở Hồ sơ → Khóa E2EE để khôi phục hoặc chờ xác nhận."); }
     private static ApiException stale() { return new ApiException(ErrorCode.E2EE_EPOCH_STALE, "Khóa nhóm đã thay đổi. Tải lại nhóm rồi thử lại."); }
 }

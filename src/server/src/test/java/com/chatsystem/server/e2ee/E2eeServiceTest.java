@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import com.chatsystem.common.api.ErrorCode;
 import com.chatsystem.common.crypto.GroupCrypto;
+import com.chatsystem.common.crypto.E2eeBackupCrypto;
 import com.chatsystem.common.crypto.GroupCrypto.Identity;
 import com.chatsystem.common.dto.e2ee.E2eeModels.*;
 import com.chatsystem.common.dto.group.GroupRequests;
@@ -33,7 +34,83 @@ class E2eeServiceTest {
         when(repo.deviceExists(device.id())).thenReturn(true);
         assertThatThrownBy(() -> service.register(device.userId(), device.id(), changed)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> service.register(UUID.randomUUID(), device.id(), device)).isInstanceOf(ApiException.class);
-        verify(repo, never()).insertDevice(any());
+        verify(repo, never()).insertDevice(any(), anyBoolean());
+    }
+
+    @Test void trustAndRecoveryRequireCurrentProofAndTrustedWriters() {
+        var repo = mock(E2eeRepository.class);
+        var manager = mock(PlatformTransactionManager.class);
+        when(manager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
+        var service = new E2eeService(repo, mock(GroupRepository.class), manager, mock(SocketEventDispatcher.class));
+        var a = GroupCrypto.identity();
+        UUID user = a.device().userId(), actor = a.device().id();
+        var b = GroupCrypto.identity(user);
+        UUID target = b.device().id(), group = UUID.randomUUID();
+        service.register(user, actor, a.device());
+        verify(repo).insertDevice(a.device(), true);
+        when(repo.hasHistory(user)).thenReturn(true);
+        service.register(user, target, b.device());
+        verify(repo).insertDevice(b.device(), false);
+        when(repo.device(actor)).thenReturn(a.device());
+        when(repo.device(target)).thenReturn(b.device());
+        when(repo.trusted(actor)).thenReturn(true);
+        assertThatThrownBy(() -> service.context(user, target, group, List.of()))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.E2EE_DEVICE_UNTRUSTED));
+        assertThatThrownBy(() -> service.initialize(user, target, group, null)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.share(user, target, group, new Share(List.of()))).isInstanceOf(ApiException.class);
+        var approval = E2eeBackupCrypto.approve(a, b.device());
+        assertThatThrownBy(() -> service.approve(user, target, target, approval)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.approve(user, actor, target, E2eeBackupCrypto.approve(a, a.device())))
+                .isInstanceOf(ApiException.class);
+        service.approve(user, actor, target, approval);
+        verify(repo).trust(target, actor, approval);
+        var code = E2eeBackupCrypto.generateCode();
+        var write = E2eeBackupCrypto.seal(a, 0, code, Map.of());
+        assertThatThrownBy(() -> service.replace(user, target, write)).isInstanceOf(ApiException.class);
+        service.replace(user, actor, write);
+        when(repo.current(user)).thenReturn(write.backup());
+        assertThatThrownBy(() -> service.replace(user, actor, write))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.E2EE_BACKUP_REVISION_CONFLICT));
+        var contents = E2eeBackupCrypto.open(user, write.backup(), code);
+        var proof = E2eeBackupCrypto.recover(b, 1, contents);
+        assertThatThrownBy(() -> service.recover(user, target, target, E2eeBackupCrypto.recover(b, 2, contents)))
+                .isInstanceOf(ApiException.class);
+        service.recover(user, target, target, proof);
+        verify(repo).trust(target, null, proof);
+        when(repo.trusted(target)).thenReturn(true);
+        assertThatThrownBy(() -> service.recover(user, target, target, proof)).isInstanceOf(ApiException.class);
+        service.revoke(user, actor, target, E2eeBackupCrypto.revoke(a, b.device()));
+        verify(repo).revoke(target);
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "chatsystem.dbTests", matches = "true")
+    void postgresDeviceLifecycleAndRevisionRetention() {
+        var source = new DriverManagerDataSource(System.getProperty("chatsystem.test.db-url"),
+                System.getProperty("chatsystem.test.db-user", "chatsystem_test"), System.getProperty("chatsystem.test.db-password", ""));
+        var jdbc = new JdbcTemplate(source);
+        var repo = new E2eeRepository(jdbc);
+        var service = new E2eeService(repo, new GroupRepository(jdbc), new DataSourceTransactionManager(source),
+                mock(SocketEventDispatcher.class));
+        UUID user = user(jdbc);
+        var a = GroupCrypto.identity(user);
+        var b = GroupCrypto.identity(user);
+        var c = GroupCrypto.identity(user);
+        UUID actor = a.device().id(), target = b.device().id(), third = c.device().id();
+        for (var id : List.of(a, b, c)) service.register(user, id.device().id(), id.device());
+        assertThat(repo.devices(List.of(user))).containsExactly(a.device());
+        assertThat(service.current(user, target).trusted()).isFalse();
+        service.approve(user, actor, target, E2eeBackupCrypto.approve(a, b.device()));
+        service.revoke(user, actor, target, E2eeBackupCrypto.revoke(a, b.device()));
+        assertThatThrownBy(() -> service.requireDevice(user, target)).isInstanceOf(ApiException.class);
+        var code = E2eeBackupCrypto.generateCode();
+        var backup = service.replace(user, actor, E2eeBackupCrypto.seal(a, 0, code, Map.of()));
+        service.recover(user, third, third, E2eeBackupCrypto.recover(c, 1, E2eeBackupCrypto.open(user, backup, code)));
+        service.replace(user, third, E2eeBackupCrypto.seal(c, 1, E2eeBackupCrypto.generateCode(), Map.of()));
+        assertThat(service.current(user, third).current().revision()).isEqualTo(2);
+        assertThat(service.current(user, third).replaced()).extracting(Replaced::revision).containsExactly(1L);
+        assertThat(service.devices(user)).hasSize(3);
+        assertThat(repo.devices(List.of(user))).containsExactlyInAnyOrder(a.device(), c.device());
     }
 
     @Test
