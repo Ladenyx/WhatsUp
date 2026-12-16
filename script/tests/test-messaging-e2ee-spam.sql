@@ -444,6 +444,8 @@ SELECT pg_temp.expect_error('spam/review note must contain text',
     $$UPDATE spam_reports SET review_note=' ' WHERE id=pg_temp.id(6,101)$$, '23514');
 SELECT pg_temp.expect_error('spam/recorded review cannot occur at or after retention boundary',
     $$UPDATE spam_reports SET reviewed_at=received_at+interval '4320 hours' WHERE id=pg_temp.id(6,101)$$, '23514');
+-- Isolate the raw RESTRICT constraints; the separate lifecycle tests below exercise the new purge trigger.
+ALTER TABLE users DISABLE TRIGGER users_spam_purge_archive;
 SELECT pg_temp.expect_error('spam/target purge requires full report archival first',
     $$DELETE FROM users WHERE id=pg_temp.id(0,102)$$, '23001');
 SELECT pg_temp.expect_error('spam/context-only sender purge requires full report archival first',
@@ -452,6 +454,7 @@ SELECT pg_temp.expect_error('spam/reviewer purge requires full report archival f
     $$DELETE FROM users WHERE id=pg_temp.id(0,104)$$, '23001');
 SELECT pg_temp.expect_error('spam/reporter purge requires full report archival first',
     $$DELETE FROM users WHERE id=pg_temp.id(0,101)$$, '23001');
+ALTER TABLE users ENABLE TRIGGER users_spam_purge_archive;
 SELECT pg_temp.assert_true('spam/failed purge does not partly unlink source data',
     (SELECT sender_user_id=pg_temp.id(0,102) AND content_cipher IS NOT NULL FROM messages WHERE id=pg_temp.id(2,102)));
 
@@ -533,3 +536,5 @@ SELECT pg_temp.assert_true('messaging/integration preserves all shared fixture u
         WHERE id IN (pg_temp.id(0,1),pg_temp.id(0,2),pg_temp.id(0,3),pg_temp.id(0,4))));
 SELECT format('%s member-1 storage checks passed',count(*)) FROM db_checks
 WHERE label LIKE 'messaging/%' OR label LIKE 'e2ee/%' OR label LIKE 'spam/%';
+
+\ir test-spam-lifecycle.sql

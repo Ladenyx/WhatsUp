@@ -46,7 +46,7 @@ final class EvidenceConversationDialog {
     private EvidenceConversationDialog() {
     }
 
-    static Dialog<ButtonType> create(Window owner, ThemeManager themes, SpamModerationPreview preview,
+    static Dialog<ButtonType> create(Window owner, ThemeManager themes, SpamReportViewData preview,
                                      MockSpamReport report, String focusMessageId) {
         Dialog<ButtonType> dialog = new Dialog<>();
         if (owner != null) {
@@ -227,7 +227,7 @@ final class EvidenceConversationDialog {
         }
 
         Label counterForJump = counter;
-        Button jump = new Button("Tới tin bị báo cáo", FontIcon.of(Feather.FLAG, 12));
+        Button jump = new Button("Tin báo cáo", FontIcon.of(Feather.FLAG, 12));
         jump.setId("jumpToReported");
         jump.getStyleClass().add("evidence-jump-btn");
         jump.setOnAction(event -> {
@@ -263,7 +263,7 @@ final class EvidenceConversationDialog {
         return divider;
     }
 
-    private static HBox messageRow(SpamModerationPreview preview, MockSpamReport report,
+    private static HBox messageRow(SpamReportViewData preview, MockSpamReport report,
                                    MockSpamReport.Evidence item, boolean isGroup) {
         MockMessage msg = item.message();
         MockUser sender = preview.user(msg.senderId());

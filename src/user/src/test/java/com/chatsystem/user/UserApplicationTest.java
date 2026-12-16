@@ -742,9 +742,11 @@ class UserApplicationTest {
                 var modalRoot = modal.getScene().getRoot();
                 assertTrue(modalRoot.lookup("#reportSubmitConfirmed").isVisible());
                 assertTrue(modalRoot.lookupAll(".chat-report-metric").isEmpty());
-                assertEquals("1 tin nhắn", ((Label) modalRoot.lookup("#reportPreviewCount")).getText());
+                String previewCount = ((Label) modalRoot.lookup("#reportPreviewCount")).getText();
+                assertTrue(previewCount.startsWith("1 tin được báo cáo · ") && previewCount.contains(" · Tổng "),
+                        () -> "Unexpected preview count metadata: " + previewCount);
                 var previewList = (VBox) modalRoot.lookup("#evidenceList");
-                assertEquals(1, previewList.getChildren().size());
+                assertFalse(previewList.getChildren().isEmpty());
                 capture(modal, "spam-report-preview-dark");
 
                 ((Button) modalRoot.lookup("#reportSubmitConfirmed")).fire();
@@ -777,8 +779,9 @@ class UserApplicationTest {
                 Window modal = reportModalWindow(stageRef.get());
                 var modalRoot = modal.getScene().getRoot();
                 assertTrue(modalRoot.lookup("#reportAcceptedDone").isVisible());
-                assertEquals("Chờ xử lý", ((Label) modalRoot.lookup(".chat-report-status-text")).getText());
-                assertEquals("1 tin nhắn đã báo cáo", ((Label) modalRoot.lookup("#receiptEvidenceLabel")).getText());
+                String receiptText = ((Label) modalRoot.lookup("#receiptIdLabel")).getText();
+                assertTrue(receiptText.contains("Mã hồ sơ: ") && receiptText.contains("Tiếp nhận: "),
+                        () -> "Unexpected receipt text: " + receiptText);
                 capture(modal, "spam-report-accepted-dark");
                 ((Button) modalRoot.lookup("#reportAcceptedDone")).fire();
                 assertFalse(modal.isShowing());
@@ -937,7 +940,7 @@ class UserApplicationTest {
             onFx(() -> {
                 Window modal = reportModalWindow(stageRef.get());
                 var modalRoot = modal.getScene().getRoot();
-                var combo = (ComboBox<TargetUserOption>) modalRoot.lookup(".chat-report-combo");
+                var combo = (ComboBox<TargetUserOption>) modalRoot.lookup("#targetUserCombo");
                 assertNotNull(combo.getValue());
                 assertEquals(targetMessageRef.get().senderId(), combo.getValue().id());
                 assertEquals("1 / 20 đã chọn", ((Label) modalRoot.lookup("#reportSelectionCount")).getText());

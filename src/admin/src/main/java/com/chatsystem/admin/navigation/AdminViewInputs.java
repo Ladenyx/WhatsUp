@@ -25,15 +25,20 @@ public final class AdminViewInputs {
             Action action,
             String userId,
             AdminUserDetailDto detail,
-            Runnable onConfirmed
+            Runnable onConfirmed,
+            java.util.function.Supplier<java.util.concurrent.CompletableFuture<?>> operation
     ) implements ViewInput {
         public ConfirmAction {
             Objects.requireNonNull(action, "action");
             Objects.requireNonNull(userId, "userId");
         }
 
+        public ConfirmAction(Action action, String userId, AdminUserDetailDto detail, Runnable onConfirmed) {
+            this(action, userId, detail, onConfirmed, null);
+        }
+
         public ConfirmAction(Action action, String userId) {
-            this(action, userId, null, null);
+            this(action, userId, null, null, null);
         }
     }
 

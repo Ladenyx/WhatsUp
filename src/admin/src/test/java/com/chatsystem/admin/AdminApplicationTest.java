@@ -825,16 +825,17 @@ class AdminApplicationTest {
                 assertFalse(lockButton.isDisable());
 
                 var previewList = (VBox) root.lookup("#chatPreviewList");
-                var selectedEvidence = selectedReport.evidence().stream()
-                        .filter(MockSpamReport.Evidence::selected).toList();
-                assertFalse(selectedEvidence.isEmpty());
-                assertEquals(selectedEvidence.size(), previewList.getChildren().size());
-                for (int i = 0; i < selectedEvidence.size(); i++) {
-                    var evidence = selectedEvidence.get(i);
+                var allEvidence = selectedReport.evidence();
+                assertFalse(allEvidence.isEmpty());
+                assertEquals(allEvidence.size(), previewList.getChildren().size());
+                for (int i = 0; i < allEvidence.size(); i++) {
+                    var evidence = allEvidence.get(i);
                     var card = previewList.getChildren().get(i);
                     assertEquals(evidence.message().text(), ((Label) card.lookup(".admin-bubble-text")).getText());
-                    assertTrue(card.getStyleClass().contains("bubble-selected"));
-                    assertNotNull(card.lookup(".tag-selected"));
+                    assertTrue(card.getStyleClass().contains("admin-reported-card"));
+                    var tag = (Label) card.lookup(".tag-selected");
+                    assertNotNull(tag);
+                    assertEquals(evidence.selected(), tag.getText().startsWith("Tin bị báo cáo"));
                 }
                 var openEvidenceBtn = (Button) root.lookup("#openEvidenceConversation");
                 assertTrue(openEvidenceBtn.isVisible());
@@ -880,7 +881,7 @@ class AdminApplicationTest {
                 root.layout();
                 assertEquals("Bị khóa", ((Label) root.lookup("#reportedUserStatus")).getText());
                 assertTrue(lockButton.isDisable());
-                assertEquals("Tài khoản đã bị khóa", lockButton.getText());
+                assertEquals("Đã khóa", lockButton.getText());
                 assertEquals("Chờ xử lý", ((Label) root.lookup("#reportStatusBadge")).getText());
                 assertEquals(expectedPending, directory.getItems().size());
 
@@ -1068,8 +1069,9 @@ class AdminApplicationTest {
                 assertTrue(inspector.getContent().getLayoutBounds().getWidth()
                         <= inspector.getViewportBounds().getWidth() + 1);
                 assertWrappedTextFits((Label) root.lookup("#reportReason"));
-                var selectedBubble = root.lookup(".bubble-selected");
-                assertWrappedTextFits((Label) selectedBubble.lookup(".admin-bubble-text"));
+                var previewCard = root.lookup(".admin-reported-card");
+                assertNotNull(previewCard);
+                assertWrappedTextFits((Label) previewCard.lookup(".admin-bubble-text"));
                 capture(stage, "admin-spam-moderation-compact");
             } finally {
                 navigator.close();

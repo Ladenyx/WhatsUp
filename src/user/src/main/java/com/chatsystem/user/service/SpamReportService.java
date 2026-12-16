@@ -40,4 +40,9 @@ public interface SpamReportService {
      * Submits the confirmed report and returns the receipt.
      */
     ReportReceipt submitReport(ReportPreparation preparation);
+
+    default java.util.concurrent.CompletableFuture<ReportReceipt> submitReportAsync(ReportPreparation preparation) {
+        return java.util.concurrent.CompletableFuture.supplyAsync(() -> submitReport(preparation));
+    }
+
 }

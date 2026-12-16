@@ -38,6 +38,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
+      - name: Guard PostgreSQL bootstrap entrypoints
+        run: python script/tests/test-bootstrap-entrypoints.py
       - name: Configure an isolated Compose project
         shell: bash
         run: |
@@ -90,6 +92,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
+      - name: Guard PostgreSQL bootstrap entrypoints
+        run: python script/tests/test-bootstrap-entrypoints.py
       - name: Configure an isolated Windows server
         run: |
           "PGBIN=$(Join-Path $env:RUNNER_TEMP 'PostgreSQL 18\pgsql\bin')" >> $env:GITHUB_ENV

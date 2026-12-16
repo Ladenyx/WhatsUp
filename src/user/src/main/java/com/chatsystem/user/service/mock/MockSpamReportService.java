@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 /**
@@ -218,6 +219,11 @@ public final class MockSpamReportService implements SpamReportService {
     @Override
     public ReportReceipt submitReport(ReportPreparation preparation) {
         return new ReportReceipt("RPT-20261118-001", "18/11/2026, 14:40", "PENDING");
+    }
+
+    @Override
+    public CompletableFuture<ReportReceipt> submitReportAsync(ReportPreparation preparation) {
+        return CompletableFuture.completedFuture(submitReport(preparation));
     }
 
     private Optional<MockConversation> findConversation(String conversationId) {
