@@ -40,6 +40,7 @@ import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.*;
+import javafx.stage.Popup;
 import javafx.util.Duration;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -64,6 +65,7 @@ public final class DirectChatWorkspace {
     private HBox footer;
     private ToggleButton allFilter;
     private Dialog<ButtonType> peerDialog;
+    private Popup reactionPicker;
     private boolean selectionMode;
     private final HBox normalHeader;
     private final HBox selectionHeader;
@@ -298,6 +300,7 @@ public final class DirectChatWorkspace {
         newMessagesPending = false;
         searchDebounce.stop();
         navigator.closePopover();
+        closeReactionPicker();
         service.removeListener(listener);
         if (peerDialog != null) peerDialog.close();
         tasks.cancelAll();
@@ -412,6 +415,7 @@ public final class DirectChatWorkspace {
         draft.setDisable(true);
         draft.textProperty().addListener((obs, old, value) -> {
             navigator.closePopover();
+            closeReactionPicker();
             updateActions();
         });
         draft.setOnKeyPressed(event -> {
@@ -634,6 +638,7 @@ public final class DirectChatWorkspace {
         historyLoader.reset();
         navigator.closeDrawer();
         navigator.closePopover();
+        closeReactionPicker();
         title.setText(summary == null ? "Hội thoại " + conversation : summary.title());
         messages.clear();
         selectedMessageIds.clear(); selectionMode = false;
@@ -1169,6 +1174,7 @@ public final class DirectChatWorkspace {
     private Node messageRow(MessageDto message, UUID user) {
         String sender = senderName(message.senderUserId(), user);
         var display = new ChatMessageRow.Message(message.id().toString(), Objects.toString(service.messageText(message), "Tin đã thu hồi"), message.createdAt(), message.state());
+        boolean canReact = message.state().isAcceptedByServer() && message.recalledAt() == null && !permissionDenied;
         var row = new ChatMessageRow(display, sender, user.equals(message.senderUserId()),
                 button -> messageMenu(button, message), selectionMode && message.state().isAcceptedByServer(),
                 selectedMessageIds.contains(message.id()), checked -> {
@@ -1180,7 +1186,8 @@ public final class DirectChatWorkspace {
                     if (checked) selectedMessageIds.add(message.id());
                     else selectedMessageIds.remove(message.id());
                     updateActions();
-                }, message.reactions(), emoji -> toggleReaction(message, emoji));
+                }, message.reactions(), emoji -> toggleReaction(message, emoji),
+                canReact ? button -> showReactionPicker(button, message) : null);
         row.setId("message-" + message.id());
         if (message.id().equals(highlightedMessage)) row.getStyleClass().add("chat-search-highlight");
         var check = row.lookup(".chat-message-checkbox"); if (check != null) check.setId("select-message-" + message.id());
@@ -1195,6 +1202,55 @@ public final class DirectChatWorkspace {
         selectionMode = false; selectedMessageIds.clear(); updateActions(); renderMessages(false);
     }
 
+    private void closeReactionPicker() {
+        if (reactionPicker != null) {
+            reactionPicker.hide();
+            reactionPicker = null;
+        }
+    }
+
+    private void showReactionPicker(Button anchor, MessageDto message) {
+        closeReactionPicker();
+        if (!active || permissionDenied || !message.conversationId().equals(selected) || anchor.getScene() == null) return;
+        var picker = new Popup();
+        picker.setAutoHide(true);
+        var options = new HBox(2);
+        options.setAlignment(Pos.CENTER);
+        navigator.themes().apply(options);
+        options.getStylesheets().addAll(
+                UserApplication.class.getResource("/com/chatsystem/user/css/chat-tokens.css").toExternalForm(),
+                UserApplication.class.getResource("/com/chatsystem/user/css/chat.css").toExternalForm());
+        options.getStyleClass().add("chat-reaction-picker");
+        for (String emoji : List.of("❤️", "😂", "😮", "😢", "😡", "👍")) {
+            Button option = new Button();
+            option.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+            option.setGraphic(ChatMessageRow.reactionGraphic(emoji, 17));
+            option.setFocusTraversable(false);
+            option.getStyleClass().add("chat-reaction-option");
+            if (message.reactions().stream().anyMatch(r -> r.emoji().equals(emoji) && r.reactedByMe())) {
+                option.getStyleClass().add("is-reacted");
+            }
+            option.setAccessibleText("Thả cảm xúc " + emoji);
+            option.setOnAction(event -> {
+                closeReactionPicker();
+                toggleReaction(message, emoji);
+            });
+            options.getChildren().add(option);
+        }
+        picker.getContent().add(options);
+        picker.setOnHidden(event -> { if (reactionPicker == picker) reactionPicker = null; });
+        options.applyCss();
+        options.layout();
+        double width = options.prefWidth(-1);
+        double height = options.prefHeight(-1);
+        var bounds = anchor.localToScreen(anchor.getLayoutBounds());
+        var win = anchor.getScene().getWindow();
+        double x = Math.max(win.getX() + 12, Math.min(bounds.getCenterX() - width / 2, win.getX() + win.getWidth() - width - 12));
+        double y = Math.max(win.getY() + 12, bounds.getMinY() - height - 6);
+        reactionPicker = picker;
+        picker.show(anchor, x, y);
+    }
+
     private void toggleReaction(MessageDto message, String emoji) {
         if (!active || permissionDenied || !message.conversationId().equals(selected)) return;
         tasks.track(service.toggleReaction(selected, message.id(), emoji)).whenComplete((result, error) -> {
@@ -1205,24 +1261,12 @@ public final class DirectChatWorkspace {
     }
 
     private void messageMenu(Button anchor, MessageDto message) {
+        closeReactionPicker();
         var choose = new MenuItem("Chọn nhiều tin");
         choose.setOnAction(event -> { selectionMode = true; selectedMessageIds.add(message.id()); updateActions(); renderMessages(false); });
         var remove = new MenuItem("Xóa phía mình"); remove.setOnAction(event -> confirmDelete(List.of(message.id())));
         var menu = new ContextMenu(choose, remove); anchor.setContextMenu(menu);
         menu.getStyleClass().add("chat-message-menu");
-        if (message.state().isAcceptedByServer() && message.recalledAt() == null && !permissionDenied) {
-            var options = new HBox(2);
-            for (String emoji : ToggleReactionRequest.EMOJIS) {
-                Button option = new Button(emoji);
-                option.getStyleClass().add("chat-reaction-option");
-                option.setOnAction(event -> {
-                    menu.hide();
-                    toggleReaction(message, emoji);
-                });
-                options.getChildren().add(option);
-            }
-            menu.getItems().addFirst(new CustomMenuItem(options, false));
-        }
         if (!message.state().isAcceptedByServer()) { choose.setDisable(true); remove.setDisable(true); }
         UUID self = service.session().sessionInfo().map(info -> info.user().id()).orElse(null);
         boolean canReport = message.senderUserId() != null

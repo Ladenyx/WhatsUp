@@ -9,10 +9,12 @@ import java.util.List;
 import java.time.format.DateTimeFormatter;
 import java.util.function.Consumer;
 import javafx.css.PseudoClass;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.MouseButton;
@@ -21,6 +23,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.SVGPath;
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 
@@ -63,6 +66,14 @@ public final class ChatMessageRow extends HBox {
     public ChatMessageRow(Message message, String sender, boolean outgoing, Consumer<Button> onMoreAction,
                           boolean selectionMode, boolean selected, Consumer<Boolean> onToggleSelect,
                           List<MessageReactionDto> reactions, Consumer<String> onSelectReaction) {
+        this(message, sender, outgoing, onMoreAction, selectionMode, selected, onToggleSelect,
+                reactions, onSelectReaction, null);
+    }
+
+    public ChatMessageRow(Message message, String sender, boolean outgoing, Consumer<Button> onMoreAction,
+                          boolean selectionMode, boolean selected, Consumer<Boolean> onToggleSelect,
+                          List<MessageReactionDto> reactions, Consumer<String> onSelectReaction,
+                          Consumer<Button> onReactAction) {
         this.message = message;
         this.outgoing = outgoing;
         this.onToggleSelect = onToggleSelect;
@@ -101,7 +112,21 @@ public final class ChatMessageRow extends HBox {
             moreButton.setTooltip(new Tooltip("Thao tác tin nhắn"));
             moreButton.setOnAction(event -> onMoreAction.accept(moreButton));
 
-            HBox bubbleWithMore = outgoing ? new HBox(8, moreButton, bubble) : new HBox(8, bubble, moreButton);
+            HBox bubbleWithMore;
+            if (!recalled && onReactAction != null) {
+                Button reactButton = new Button();
+                reactButton.getStyleClass().addAll("chat-message-more", "chat-message-react");
+                reactButton.setGraphic(FontIcon.of(Feather.SMILE, 15));
+                reactButton.setMinWidth(Region.USE_PREF_SIZE);
+                reactButton.setAccessibleText("Thả cảm xúc");
+                reactButton.setTooltip(new Tooltip("Thả cảm xúc"));
+                reactButton.setOnAction(event -> onReactAction.accept(reactButton));
+                bubbleWithMore = outgoing
+                        ? new HBox(4, moreButton, reactButton, bubble)
+                        : new HBox(4, bubble, reactButton, moreButton);
+            } else {
+                bubbleWithMore = outgoing ? new HBox(8, moreButton, bubble) : new HBox(8, bubble, moreButton);
+            }
             bubbleWithMore.setAlignment(outgoing ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
             bubbleWithMore.setMinWidth(0);
             messageContent = bubbleWithMore;
@@ -123,13 +148,23 @@ public final class ChatMessageRow extends HBox {
             bar.setAlignment(outgoing ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
             bar.getStyleClass().add("chat-reaction-bar");
             for (var reaction : reactions) {
-                Button chip = new Button(reaction.emoji() + " " + reaction.count());
+                Node icon = reactionGraphic(reaction.emoji(), 13);
+                Label count = new Label(Integer.toString(reaction.count()));
+                count.getStyleClass().add("chat-reaction-count");
+                HBox chipBody = new HBox(4, icon, count);
+                chipBody.setAlignment(Pos.CENTER);
+                Button chip = new Button();
+                chip.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+                chip.setGraphic(chipBody);
+                chip.setFocusTraversable(false);
+                chip.setAccessibleText(reaction.emoji() + " " + reaction.count());
                 chip.getStyleClass().add("chat-reaction-chip");
                 if (reaction.reactedByMe()) chip.getStyleClass().add("is-reacted");
                 chip.setDisable(selectionMode || onSelectReaction == null);
                 chip.setOnAction(event -> onSelectReaction.accept(reaction.emoji()));
                 bar.getChildren().add(chip);
             }
+            VBox.setMargin(bar, new Insets(-2, 0, 0, 0));
             content.getChildren().add(bar);
         }
         String status = outgoing && !recalled ? " · " + deliveryLabel(message.state()) : "";
@@ -239,6 +274,28 @@ public final class ChatMessageRow extends HBox {
             current = current.getParent();
         }
         return false;
+    }
+
+    /** Renders a reaction emoji glyph, keeping hearts vibrant red across platforms. */
+    public static Node reactionGraphic(String emoji, double size) {
+        if ("❤️".equals(emoji)) {
+            SVGPath shape = new SVGPath();
+            shape.setContent("M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3"
+                    + "c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5"
+                    + "c0 3.78-3.4 6.86-8.55 11.54L12 21.35z");
+            Region heart = new Region();
+            heart.setShape(shape);
+            double height = Math.round(size * 0.92);
+            heart.setMinSize(size, height);
+            heart.setPrefSize(size, height);
+            heart.setMaxSize(size, height);
+            heart.setMouseTransparent(true);
+            heart.getStyleClass().add("chat-reaction-heart-shape");
+            return heart;
+        }
+        Label icon = new Label(emoji);
+        icon.getStyleClass().add("chat-reaction-emoji");
+        return icon;
     }
 
     private static String deliveryLabel(MessageDeliveryState state) {
