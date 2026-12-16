@@ -199,7 +199,7 @@ Extra features or techniques the team wants to highlight in the report's self-ev
 | ID | Idea | Status |
 |----|------|:------:|
 | E-01 | Message receipts (stored → delivered → read), unread badges and unread filter | ✅ |
-| E-02 | Live typing indicators in the conversation and sidebar | On `feature/e02-typing-indicator`, pending merge |
+| E-02 | [Live typing indicators in the conversation and sidebar](docs/architecture/contracts/socket-protocol.md#e-02--chỉ-báo-nhập-tin) | ✅ |
 | E-03 | Six emoji reactions with live updates in direct and E2EE group chats | ✅ |
 
 For existing databases, apply [migration 03](script/migrations/03-receipts-and-reactions.sql)
