@@ -22,8 +22,6 @@
                 </StackPane>
                 <Label text="Thiết lập và khôi phục khóa E2EE" styleClass="key-title"
                        wrapText="true" textAlignment="CENTER"/>
-                <Label text="Mã khôi phục 128 bit giúp bạn mở lại lịch sử trò chuyện khi đổi thiết bị."
-                       styleClass="secondary-text" wrapText="true" textAlignment="CENTER"/>
 
                 <Label fx:id="backupInfo" styleClass="secondary-text" wrapText="true" textAlignment="CENTER"/>
                 <VBox fx:id="choices" alignment="CENTER" spacing="12">
