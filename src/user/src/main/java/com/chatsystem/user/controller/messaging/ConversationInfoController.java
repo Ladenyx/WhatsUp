@@ -11,6 +11,7 @@ import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.user.UserApplication;
 import com.chatsystem.user.UserViews;
 import com.chatsystem.user.service.UserChatService;
+import com.chatsystem.user.service.UserRelationshipService;
 import com.chatsystem.common.dto.group.GroupDetailDto;
 import com.chatsystem.common.domain.GroupMemberRole;
 import com.chatsystem.common.domain.ConversationType;
@@ -97,6 +98,7 @@ public final class ConversationInfoController implements ViewController {
     private UserChatService liveService;
     private UUID liveGroupId;
     private Runnable clearLiveHistory;
+    private Runnable reportLiveSpam;
     private AsyncViewLoader<UUID, GroupDetailDto> liveLoader;
     private UiTaskScope liveTasks;
     private final Label liveFeedback = new Label();
@@ -109,6 +111,10 @@ public final class ConversationInfoController implements ViewController {
     @FXML
     private void initialize() {
         back.managedProperty().bind(back.visibleProperty());
+        liveFeedback.getStyleClass().setAll("label", "chat-caption");
+        liveFeedback.setWrapText(true);
+        liveFeedback.managedProperty().bind(liveFeedback.visibleProperty());
+        liveFeedback.visibleProperty().bind(liveFeedback.textProperty().isNotEmpty());
         conversationSearchField.textProperty().addListener((observable, old, query) -> {
             if (search != null) {
                 renderResults(query);
@@ -121,6 +127,7 @@ public final class ConversationInfoController implements ViewController {
         this.navigator = navigator;
         if (UserApplication.isLiveMode() && input instanceof UserViewInputs.Conversation details) {
             clearLiveHistory = details.clearHistory();
+            reportLiveSpam = details.reportSpam();
             if (details.summary().type() == ConversationType.GROUP) enterLive(details.summary().id());
             else {
                 liveGroupId = null;
@@ -145,6 +152,12 @@ public final class ConversationInfoController implements ViewController {
         if (liveService != null) liveService.removeListener(liveListener);
         if (liveLoader != null) liveLoader.close();
         if (liveTasks != null) liveTasks.close();
+        liveService = null;
+        liveLoader = null;
+        liveTasks = null;
+        liveGroupId = null;
+        clearLiveHistory = null;
+        reportLiveSpam = null;
         navigator = null;
     }
 
@@ -199,9 +212,6 @@ public final class ConversationInfoController implements ViewController {
         Label notice = new Label("Tin nhắn được mã hóa đầu cuối. Thành viên bị xóa sẽ không nhận tin nhắn mới.");
         notice.setWrapText(true); notice.getStyleClass().add("chat-caption");
         profile.getChildren().add(notice);
-        liveFeedback.getStyleClass().setAll("label", "chat-caption"); liveFeedback.setWrapText(true);
-        liveFeedback.managedProperty().bind(liveFeedback.visibleProperty());
-        liveFeedback.visibleProperty().bind(liveFeedback.textProperty().isNotEmpty());
         liveFeedback.setText("");
         Button rename = new Button("Đổi tên nhóm");
         rename.setId("renameConversationGroup");
@@ -259,7 +269,8 @@ public final class ConversationInfoController implements ViewController {
         }
         var members = new VBox(8, count, add, memberRows); members.getStyleClass().add("chat-drawer-section");
         var clear = action("clearConversationHistory", "fth-trash-2", "Xóa lịch sử phía mình", false, clearLiveHistory);
-        var management = new VBox(8, sectionLabel("Quản lý nhóm"), rename, clear, liveFeedback);
+        var report = action("reportConversation", "fth-flag", "Báo cáo spam", true, reportLiveSpam);
+        var management = new VBox(8, sectionLabel("Quản lý nhóm"), rename, clear, report, liveFeedback);
         management.getStyleClass().add("chat-drawer-section");
         infoContent.getChildren().setAll(profile, members, management);
         infoContent.setDisable(false);
@@ -301,6 +312,9 @@ public final class ConversationInfoController implements ViewController {
     }
 
     private void renderLiveDirect(UserViewInputs.Conversation details) {
+        if (liveTasks != null) liveTasks.close();
+        liveTasks = new UiTaskScope();
+        liveFeedback.setText("");
         var summary = details.summary();
         boolean online = summary.peerPresence() == PresenceStatus.ONLINE;
         var avatar = new ConversationAvatar();
@@ -311,18 +325,69 @@ public final class ConversationInfoController implements ViewController {
         status.setGraphic(new FontIcon("fth-circle"));
         status.setGraphicTextGap(6);
         var identity = conversationIdentity(avatar, summary.title(), status, details.findMessages());
+        UUID peerUserId = summary.peerUserId();
+        Button blockButton = action("blockConversationPeer", "fth-slash", "Chặn người dùng", true, null);
+        if (peerUserId != null) {
+            blockButton.setDisable(false);
+            blockButton.setOnAction(event -> confirmBlockPeer(peerUserId, summary.title(), blockButton));
+        }
         var buttons = new VBox(4,
-                action("blockConversationPeer", "fth-slash", "Chặn người dùng", true, null),
+                blockButton,
                 action("clearConversationHistory", "fth-trash-2", "Xóa lịch sử phía mình", false, details.clearHistory()),
                 action("selectMessages", "fth-check-square", "Chọn nhiều tin", false, details.selectMessages()),
-                action("reportConversation", "fth-flag", "Báo cáo spam", true, null));
-        var options = new VBox(8, sectionLabel("Tùy chọn hội thoại"), buttons);
+                action("reportConversation", "fth-flag", "Báo cáo spam", true, details.reportSpam()));
+        var options = new VBox(8, sectionLabel("Tùy chọn hội thoại"), buttons, liveFeedback);
         options.getStyleClass().add("chat-drawer-section");
         drawerLayout.setCenter(infoPane);
         heading.setText("Thông tin đoạn chat");
         back.setVisible(false);
         infoContent.getChildren().setAll(identity, options);
         infoContent.setDisable(false);
+    }
+
+    private void confirmBlockPeer(UUID peerUserId, String peerTitle, Button blockButton) {
+        showConfirmDialog(
+                "blockPeerConfirmDialog",
+                "Chặn " + peerTitle + "?",
+                "blockPeerConfirmTitle",
+                "blockPeerConfirmClose",
+                "Hủy tình bạn và lời mời. Hai bên không thể nhắn tin riêng hay kết bạn.",
+                "blockPeerConfirmCancel",
+                "Hủy",
+                "blockPeerConfirmSubmit",
+                "Chặn",
+                "chat-danger-solid",
+                () -> blockLivePeer(peerUserId, peerTitle, blockButton));
+    }
+
+    private void blockLivePeer(UUID peerUserId, String peerTitle, Button blockButton) {
+        if (navigator == null) return;
+        var auth = UserApplication.getAuthService(navigator)
+                .filter(a -> a.sessionStore().isAuthenticated());
+        if (auth.isEmpty()) {
+            liveFeedback.setText("Cần đăng nhập lại.");
+            return;
+        }
+        infoContent.setDisable(true);
+        liveFeedback.setText("");
+        liveTasks.track(UserRelationshipService.forWindow(navigator).block(peerUserId))
+                .whenComplete((blocked, error) -> Platform.runLater(() -> {
+                    if (navigator == null) return;
+                    infoContent.setDisable(false);
+                    if (error != null) {
+                        var failure = LoadFailure.fromThrowable(error);
+                        if (failure.isSessionExpired()) {
+                            UserApplication.closeChatSession();
+                            navigator.reset(UserViews.SIGN_IN);
+                            return;
+                        }
+                        liveFeedback.setText(failure.message());
+                        return;
+                    }
+                    blockButton.setDisable(true);
+                    blockButton.setText("Đã chặn người dùng");
+                    liveFeedback.setText("Đã chặn " + peerTitle + ". Bạn có thể bỏ chặn trong Danh bạ.");
+                }));
     }
 
     private VBox conversationIdentity(ConversationAvatar avatar, String name, Label status, Runnable findMessages) {

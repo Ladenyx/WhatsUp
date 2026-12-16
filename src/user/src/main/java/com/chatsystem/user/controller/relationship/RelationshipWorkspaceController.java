@@ -14,7 +14,11 @@ public final class RelationshipWorkspaceController implements ViewController {
 
     @Override
     public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
-        if (UserApplication.getAuthService(navigator).isPresent()) UserRelationshipService.forWindow(navigator);
+        if (UserApplication.getAuthService(navigator)
+                .filter(auth -> auth.sessionStore().isAuthenticated())
+                .isPresent()) {
+            UserRelationshipService.forWindow(navigator);
+        }
         chatContentController.onEnter(navigator, view, input);
     }
 

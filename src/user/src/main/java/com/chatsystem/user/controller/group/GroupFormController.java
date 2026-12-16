@@ -8,6 +8,7 @@ import com.chatsystem.desktop.navigation.ViewInput;
 import com.chatsystem.desktop.navigation.ViewNavigator;
 import com.chatsystem.user.UserViews;
 import com.chatsystem.user.UserApplication;
+import com.chatsystem.user.navigation.UserViewInputs;
 import com.chatsystem.user.service.UserChatService;
 import com.chatsystem.common.dto.group.GroupDetailDto;
 import com.chatsystem.desktop.async.LoadFailure;
@@ -24,6 +25,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import javafx.beans.binding.Bindings;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
@@ -83,6 +85,7 @@ public final class GroupFormController implements DialogViewController {
     private boolean liveActive;
     private boolean liveLoading;
     private boolean liveBusy;
+    private List<String> pendingPreselectedIds = List.of();
 
     @FXML
     private void initialize() {
@@ -97,6 +100,9 @@ public final class GroupFormController implements DialogViewController {
     public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
         var settings = input instanceof Input context ? context
                 : new Input(view.equals(UserViews.ASSIGN_SUCCESSOR_ADMIN) ? Mode.SUCCESSOR : Mode.CREATE, "");
+        pendingPreselectedIds = input instanceof UserViewInputs.CreateGroup createGroup
+                ? createGroup.preselectedUserIds()
+                : List.of();
         mode = settings.mode();
         conversationId = settings.conversationId() == null ? "" : settings.conversationId();
         heading.setText(switch (mode) {
@@ -159,6 +165,10 @@ public final class GroupFormController implements DialogViewController {
                 .toList();
         for (MockUser user : allCandidates) {
             usersById.put(user.id(), user);
+        }
+        if (!pendingPreselectedIds.isEmpty()) {
+            pendingPreselectedIds.stream().filter(usersById::containsKey).forEach(selectedUserIds::add);
+            pendingPreselectedIds = List.of();
         }
         int visibleRows = Math.clamp(allCandidates.size(), 1, 3);
         candidateScroll.setPrefViewportHeight(visibleRows * 56.0 + (visibleRows - 1) * 8.0);
@@ -305,6 +315,7 @@ public final class GroupFormController implements DialogViewController {
         creationId = UUID.randomUUID();
         onSaved = input.onSaved();
         selectedUserIds.clear();
+        memberSearchField.clear();
         submitButton = null;
         groupNameField.clear();
         nameSection.setVisible(mode == Mode.CREATE || mode == Mode.RENAME);
@@ -341,6 +352,13 @@ public final class GroupFormController implements DialogViewController {
             }
             if (mode == Mode.RENAME) groupNameField.setText(liveGroup.name());
             liveCandidates = users;
+            if (!pendingPreselectedIds.isEmpty()) {
+                Set<String> validCandidateIds = users.stream()
+                        .map(user -> user.userId().toString())
+                        .collect(Collectors.toSet());
+                pendingPreselectedIds.stream().filter(validCandidateIds::contains).forEach(selectedUserIds::add);
+                pendingPreselectedIds = List.of();
+            }
             candidateScroll.setPrefViewportHeight(Math.clamp(users.size(), 1, 3) * 64.0);
             renderLiveCandidates(memberSearchField.getText());
             updateFormState();
@@ -397,6 +415,7 @@ public final class GroupFormController implements DialogViewController {
     @Override
     public void onLeave() {
         liveActive = false;
+        pendingPreselectedIds = List.of();
         if (liveTasks != null) liveTasks.close();
     }
 

@@ -6,6 +6,8 @@ import com.chatsystem.common.domain.PresenceStatus;
 import com.chatsystem.common.domain.ConversationType;
 import com.chatsystem.common.dto.group.GroupDetailDto;
 import com.chatsystem.user.controller.group.GroupFormController;
+import com.chatsystem.user.controller.report.SpamReportController;
+import com.chatsystem.user.messaging.LiveConversationCatalog;
 import com.chatsystem.user.navigation.UserViewInputs;
 import com.chatsystem.common.dto.messaging.*;
 import com.chatsystem.common.dto.ai.*;
@@ -48,6 +50,7 @@ public final class DirectChatWorkspace {
     private final ConversationAvatar avatar;
     private final Button infoButton;
     private final ToggleButton groupFilter;
+    private ToggleButton allFilter;
     private Dialog<ButtonType> peerDialog;
     private boolean selectionMode;
     private final HBox normalHeader;
@@ -58,6 +61,7 @@ public final class DirectChatWorkspace {
     private TitledPane messageSearch;
     private final UserChatService service;
     private final ViewNavigator navigator;
+    private final LiveConversationCatalog reportCatalog;
     private final VBox sidebar;
     private final BorderPane chat;
     private final ListView<ConversationSummaryDto> conversations;
@@ -163,6 +167,14 @@ public final class DirectChatWorkspace {
 
         this.service = Objects.requireNonNull(service);
         this.navigator = navigator;
+        this.reportCatalog = new LiveConversationCatalog(
+                () -> service.session().sessionInfo().map(info -> info.user().id()).orElse(null),
+                () -> service.session().sessionInfo().map(info -> info.user().fullName()).orElse("Bạn"),
+                summaries::values,
+                () -> selected,
+                messages::values,
+                service::searchableText,
+                this::reportUserDisplayName);
         listLoader = new AsyncViewLoader<>(() -> service.session().sessionToken().orElse(null), page -> false,
                 this::onConversations);
         historyLoader = new AsyncViewLoader<>(() -> service.session().sessionToken().orElse(null), page -> false,
@@ -266,7 +278,7 @@ public final class DirectChatWorkspace {
         summaries.clear();
         selectedMessageIds.clear();
         searchHits.clear();
-        draft.clear(); selected = null; showConversation();
+        draft.clear(); selected = null; selectAfterRefresh = null; showConversation();
     }
 
     private void buildSidebar() {
@@ -278,8 +290,8 @@ public final class DirectChatWorkspace {
         conversationFilter.textProperty().addListener((obs, old, value) -> renderConversations());
         var unread = node(workspace, "unreadFilter", ToggleButton.class);
         unread.setDisable(true); unread.setTooltip(new Tooltip("Trạng thái chưa đọc chưa được hỗ trợ"));
-        var all = node(workspace, "allFilter", ToggleButton.class); all.setSelected(true);
-        all.setOnAction(event -> renderConversations());
+        allFilter = node(workspace, "allFilter", ToggleButton.class); allFilter.setSelected(true);
+        allFilter.setOnAction(event -> renderConversations());
         groupFilter.setOnAction(event -> renderConversations());
         groupFilter.setVisible(true);
         groupFilter.managedProperty().bind(groupFilter.visibleProperty());
@@ -488,7 +500,32 @@ public final class DirectChatWorkspace {
                     selectionMode = true;
                     updateActions();
                     renderMessages(false);
+                },
+                () -> {
+                    if (active && conversation.equals(selected)) openSpamReport(List.of());
                 }), true);
+    }
+
+    private String reportUserDisplayName(UUID userId) {
+        if (userId == null) return "Thành viên";
+        var self = service.session().sessionInfo().map(info -> info.user()).orElse(null);
+        if (self != null && userId.equals(self.id())) return self.fullName();
+        String groupMember = groupMemberNames.get(userId);
+        if (groupMember != null && !groupMember.isBlank()) return groupMember;
+        var summary = selected == null ? null : summaries.get(selected);
+        if (summary != null && summary.type() == ConversationType.DIRECT && userId.equals(summary.peerUserId())) {
+            return summary.title();
+        }
+        return selectedGroup ? "Thành viên cũ" : title.getText();
+    }
+
+    private void openSpamReport(List<String> preselectedMessageIds) {
+        var summary = selected == null ? null : summaries.get(selected);
+        if (!active || summary == null) return;
+        navigator.showModal(UserViews.REPORT_SPAM,
+                new SpamReportController.ReportContext(summary.id().toString(), summary.title(),
+                        reportCatalog, preselectedMessageIds),
+                true);
     }
 
     public void openPeer(UUID peerId, String username) {
@@ -532,7 +569,19 @@ public final class DirectChatWorkspace {
         if (selectAfterRefresh != null && summaries.containsKey(selectAfterRefresh)) {
             var row = summaries.get(selectAfterRefresh);
             selectAfterRefresh = null;
+            if (!conversations.getItems().contains(row)) {
+                if (!row.encrypted() && groupFilter.isSelected()) {
+                    allFilter.setSelected(true);
+                }
+                if (!conversationFilter.getText().isEmpty()) {
+                    conversationFilter.clear();
+                }
+                renderConversations();
+            }
             conversations.getSelectionModel().select(row);
+            if (!row.id().equals(selected)) {
+                select(row.id());
+            }
         }
     }
 
@@ -918,6 +967,19 @@ public final class DirectChatWorkspace {
         var remove = new MenuItem("Xóa phía mình"); remove.setOnAction(event -> confirmDelete(List.of(message.id())));
         var menu = new ContextMenu(choose, remove); anchor.setContextMenu(menu);
         if (!message.state().isAcceptedByServer()) { choose.setDisable(true); remove.setDisable(true); }
+        UUID self = service.session().sessionInfo().map(info -> info.user().id()).orElse(null);
+        boolean canReport = message.senderUserId() != null
+                && !Objects.equals(self, message.senderUserId())
+                && message.state().isAcceptedByServer()
+                && message.recalledAt() == null
+                && message.state() != MessageDeliveryState.RECALLED
+                && service.searchableText(message).filter(text -> !text.isEmpty()).isPresent();
+        if (canReport) {
+            var report = new MenuItem("Báo cáo");
+            report.setId("messageActionReport");
+            report.setOnAction(event -> openSpamReport(List.of(message.id().toString())));
+            menu.getItems().add(report);
+        }
         menu.show(anchor, javafx.geometry.Side.BOTTOM, 0, 4);
     }
 
@@ -995,7 +1057,9 @@ public final class DirectChatWorkspace {
             feedback.setText(""); refreshConversations(null);
             if (selected != null) loadLatest();
         }
-        if ((event.eventType() == SocketEventType.PRESENCE_CHANGED || event.eventType() == SocketEventType.PRESENCE_SNAPSHOT)
+        if ((event.eventType() == SocketEventType.PRESENCE_CHANGED
+                || event.eventType() == SocketEventType.PRESENCE_SNAPSHOT
+                || event.eventType() == SocketEventType.BLOCK_UPDATED)
                 && !refreshingList) refreshConversations(null);
     }
 

@@ -139,12 +139,18 @@ public final class UserChatService implements AutoCloseable {
     public CompletableFuture<JsonNode> deleteForSelf(UUID conversation, List<UUID> messageIds) {
         return rest.postAsync("/api/v1/conversations/" + conversation + "/messages/delete-for-self",
                 new DeleteMessagesForSelfRequest(messageIds), JsonNode.class).thenApply(result -> {
-                    encryption.forgetMessages(conversation, messageIds); return result;
+                    var current = encryption;
+                    if (current != null) current.forgetMessages(conversation, messageIds);
+                    return result;
                 });
     }
 
     public CompletableFuture<Void> clearHistory(UUID conversation, UUID throughMessageId) {
-        return rest.deleteAsync("/api/v1/conversations/" + conversation + "/history?throughMessageId=" + throughMessageId).thenRun(() -> encryption.clearPlaintext(conversation));
+        return rest.deleteAsync("/api/v1/conversations/" + conversation + "/history?throughMessageId=" + throughMessageId)
+                .thenRun(() -> {
+                    var current = encryption;
+                    if (current != null) current.clearPlaintext(conversation);
+                });
     }
 
     public CompletableFuture<CursorPage<MessageSearchHitDto>> search(UUID conversation, String text, String cursor) {

@@ -230,7 +230,9 @@ public final class ContactsController implements ViewController {
     public void onEnter(ViewNavigator navigator, View view) {
         this.navigator = navigator;
         activation++;
-        if (UserApplication.getAuthService(navigator).isPresent()) {
+        if (UserApplication.getAuthService(navigator)
+                .filter(auth -> auth.sessionStore().isAuthenticated())
+                .isPresent()) {
             service = UserRelationshipService.forWindow(navigator);
             users = List.of();
             relationships.clear();

@@ -9,7 +9,6 @@ import com.chatsystem.user.UserViews;
 import com.chatsystem.user.navigation.UserViewInputs;
 import com.chatsystem.user.service.SpamReportService;
 import com.chatsystem.user.service.HttpSpamReportService;
-import com.chatsystem.desktop.client.ClientConfig;
 import com.chatsystem.desktop.client.RestApiClient;
 import com.chatsystem.desktop.async.SubmitActionGuard;
 import com.chatsystem.user.service.model.ReportMessageItem;
@@ -52,8 +51,20 @@ public final class SpamReportController implements DialogViewController {
     private static final int MAX_SELECTED_MESSAGES = 20;
 
     public record ReportContext(String conversationId, String conversationTitle,
-                                com.chatsystem.user.messaging.ConversationCatalog localCatalog) implements ViewInput {
-        public ReportContext(String conversationId, String conversationTitle) { this(conversationId, conversationTitle, null); }
+                                com.chatsystem.user.messaging.ConversationCatalog localCatalog,
+                                List<String> preselectedMessageIds) implements ViewInput {
+        public ReportContext {
+            preselectedMessageIds = preselectedMessageIds == null ? List.of() : List.copyOf(preselectedMessageIds);
+        }
+
+        public ReportContext(String conversationId, String conversationTitle) {
+            this(conversationId, conversationTitle, null, List.of());
+        }
+
+        public ReportContext(String conversationId, String conversationTitle,
+                             com.chatsystem.user.messaging.ConversationCatalog localCatalog) {
+            this(conversationId, conversationTitle, localCatalog, List.of());
+        }
     }
 
     // STEP 1 Controls
@@ -152,7 +163,7 @@ public final class SpamReportController implements DialogViewController {
     public void onEnter(ViewNavigator navigator, View view, ViewInput input) {
         this.navigator = navigator;
         if (input instanceof ReportContext explicitContext) {
-            preselectedIds = List.of();
+            preselectedIds = explicitContext.preselectedMessageIds();
             context = explicitContext;
         } else if (input instanceof UserViewInputs.ReportSpam reportInput) {
             preselectedIds = reportInput.selectedMessageIds();
@@ -164,7 +175,7 @@ public final class SpamReportController implements DialogViewController {
                     .orElse("Hội thoại");
             context = new ReportContext(id, title);
         } else if (navigator.getRoot().getProperties().get(ReportContext.class) instanceof ReportContext rc) {
-            preselectedIds = List.of();
+            preselectedIds = rc.preselectedMessageIds();
             context = rc;
         } else {
             preselectedIds = List.of();
@@ -174,7 +185,7 @@ public final class SpamReportController implements DialogViewController {
         var auth = UserApplication.getAuthService(navigator);
         service = auth.filter(a -> a.sessionStore().isAuthenticated())
                 .<SpamReportService>map(a -> new HttpSpamReportService(
-                        new RestApiClient(ClientConfig.fromSystemPropertiesOrDefaults(), a.sessionStore()),
+                        new RestApiClient(a.config(), a.sessionStore()),
                         a.sessionStore(), context.localCatalog() == null ? UserViews.CONVERSATIONS_DATA : context.localCatalog()))
                 .orElseGet(UserApplication::getSpamReportService);
         submitGuard = new SubmitActionGuard(
