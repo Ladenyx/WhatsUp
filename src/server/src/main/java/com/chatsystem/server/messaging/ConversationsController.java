@@ -41,6 +41,12 @@ public class ConversationsController {
         return service.history(userId(http), conversationId, limit, before == null ? cursor : before, after, aroundMessageId);
     }
 
+    @PostMapping("/conversations/{conversationId}/messages/{messageId}/reaction")
+    public MessageReactionEventDto react(HttpServletRequest http, @PathVariable UUID conversationId,
+            @PathVariable UUID messageId, @RequestBody ToggleReactionRequest request) {
+        return service.toggleReaction(userId(http), conversationId, messageId, request.emoji());
+    }
+
     @PostMapping("/conversations/{conversationId}/messages/delete-for-self")
     public Map<String, Object> delete(HttpServletRequest http, @PathVariable UUID conversationId,
             @RequestBody DeleteMessagesForSelfRequest request) {

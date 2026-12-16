@@ -17,6 +17,10 @@ public record MessageReactionEventDto(UUID conversationId, UUID messageId, UUID 
     }
 
     public List<MessageReactionDto> forViewer(UUID viewer) {
+        return summarize(reactions, viewer);
+    }
+
+    public static List<MessageReactionDto> summarize(Map<UUID, String> reactions, UUID viewer) {
         return ToggleReactionRequest.EMOJIS.stream()
                 .filter(reactions::containsValue)
                 .map(emoji -> new MessageReactionDto(emoji, Collections.frequency(reactions.values(), emoji),

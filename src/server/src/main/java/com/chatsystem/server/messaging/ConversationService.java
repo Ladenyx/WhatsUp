@@ -198,6 +198,16 @@ public class ConversationService {
         return accepted.message();
     }
 
+    public MessageReactionEventDto toggleReaction(UUID user, UUID conversation, UUID message, String emoji) {
+        var update = transactions.execute(status -> {
+            var audience = requireInteraction(conversation, user);
+            var reactions = repository.toggleReaction(user, conversation, message, emoji);
+            return new Update<>(audience, new MessageReactionEventDto(conversation, message, user, reactions));
+        });
+        publish(conversation, SocketEventType.MESSAGE_REACTED, update);
+        return update.payload();
+    }
+
     public void receipt(UUID user, UUID conversation, List<UUID> delivered, UUID readThrough) {
         boolean read = readThrough != null;
         var update = transactions.execute(status -> {
@@ -212,7 +222,7 @@ public class ConversationService {
             }
             var payload = new SocketReceiptPayload(conversation, user, read ? List.of() : List.of(boundary),
                     boundary, read ? MessageDeliveryState.READ : MessageDeliveryState.DELIVERED, Instant.now());
-            return new Update(audience, payload);
+            return new Update<>(audience, payload);
         });
         if (update != null) publish(conversation, SocketEventType.RECEIPT_UPDATED, update);
     }
@@ -228,7 +238,7 @@ public class ConversationService {
         return new Audience(List.of(user, peer), false);
     }
 
-    private void publish(UUID conversation, SocketEventType type, Update update) {
+    private void publish(UUID conversation, SocketEventType type, Update<?> update) {
         var audience = update.audience();
         for (var member : audience.members()) {
             dispatcher.sendToUser(member, type, null, update.payload(), audience.group()
@@ -237,7 +247,7 @@ public class ConversationService {
     }
 
     private record Audience(List<UUID> members, boolean group) {}
-    private record Update(Audience audience, Object payload) {}
+    private record Update<T>(Audience audience, T payload) {}
 
     private void requireConversation(UUID conversation, UUID user) {
         if (repository.isGroup(conversation)) repository.requireGroupMember(conversation, user);

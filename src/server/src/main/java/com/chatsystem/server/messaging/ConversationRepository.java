@@ -194,7 +194,7 @@ public class ConversationRepository {
         Collections.reverse(items);
         boolean newer = cursor != null && !items.isEmpty()
                 && hasMessagesBeyond(user, conversation, items.getLast(), true);
-        return window(items, more, newer, null);
+        return window(user, items, more, newer, null);
     }
 
     public MessageWindowResponse newerHistory(UUID user, UUID conversation, int limit, MessageCursor cursor) {
@@ -202,7 +202,7 @@ public class ConversationRepository {
         boolean more = rows.size() > limit;
         var items = more ? rows.subList(0, limit) : rows;
         boolean older = !items.isEmpty() && hasMessagesBeyond(user, conversation, items.getFirst(), false);
-        return window(items, older, more, null);
+        return window(user, items, older, more, null);
     }
 
     public MessageWindowResponse aroundMessage(UUID user, UUID conversation, int limit, UUID messageId) {
@@ -223,7 +223,7 @@ public class ConversationRepository {
         Collections.reverse(items);
         items.add(anchor);
         items.addAll(newer.subList(0, Math.min(newer.size(), newerCount)));
-        return window(items, older.size() > olderCount, newer.size() > newerCount, messageId);
+        return window(user, items, older.size() > olderCount, newer.size() > newerCount, messageId);
     }
 
     private List<MessageDto> fetchMessages(UUID user, UUID conversation, int count,
@@ -249,12 +249,53 @@ public class ConversationRepository {
                 new MessageCursor(boundary.createdAt(), boundary.id()), newer).isEmpty();
     }
 
-    private static MessageWindowResponse window(List<MessageDto> items, boolean older, boolean newer, UUID anchor) {
+    private MessageWindowResponse window(UUID viewer, List<MessageDto> items, boolean older, boolean newer, UUID anchor) {
         String before = older && !items.isEmpty()
                 ? new MessageCursor(items.getFirst().createdAt(), items.getFirst().id()).encode() : null;
         String after = newer && !items.isEmpty()
                 ? new MessageCursor(items.getLast().createdAt(), items.getLast().id()).encode() : null;
-        return new MessageWindowResponse(items, before, older, after, newer, anchor);
+        var reactions = reactionsFor(items.stream().filter(item -> item.recalledAt() == null)
+                .map(MessageDto::id).toList());
+        var decorated = items.stream().map(item -> reactions.containsKey(item.id())
+                ? item.withReactions(MessageReactionEventDto.summarize(reactions.get(item.id()), viewer))
+                : item).toList();
+        return new MessageWindowResponse(decorated, before, older, after, newer, anchor);
+    }
+
+    private Map<UUID, Map<UUID, String>> reactionsFor(List<UUID> messageIds) {
+        if (messageIds.isEmpty()) return Map.of();
+        Map<UUID, Map<UUID, String>> result = new HashMap<>();
+        jdbc.query("SELECT message_id,user_id,emoji FROM message_reactions WHERE message_id IN ("
+                + placeholders(messageIds.size()) + ")", rs -> {
+                    var id = rs.getObject("message_id", UUID.class);
+                    result.computeIfAbsent(id, ignored -> new HashMap<>())
+                            .put(rs.getObject("user_id", UUID.class), rs.getString("emoji"));
+                }, messageIds.toArray());
+        return result;
+    }
+
+    public Map<UUID, String> toggleReaction(UUID user, UUID conversation, UUID message, String emoji) {
+        if (emoji != null && !emoji.isBlank() && !ToggleReactionRequest.EMOJIS.contains(emoji)) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Cảm xúc không hợp lệ.");
+        }
+        // Serialize toggles with each other and with recall before reading the current reaction.
+        var visible = jdbc.queryForList("""
+                SELECT id FROM messages m WHERE id=? AND conversation_id=? AND recalled_at IS NULL
+                  AND NOT EXISTS (SELECT FROM message_deletions d WHERE d.message_id=m.id AND d.user_id=?)
+                FOR UPDATE
+                """, UUID.class, message, conversation, user);
+        if (visible.isEmpty()) throw new ApiException(ErrorCode.NOT_FOUND, "Tin nhắn không còn khả dụng.");
+
+        if (emoji == null || emoji.isBlank()) {
+            jdbc.update("DELETE FROM message_reactions WHERE message_id=? AND user_id=?", message, user);
+        } else if (jdbc.update("DELETE FROM message_reactions WHERE message_id=? AND user_id=? AND emoji=?",
+                message, user, emoji) == 0) {
+            jdbc.update("""
+                    INSERT INTO message_reactions(message_id,user_id,emoji) VALUES (?,?,?)
+                    ON CONFLICT (message_id,user_id) DO UPDATE SET emoji=excluded.emoji,created_at=CURRENT_TIMESTAMP
+                    """, message, user, emoji);
+        }
+        return reactionsFor(List.of(message)).getOrDefault(message, Map.of());
     }
 
     public boolean messageIdsBelongTo(UUID conversation, Set<UUID> messageIds) {
