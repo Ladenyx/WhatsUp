@@ -55,15 +55,18 @@ public class ConversationRepository {
     }
 
     public UUID requireDirectPeer(UUID conversation, UUID user) {
+        return findDirectPeer(conversation, user).orElseThrow(() -> new ApiException(
+                ErrorCode.NOT_CONVERSATION_MEMBER, "Bạn không có quyền truy cập hội thoại riêng này."));
+    }
+
+    public Optional<UUID> findDirectPeer(UUID conversation, UUID user) {
         var peers = jdbc.query("""
                 SELECT other.user_id FROM conversations c
                 JOIN conversation_members own ON own.conversation_id=c.id AND own.user_id=? AND own.left_at IS NULL
                 JOIN conversation_members other ON other.conversation_id=c.id AND other.user_id<>? AND other.left_at IS NULL
                 WHERE c.id=? AND c.type='DIRECT' AND c.closed_at IS NULL
                 """, (rs, n) -> rs.getObject(1, UUID.class), user, user, conversation);
-        if (peers.size() != 1) throw new ApiException(ErrorCode.NOT_CONVERSATION_MEMBER,
-                "Bạn không có quyền truy cập hội thoại riêng này.");
-        return peers.getFirst();
+        return peers.size() == 1 ? Optional.of(peers.getFirst()) : Optional.empty();
     }
 
     public UUID findOrCreateDirect(UUID user, UUID peer) {
