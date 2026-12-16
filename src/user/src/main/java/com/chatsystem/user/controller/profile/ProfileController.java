@@ -24,7 +24,6 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.ResolverStyle;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -40,10 +39,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.RadioButton;
 import javafx.scene.control.TextField;
-import javafx.scene.control.TextFormatter;
 import javafx.scene.control.ToggleGroup;
-import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
@@ -116,15 +112,10 @@ public final class ProfileController implements DialogViewController {
     @FXML private Label passwordSymbol;
 
     @FXML private Label deviceStatusLabel;
-    @FXML private VBox keyStatus;
-    @FXML private VBox keyForm;
-    @FXML private HBox keyDigits;
-    @FXML private HBox keyConfirmDigits;
-    @FXML private Label keyError;
-    @FXML private Button keySubmit;
-    private final List<PasswordField> keyFields = new ArrayList<>();
-    private final List<PasswordField> keyConfirmation = new ArrayList<>();
-    private boolean pastingKey;
+    @FXML private Label keyHelp;
+    @FXML private Button openKeys, openKeySetupScreen;
+    @FXML private javafx.scene.control.Tab keysTab;
+    private long keyLoad;
     private ViewNavigator navigator;
     private boolean profileLoaded;
     private boolean liveProfile;
@@ -151,14 +142,14 @@ public final class ProfileController implements DialogViewController {
         genderOther.setToggleGroup(gender);
 
         for (Label feedback : List.of(nameError, addressError, dateError, emailError, emailPasswordError,
-                currentPasswordError, newPasswordError, confirmPasswordError, keyError, profileNotice, passwordNotice, emailRequestNotice)) {
+                currentPasswordError, newPasswordError, confirmPasswordError, profileNotice, passwordNotice, emailRequestNotice)) {
             feedback.visibleProperty().bind(feedback.textProperty().isNotEmpty());
             feedback.managedProperty().bind(feedback.visibleProperty());
         }
 
-        initKeyDigits(keyDigits, keyFields, "profileKey", "Mã khôi phục");
-        initKeyDigits(keyConfirmDigits, keyConfirmation, "profileKeyConfirm", "Mã khôi phục nhập lại");
-        updateKeySubmit();
+        keysTab.selectedProperty().addListener((obs, before, selected) -> {
+            if (selected && profileActive) loadKeys();
+        });
 
         resetEmailPasswordVisibility = bridge(emailPassword, emailPasswordVisible, showEmailPassword);
         bridge(currentPassword, currentPasswordVisible, showCurrentPassword);
@@ -244,6 +235,7 @@ public final class ProfileController implements DialogViewController {
         profileGuard.cancel();
         profileActive = true;
         liveProfile = UserApplication.getAuthService(navigator).isPresent();
+        if (keysTab.isSelected()) loadKeys();
         showProfilePage(profileDetails);
         changeEmailButton.setVisible(true);
         changeEmailButton.setManaged(true);
@@ -642,15 +634,46 @@ public final class ProfileController implements DialogViewController {
                 && confirmPasswordError.getText().isEmpty();
     }
 
+    private void loadKeys() {
+        long request = ++keyLoad;
+        if (!liveProfile) return;
+        openKeys.setDisable(true);
+        openKeySetupScreen.setDisable(true);
+        deviceStatusLabel.setText("Đang kiểm tra bản sao lưu…");
+        keyHelp.setText("");
+        var chat = UserApplication.getChatService();
+        if (chat == null || UserApplication.getAuthService(navigator)
+                .filter(auth -> auth.sessionStore() == chat.session() && chat.session().isAuthenticated()).isEmpty()) {
+            deviceStatusLabel.setText("Không thể kiểm tra phiên thiết bị.");
+            return;
+        }
+        var client = chat.recovery();
+        client.status().whenComplete((status, error) -> Platform.runLater(() -> {
+            if (!profileActive || request != keyLoad || chat != UserApplication.getChatService()) return;
+            if (error != null) {
+                deviceStatusLabel.setText("Không đọc được trạng thái sao lưu");
+                keyHelp.setText("Mở lại tab Khóa E2EE để thử lại.");
+                return;
+            }
+            boolean exists = status.current() != null;
+            boolean synced = client.synced(status);
+            deviceStatusLabel.setText(!exists ? "Chưa thiết lập" : synced
+                    ? "Đã thiết lập & đồng bộ" : "Cần mở khóa");
+            keyHelp.setText(!exists && !status.trusted() ? "Chờ thiết bị tin cậy xác nhận trước khi thiết lập mã."
+                    : !exists ? "Lưu mã khôi phục 128 bit để mở lịch sử khi đổi thiết bị."
+                    : "Bản hiện hành: " + status.current().revision() + " • "
+                        + (synced ? "Dùng mã hiện tại để đổi mã." : "Nhập mã khôi phục để đồng bộ khóa lịch sử."));
+            openKeys.setText(exists ? "Đổi mã" : "Thiết lập mã");
+            openKeys.setDisable(!status.trusted());
+            openKeySetupScreen.setText("Nhập mã");
+            openKeySetupScreen.setDisable(!exists);
+        }));
+    }
+
     @FXML
     private void openKeys() {
-        keyStatus.setVisible(false);
-        keyStatus.setManaged(false);
-        keyForm.setManaged(true);
-        keyForm.setVisible(true);
-        if (!keyFields.isEmpty()) {
-            keyFields.getFirst().requestFocus();
-        }
+        closeDialog();
+        navigator.navigate(UserViews.E2EE_KEY_SETUP, UserViewInputs.E2eeKeySetup.SET_UP);
     }
 
     private void closeDialog() {
@@ -662,88 +685,7 @@ public final class ProfileController implements DialogViewController {
     @FXML
     private void openKeySetupScreen() {
         closeDialog();
-        if (navigator != null) {
-            navigator.navigate(UserViews.E2EE_KEY_SETUP);
-        }
-    }
-
-    private void initKeyDigits(HBox row, List<PasswordField> fields, String prefix, String fieldName) {
-        for (int i = 0; i < 6; i++) {
-            PasswordField field = new PasswordField();
-            field.setId(prefix + (i + 1));
-            field.setAccessibleText(fieldName + ", chữ số " + (i + 1));
-            field.getStyleClass().add("profile-key-digit");
-            field.setTextFormatter(new TextFormatter<>(change -> {
-                String text = change.getText();
-                return text.matches("[0-9]*") && change.getControlNewText().length() <= 1 ? change : null;
-            }));
-            final int index = i;
-            field.textProperty().addListener((observable, old, value) -> {
-                if (!pastingKey && value != null && value.length() == 1 && index < 5) {
-                    Platform.runLater(() -> fields.get(index + 1).requestFocus());
-                }
-                updateKeySubmit();
-            });
-            field.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-                if (event.getCode() == KeyCode.BACK_SPACE && field.getText().isEmpty() && index > 0) {
-                    fields.get(index - 1).requestFocus();
-                    event.consume();
-                }
-            });
-            fields.add(field);
-            row.getChildren().add(field);
-        }
-    }
-
-    private void updateKeySubmit() {
-        keySubmit.setDisable(keyFields.size() != 6 || keyConfirmation.size() != 6
-                || keyFields.stream().anyMatch(field -> !field.getText().matches("[0-9]"))
-                || keyConfirmation.stream().anyMatch(field -> !field.getText().matches("[0-9]")));
-    }
-
-    private String keyText(List<PasswordField> fields) {
-        StringBuilder code = new StringBuilder(6);
-        fields.forEach(field -> code.append(field.getText()));
-        return code.toString();
-    }
-
-    @FXML
-    private void submitKey() {
-        if (keySubmit.isDisabled()) {
-            return;
-        }
-        if (!keyText(keyFields).equals(keyText(keyConfirmation))) {
-            keyError.setText("Mã nhập lại chưa khớp");
-            keyConfirmation.getFirst().requestFocus();
-            return;
-        }
-        clearKey();
-        keyError.setText("");
-        keyForm.setVisible(false);
-        keyForm.setManaged(false);
-        keyStatus.setManaged(true);
-        keyStatus.setVisible(true);
-        if (deviceStatusLabel != null) {
-            deviceStatusLabel.setText("Đã thiết lập mã khôi phục");
-        }
-    }
-
-    @FXML
-    private void cancelKey() {
-        clearKey();
-        keyError.setText("");
-        keyForm.setVisible(false);
-        keyForm.setManaged(false);
-        keyStatus.setManaged(true);
-        keyStatus.setVisible(true);
-    }
-
-    private void clearKey() {
-        pastingKey = true;
-        keyFields.forEach(PasswordField::clear);
-        keyConfirmation.forEach(PasswordField::clear);
-        pastingKey = false;
-        updateKeySubmit();
+        navigator.navigate(UserViews.E2EE_KEY_SETUP, UserViewInputs.E2eeKeySetup.RECOVER);
     }
 
     @FXML
@@ -894,7 +836,7 @@ public final class ProfileController implements DialogViewController {
             clearProfileFields();
         }
         updateProfileControls();
-        clearKey();
+        keyLoad++;
         resetEmailPasswordVisibility.run();
         if (emailPassword != null) emailPassword.clear();
         if (currentPassword != null) currentPassword.clear();

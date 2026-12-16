@@ -217,7 +217,7 @@
         </ScrollPane>
     </Tab>
 
-    <Tab id="keysTab" text="Khóa E2EE">
+    <Tab fx:id="keysTab" text="Khóa E2EE">
         <ScrollPane styleClass="profile-scroll" fitToWidth="true" hbarPolicy="NEVER" focusTraversable="false">
             <VBox spacing="16" styleClass="profile-body">
                 <VBox fx:id="keyStatus" spacing="16" styleClass="profile-inset">
@@ -225,36 +225,18 @@
                         <FontIcon iconLiteral="fth-shield" iconSize="16" styleClass="profile-security-icon"
                                   mouseTransparent="true"/>
                         <VBox spacing="4" minWidth="0" HBox.hgrow="ALWAYS">
-                            <Label fx:id="deviceStatusLabel" text="Chưa thiết lập mã khôi phục"
+                            <Label fx:id="deviceStatusLabel" text="Chưa thiết lập"
                                    styleClass="profile-section-title" wrapText="true"/>
-                            <Label text="Dùng mã 6 số để khôi phục khóa khi đổi thiết bị"
+                            <Label fx:id="keyHelp" text="Dùng mã khôi phục 128 bit để mở lịch sử khi đổi thiết bị."
                                    styleClass="profile-note" wrapText="true"/>
                         </VBox>
                     </HBox>
                     <FlowPane hgap="8" vgap="8" alignment="CENTER_LEFT">
-                        <Button id="openKeys" text="Thiết lập mã" onAction="#openKeys"
+                        <Button fx:id="openKeys" text="Thiết lập mã" onAction="#openKeys"
                                 styleClass="profile-button,accent"/>
-                        <Button id="openKeySetupScreen" text="Khôi phục khóa" onAction="#openKeySetupScreen"
+                        <Button fx:id="openKeySetupScreen" text="Nhập mã" onAction="#openKeySetupScreen"
                                 styleClass="profile-button"/>
                     </FlowPane>
-                </VBox>
-
-                <VBox fx:id="keyForm" spacing="16" visible="false" managed="false" styleClass="profile-inset">
-                    <Label text="Thiết lập mã khôi phục 6 số" styleClass="profile-section-title" wrapText="true"/>
-                    <VBox spacing="4">
-                        <Label text="Mã khôi phục" styleClass="profile-field-label"/>
-                        <HBox fx:id="keyDigits" spacing="8" alignment="CENTER_LEFT"/>
-                    </VBox>
-                    <VBox spacing="4">
-                        <Label text="Nhập lại mã khôi phục" styleClass="profile-field-label"/>
-                        <HBox fx:id="keyConfirmDigits" spacing="8" alignment="CENTER_LEFT"/>
-                    </VBox>
-                    <Label fx:id="keyError" styleClass="profile-field-error" wrapText="true"/>
-                    <HBox spacing="8" alignment="CENTER_RIGHT">
-                        <Button id="cancelKey" text="Hủy" onAction="#cancelKey" styleClass="profile-dialog-cancel"/>
-                        <Button fx:id="keySubmit" text="Lưu mã khôi phục" onAction="#submitKey"
-                                styleClass="profile-button,accent"/>
-                    </HBox>
                 </VBox>
 
                 <Label text="Đổi mật khẩu tài khoản giữ nguyên khóa E2EE"
