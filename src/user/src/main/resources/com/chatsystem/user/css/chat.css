@@ -782,6 +782,34 @@
     -fx-padding: 0 4 0 44;
 }
 
+.chat-reaction-bar .button.chat-reaction-chip {
+    -fx-padding: 2 7;
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+    -fx-background-color: -chat-surface;
+    -fx-border-color: -chat-control-border;
+    -fx-text-fill: -chat-secondary;
+    -fx-font-size: 12px;
+}
+
+.chat-reaction-bar .button.chat-reaction-chip.is-reacted {
+    -fx-background-color: -chat-brand-subtle;
+    -fx-border-color: -chat-brand;
+    -fx-text-fill: -chat-brand-text;
+}
+
+.chat-message-menu .button.chat-reaction-option {
+    -fx-padding: 3 5;
+    -fx-background-radius: 8;
+    -fx-background-color: transparent;
+    -fx-font-size: 17px;
+}
+
+.chat-message-menu .button.chat-reaction-option:hover,
+.chat-reaction-bar .button.chat-reaction-chip:hover {
+    -fx-background-color: -chat-hover;
+}
+
 .label.chat-message-meta.chat-receipt-read {
     -fx-text-fill: -chat-brand-text;
     -fx-font-weight: 600;

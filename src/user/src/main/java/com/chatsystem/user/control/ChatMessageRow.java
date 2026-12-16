@@ -3,7 +3,9 @@ package com.chatsystem.user.control;
 import com.chatsystem.desktop.mock.MockData;
 import com.chatsystem.desktop.mock.model.MockMessage;
 import com.chatsystem.common.domain.MessageDeliveryState;
+import com.chatsystem.common.dto.messaging.MessageReactionDto;
 import java.time.Instant;
+import java.util.List;
 import java.time.format.DateTimeFormatter;
 import java.util.function.Consumer;
 import javafx.css.PseudoClass;
@@ -14,6 +16,7 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.MouseButton;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -54,6 +57,12 @@ public final class ChatMessageRow extends HBox {
 
     public ChatMessageRow(Message message, String sender, boolean outgoing, Consumer<Button> onMoreAction,
                           boolean selectionMode, boolean selected, Consumer<Boolean> onToggleSelect) {
+        this(message, sender, outgoing, onMoreAction, selectionMode, selected, onToggleSelect, List.of(), null);
+    }
+
+    public ChatMessageRow(Message message, String sender, boolean outgoing, Consumer<Button> onMoreAction,
+                          boolean selectionMode, boolean selected, Consumer<Boolean> onToggleSelect,
+                          List<MessageReactionDto> reactions, Consumer<String> onSelectReaction) {
         this.message = message;
         this.outgoing = outgoing;
         this.onToggleSelect = onToggleSelect;
@@ -108,6 +117,20 @@ public final class ChatMessageRow extends HBox {
             incomingRow.setAlignment(Pos.BOTTOM_LEFT);
             incomingRow.setMinWidth(0);
             content.getChildren().add(incomingRow);
+        }
+        if (!recalled && !reactions.isEmpty()) {
+            var bar = new FlowPane(4, 3);
+            bar.setAlignment(outgoing ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
+            bar.getStyleClass().add("chat-reaction-bar");
+            for (var reaction : reactions) {
+                Button chip = new Button(reaction.emoji() + " " + reaction.count());
+                chip.getStyleClass().add("chat-reaction-chip");
+                if (reaction.reactedByMe()) chip.getStyleClass().add("is-reacted");
+                chip.setDisable(selectionMode || onSelectReaction == null);
+                chip.setOnAction(event -> onSelectReaction.accept(reaction.emoji()));
+                bar.getChildren().add(chip);
+            }
+            content.getChildren().add(bar);
         }
         String status = outgoing && !recalled ? " · " + deliveryLabel(message.state()) : "";
         metadata = new Label(TIME.format(message.sentAt()) + status);

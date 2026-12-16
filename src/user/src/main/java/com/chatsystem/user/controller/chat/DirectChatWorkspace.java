@@ -46,6 +46,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Live direct-chat view. Mock controllers are used only by the Version 1 preview. */
 public final class DirectChatWorkspace {
+    private static final Comparator<MessageDto> MESSAGE_ORDER = Comparator.comparing(MessageDto::createdAt)
+            .thenComparing(message -> message.id().toString());
     private final BorderPane workspace;
     private final VBox emptyWorkspace;
     private final VBox historyArea;
@@ -53,6 +55,9 @@ public final class DirectChatWorkspace {
     private final ConversationAvatar avatar;
     private final Button infoButton;
     private final ToggleButton groupFilter;
+    private final ToggleButton unreadFilter;
+    private UUID lastReadRequest;
+    private final List<SocketEvent<JsonNode>> updatesDuringLoad = new ArrayList<>();
     private final HBox filterBar;
     private final ScrollPane globalSearch;
     private final VBox globalResults;
@@ -140,6 +145,7 @@ public final class DirectChatWorkspace {
         emptyWorkspace = node(workspace, "emptyWorkspace", VBox.class);
         conversations = node(workspace, "conversationItems", ListView.class);
         conversationFilter = node(workspace, "conversationFilter", TextField.class);
+        unreadFilter = node(workspace, "unreadFilter", ToggleButton.class);
         groupFilter = node(workspace, "groupFilter", ToggleButton.class);
         filterBar = node(workspace, "filterBar", HBox.class);
         globalSearch = node(workspace, "globalSearch", ScrollPane.class);
@@ -288,6 +294,7 @@ public final class DirectChatWorkspace {
 
     public void leave() {
         active = false;
+        updatesDuringLoad.clear();
         newMessagesPending = false;
         searchDebounce.stop();
         navigator.closePopover();
@@ -329,9 +336,7 @@ public final class DirectChatWorkspace {
             }
         });
         searchDebounce.setOnFinished(event -> startGlobalSearch(conversationFilter.getText()));
-        var unread = node(workspace, "unreadFilter", ToggleButton.class);
-        unread.setVisible(false);
-        unread.setManaged(false);
+        unreadFilter.setOnAction(event -> renderConversations());
         allFilter = node(workspace, "allFilter", ToggleButton.class); allFilter.setSelected(true);
         allFilter.setOnAction(event -> renderConversations());
         groupFilter.setOnAction(event -> renderConversations());
@@ -423,7 +428,13 @@ public final class DirectChatWorkspace {
         older.managedProperty().bind(older.visibleProperty()); older.visibleProperty().bind(older.disabledProperty().not());
         newer.managedProperty().bind(newer.visibleProperty()); newer.visibleProperty().bind(newer.disabledProperty().not());
         latest.managedProperty().bind(latest.visibleProperty());
-        scroll.vvalueProperty().addListener((obs, old, value) -> updateLatestVisibility());
+        scroll.vvalueProperty().addListener((obs, old, value) -> {
+            updateLatestVisibility();
+            if (value.doubleValue() > old.doubleValue() && atLatest()) {
+                if (newMessagesPending) loadLatest();
+                else readLatestIncoming();
+            }
+        });
         scroll.viewportBoundsProperty().addListener((obs, old, value) -> updateLatestVisibility());
         rows.layoutBoundsProperty().addListener((obs, old, value) -> updateLatestVisibility());
         deleteSelected.setId("deleteSelectedMessages");
@@ -575,7 +586,7 @@ public final class DirectChatWorkspace {
             var row = summaries.get(selectAfterRefresh);
             selectAfterRefresh = null;
             if (!conversations.getItems().contains(row)) {
-                if (!row.encrypted() && groupFilter.isSelected()) {
+                if (unreadFilter.isSelected() || (!row.encrypted() && groupFilter.isSelected())) {
                     allFilter.setSelected(true);
                 }
                 if (!conversationFilter.getText().isEmpty()) {
@@ -593,6 +604,7 @@ public final class DirectChatWorkspace {
     private void renderConversations() {
         var items = summaries.values().stream()
                 .filter(row -> !groupFilter.isSelected() || row.encrypted())
+                .filter(row -> !unreadFilter.isSelected() || row.unreadCount() > 0)
                 .sorted(Comparator.comparing((ConversationSummaryDto row) ->
                         row.lastMessageAt() == null ? row.createdAt() : row.lastMessageAt()).reversed()
                         .thenComparing(ConversationSummaryDto::id)).toList();
@@ -612,6 +624,7 @@ public final class DirectChatWorkspace {
 
     private void select(UUID conversation) {
         selected = conversation;
+        lastReadRequest = null;
         newMessagesPending = false;
         permissionDenied = false;
         var summary = summaries.get(conversation);
@@ -675,6 +688,7 @@ public final class DirectChatWorkspace {
 
     private void requestHistory(HistoryLoad direction,
             java.util.function.Supplier<java.util.concurrent.CompletableFuture<MessageWindowResponse>> request) {
+        updatesDuringLoad.clear();
         historyLoad = direction;
         historyBusy = true;
         oldHeight = rows.getBoundsInLocal().getHeight();
@@ -704,12 +718,21 @@ public final class DirectChatWorkspace {
         if (historyLoad == HistoryLoad.LATEST) newMessagesPending = false;
         olderStatus.showIdle();
         state.data().items().forEach(this::storeMessage);
+        // A receipt or reaction may have arrived after the history query took its snapshot.
+        updatesDuringLoad.forEach(this::applyMessageUpdate);
+        updatesDuringLoad.clear();
         if (historyLoad != HistoryLoad.NEWER) nextHistoryCursor = state.data().nextCursor();
         if (historyLoad != HistoryLoad.OLDER) {
             newerHistoryCursor = state.data().newerCursor();
         }
         updateActions();
         renderMessages(historyLoad == HistoryLoad.LATEST);
+        if (historyLoad == HistoryLoad.LATEST) {
+            UUID conversation = selected;
+            Platform.runLater(() -> {
+                if (Objects.equals(conversation, selected) && atLatest()) readLatestIncoming();
+            });
+        }
         if (historyLoad == HistoryLoad.OLDER) {
             Platform.runLater(() -> {
                 if (active) OlderMessagesHeader.preserveScrollOnPrepend(scroll, oldHeight, oldScroll);
@@ -1114,7 +1137,7 @@ public final class DirectChatWorkspace {
                 refreshConversations(null);
             } else {
                 var previous = messages.get(request.messageId());
-                if (previous != null && previous.state() != MessageDeliveryState.STORED) {
+                if (previous != null && !previous.state().isAcceptedByServer()) {
                     storeMessage(new MessageDto(previous.id(), previous.conversationId(), previous.senderUserId(),
                             previous.createdAt(), previous.contentPlain(), null, null, null, MessageDeliveryState.FAILED));
                 }
@@ -1127,7 +1150,7 @@ public final class DirectChatWorkspace {
     private void renderMessages(boolean bottom) {
         UUID user = service.session().sessionInfo().orElseThrow().user().id();
         rows.getChildren().clear();
-        messages.values().stream().sorted(Comparator.comparing(MessageDto::createdAt).thenComparing(message -> message.id().toString()))
+        messages.values().stream().sorted(MESSAGE_ORDER)
                 .forEach(message -> rows.getChildren().add(messageRow(message, user)));
         historyPane.apply(messages.isEmpty() ? ViewLoadState.empty() : ViewLoadState.content(messages));
         if (bottom) Platform.runLater(() -> {
@@ -1146,7 +1169,18 @@ public final class DirectChatWorkspace {
     private Node messageRow(MessageDto message, UUID user) {
         String sender = senderName(message.senderUserId(), user);
         var display = new ChatMessageRow.Message(message.id().toString(), Objects.toString(service.messageText(message), "Tin đã thu hồi"), message.createdAt(), message.state());
-        var row = new ChatMessageRow(display, sender, user.equals(message.senderUserId()), button -> messageMenu(button, message), selectionMode && message.state().isAcceptedByServer(), selectedMessageIds.contains(message.id()), selected -> { if (selected) { if (selectedMessageIds.size() >= 50) { showError("Chỉ chọn tối đa 50 tin."); renderMessages(false); return; } selectedMessageIds.add(message.id()); } else selectedMessageIds.remove(message.id()); updateActions(); });
+        var row = new ChatMessageRow(display, sender, user.equals(message.senderUserId()),
+                button -> messageMenu(button, message), selectionMode && message.state().isAcceptedByServer(),
+                selectedMessageIds.contains(message.id()), checked -> {
+                    if (checked && selectedMessageIds.size() >= 50) {
+                        showError("Chỉ chọn tối đa 50 tin.");
+                        renderMessages(false);
+                        return;
+                    }
+                    if (checked) selectedMessageIds.add(message.id());
+                    else selectedMessageIds.remove(message.id());
+                    updateActions();
+                }, message.reactions(), emoji -> toggleReaction(message, emoji));
         row.setId("message-" + message.id());
         if (message.id().equals(highlightedMessage)) row.getStyleClass().add("chat-search-highlight");
         var check = row.lookup(".chat-message-checkbox"); if (check != null) check.setId("select-message-" + message.id());
@@ -1161,11 +1195,34 @@ public final class DirectChatWorkspace {
         selectionMode = false; selectedMessageIds.clear(); updateActions(); renderMessages(false);
     }
 
+    private void toggleReaction(MessageDto message, String emoji) {
+        if (!active || permissionDenied || !message.conversationId().equals(selected)) return;
+        tasks.track(service.toggleReaction(selected, message.id(), emoji)).whenComplete((result, error) -> {
+            if (error != null) Platform.runLater(() -> {
+                if (active && message.conversationId().equals(selected)) showError(LoadFailure.fromThrowable(error).message());
+            });
+        });
+    }
+
     private void messageMenu(Button anchor, MessageDto message) {
         var choose = new MenuItem("Chọn nhiều tin");
         choose.setOnAction(event -> { selectionMode = true; selectedMessageIds.add(message.id()); updateActions(); renderMessages(false); });
         var remove = new MenuItem("Xóa phía mình"); remove.setOnAction(event -> confirmDelete(List.of(message.id())));
         var menu = new ContextMenu(choose, remove); anchor.setContextMenu(menu);
+        menu.getStyleClass().add("chat-message-menu");
+        if (message.state().isAcceptedByServer() && message.recalledAt() == null && !permissionDenied) {
+            var options = new HBox(2);
+            for (String emoji : ToggleReactionRequest.EMOJIS) {
+                Button option = new Button(emoji);
+                option.getStyleClass().add("chat-reaction-option");
+                option.setOnAction(event -> {
+                    menu.hide();
+                    toggleReaction(message, emoji);
+                });
+                options.getChildren().add(option);
+            }
+            menu.getItems().addFirst(new CustomMenuItem(options, false));
+        }
         if (!message.state().isAcceptedByServer()) { choose.setDisable(true); remove.setDisable(true); }
         UUID self = service.session().sessionInfo().map(info -> info.user().id()).orElse(null);
         boolean canReport = message.senderUserId() != null
@@ -1210,6 +1267,70 @@ public final class DirectChatWorkspace {
         newMessagesAlert.setVisible(selected != null && newMessagesPending);
     }
 
+    private boolean atLatest() {
+        return active && selected != null && !permissionDenied && !historyBusy && !viewingSearchResults
+                && highlightedMessage == null && newerHistoryCursor == null && !isHistoryScrolledUp();
+    }
+
+    private void readLatestIncoming() {
+        UUID self = service.session().sessionInfo().orElseThrow().user().id();
+        messages.values().stream()
+                .filter(m -> m.senderUserId() != null && !self.equals(m.senderUserId()) && m.recalledAt() == null)
+                .filter(m -> m.state().isAcceptedByServer() && (!selectedGroup || service.searchableText(m).isPresent()))
+                .max(MESSAGE_ORDER).ifPresent(message -> {
+                    if (message.id().equals(lastReadRequest)) return;
+                    lastReadRequest = message.id();
+                    service.markRead(selected, message.id()).exceptionally(error -> {
+                        Platform.runLater(() -> {
+                            if (message.id().equals(lastReadRequest)) lastReadRequest = null;
+                        });
+                        return null;
+                    });
+                });
+    }
+
+    private void setUnread(UUID conversation, int count) {
+        var row = summaries.get(conversation);
+        if (row == null || row.unreadCount() == count) return;
+        summaries.put(conversation, new ConversationSummaryDto(row.id(), row.type(), row.title(), row.peerUserId(),
+                row.peerPresence(), row.encrypted(), count, row.memberCount(), row.lastMessagePreview(),
+                row.lastMessageAt(), row.createdAt(), row.closedAt()));
+        renderConversations();
+    }
+
+    private void applyMessageUpdate(SocketEvent<JsonNode> event) {
+        UUID self = service.session().sessionInfo().orElseThrow().user().id();
+        if (event.eventType() == SocketEventType.MESSAGE_REACTED) {
+            var update = mapper.treeToValue(event.payload(), MessageReactionEventDto.class);
+            var message = messages.get(update.messageId());
+            if (message != null && message.recalledAt() == null) {
+                replaceMessage(message.withReactions(update.forViewer(self)), self);
+            }
+            return;
+        }
+        var receipt = mapper.treeToValue(event.payload(), SocketReceiptPayload.class);
+        var boundary = receipt.upToMessageId() != null ? messages.get(receipt.upToMessageId())
+                : receipt.messageIds().stream().map(messages::get).filter(Objects::nonNull).max(MESSAGE_ORDER).orElse(null);
+        if (boundary == null) return;
+        for (var message : messages.values()) {
+            if (self.equals(message.senderUserId()) && MESSAGE_ORDER.compare(message, boundary) <= 0) {
+                var advanced = message.advanceReceipt(receipt.state());
+                if (advanced != message) replaceMessage(advanced, self);
+            }
+        }
+    }
+
+    private void replaceMessage(MessageDto updated, UUID self) {
+        messages.put(updated.id(), updated);
+        for (int i = 0; i < rows.getChildren().size(); i++) {
+            if (rows.getChildren().get(i) instanceof ChatMessageRow row
+                    && row.messageId().equals(updated.id().toString())) {
+                rows.getChildren().set(i, messageRow(updated, self));
+                break;
+            }
+        }
+    }
+
     private void onEvent(SocketEvent<JsonNode> event) {
         if (!active) return;
         if (event.eventType() == SocketEventType.SESSION_REVOKED || event.eventType() == SocketEventType.SYSTEM_CLOSE) {
@@ -1235,25 +1356,45 @@ public final class DirectChatWorkspace {
             if (selectedGroup && selected != null && selected.toString().equals(event.payload().path("conversationId").asText())) refreshGroupDetails();
             if (searchedText != null) { searchLoader.reset(); loadSearch(null); }
         }
+        if (event.eventType() == SocketEventType.MESSAGE_REACTED || event.eventType() == SocketEventType.RECEIPT_UPDATED) {
+            UUID conversation = UUID.fromString(event.payload().get("conversationId").asString());
+            UUID self = service.session().sessionInfo().orElseThrow().user().id();
+            if (event.eventType() == SocketEventType.RECEIPT_UPDATED
+                    && self.toString().equals(event.payload().path("userId").asText())) {
+                if ("READ".equals(event.payload().path("state").asText())) {
+                    setUnread(conversation, 0);
+                    // Another device may have read only part of the conversation.
+                    refreshConversations(null);
+                }
+            } else if (conversation.equals(selected)) {
+                if (historyBusy) updatesDuringLoad.add(event);
+                applyMessageUpdate(event);
+            }
+            return;
+        }
         if (event.eventType() == SocketEventType.MESSAGE_CREATED) {
             UUID conversation = UUID.fromString(event.payload().get("conversationId").asString());
-            // Reload visible data from DB: delayed push events must never reintroduce self-deleted content.
-            // Keep the displayed search/history window until the user chooses Latest.
+            UUID self = service.session().sessionInfo().orElseThrow().user().id();
+            boolean incoming = !self.toString().equals(event.payload().path("senderUserId").asText());
+            boolean keepPosition = viewingSearchResults || highlightedMessage != null || newerHistoryCursor != null
+                    || newMessagesPending || isHistoryScrolledUp();
+            if (incoming && (!conversation.equals(selected) || keepPosition)) {
+                var summary = summaries.get(conversation);
+                if (summary != null) setUnread(conversation, summary.unreadCount() + 1);
+            }
             if (conversation.equals(selected)) {
-                boolean keepPosition = viewingSearchResults || highlightedMessage != null || newMessagesPending || isHistoryScrolledUp();
-                if (keepPosition) {
-                    UUID self = service.session().sessionInfo().orElseThrow().user().id();
-                    if (!self.toString().equals(event.payload().path("senderUserId").asString())) {
-                        newMessagesPending = true;
-                        updateLatestVisibility();
-                    }
-                } else {
+                if (keepPosition && incoming) {
+                    newMessagesPending = true;
+                    updateLatestVisibility();
+                } else if (!keepPosition) {
+                    // Reload before reading: delayed events must not restore deleted or undecipherable content.
                     requestHistory(HistoryLoad.LATEST, () -> service.history(conversation, null));
                 }
             }
             refreshConversations(null);
         }
         if (event.eventType() == SocketEventType.SYSTEM_CONNECTED) {
+            lastReadRequest = null;
             feedback.setText(""); refreshConversations(null);
             if (selected != null) loadLatest();
         }
@@ -1266,7 +1407,7 @@ public final class DirectChatWorkspace {
     private void cacheGroup(GroupDetailDto group) {
         var old = summaries.get(group.id());
         summaries.put(group.id(), new ConversationSummaryDto(group.id(), ConversationType.GROUP, group.name(),
-                null, null, true, 0, group.members().size(), old == null ? null : old.lastMessagePreview(),
+                null, null, true, old == null ? 0 : old.unreadCount(), group.members().size(), old == null ? null : old.lastMessagePreview(),
                 old == null ? null : old.lastMessageAt(), group.createdAt(), null));
     }
 

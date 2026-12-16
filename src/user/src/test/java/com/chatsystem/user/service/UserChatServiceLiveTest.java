@@ -6,6 +6,7 @@ import com.chatsystem.common.api.ErrorCode;
 import com.chatsystem.common.dto.messaging.*;
 import com.chatsystem.common.dto.group.GroupDetailDto;
 import com.chatsystem.common.domain.ConversationType;
+import com.chatsystem.common.domain.MessageDeliveryState;
 import com.chatsystem.common.domain.GroupMemberRole;
 import com.chatsystem.common.socket.SocketEventType;
 import com.chatsystem.desktop.client.ApiClientException;
@@ -440,6 +441,35 @@ class UserChatServiceLiveTest {
         fail("Desktop state did not arrive within " + seconds + " seconds");
     }
 
+    private static void checkReceiptsAndReaction(UserChatService sender, UserChatService recipient,
+            UUID chat, UUID message) throws Exception {
+        var delivered = new CompletableFuture<Void>();
+        var read = new CompletableFuture<Void>();
+        var reacted = new CompletableFuture<Void>();
+        sender.addListener(event -> {
+            var payload = event.payload();
+            if (event.eventType() == SocketEventType.RECEIPT_UPDATED
+                    && message.toString().equals(payload.path("upToMessageId").asText())) {
+                if ("DELIVERED".equals(payload.path("state").asText())) delivered.complete(null);
+                if ("READ".equals(payload.path("state").asText())) read.complete(null);
+            }
+            if (event.eventType() == SocketEventType.MESSAGE_REACTED
+                    && message.toString().equals(payload.path("messageId").asText())) reacted.complete(null);
+        });
+        // The automatic delivery event may already have arrived before the listener was registered.
+        if (sender.history(chat, null).get(10, TimeUnit.SECONDS).items().getLast().state()
+                != MessageDeliveryState.DELIVERED) delivered.get(10, TimeUnit.SECONDS);
+        recipient.markRead(chat, message).get(10, TimeUnit.SECONDS);
+        read.get(10, TimeUnit.SECONDS);
+        recipient.toggleReaction(chat, message, "👍").get(10, TimeUnit.SECONDS);
+        reacted.get(10, TimeUnit.SECONDS);
+        var updated = sender.history(chat, null).get(10, TimeUnit.SECONDS).items().getLast();
+        assertEquals(MessageDeliveryState.READ, updated.state());
+        assertEquals(List.of(new MessageReactionDto("👍", 1, false)), updated.reactions());
+        assertEquals(0, recipient.conversations(null).get(10, TimeUnit.SECONDS).items().stream()
+                .filter(row -> row.id().equals(chat)).findFirst().orElseThrow().unreadCount());
+    }
+
     @Test
     void twoRealClientsExchangeMessagesAndOfflineHistoryWithoutDuplicates() throws Exception {
         var config=ClientConfig.fromSystemPropertiesOrDefaults();
@@ -459,6 +489,7 @@ class UserChatServiceLiveTest {
             var stored=a.send(request).get(10,TimeUnit.SECONDS);
             assertEquals(id,stored.id());
             received.get(10,TimeUnit.SECONDS);
+            checkReceiptsAndReaction(a, b, conversation, id);
             assertEquals(id,a.send(request).get(10,TimeUnit.SECONDS).id());
             var conflict=a.send(new SendMessageRequest(id,conversation,"different",null,null));
             var error=assertThrows(ExecutionException.class,() -> conflict.get(10,TimeUnit.SECONDS));
@@ -552,6 +583,7 @@ class UserChatServiceLiveTest {
             assertNull(stored.contentPlain()); assertNotNull(stored.contentCipher());
             var first = b.history(group, null).get(10, TimeUnit.SECONDS).items().getFirst();
             assertEquals("Encrypted hello", b.messageText(first));
+            checkReceiptsAndReaction(a, b, group, message);
             assertEquals(stored.id(), a.send(new SendMessageRequest(stored.id(), group, null, stored.contentCipher(), stored.cryptoMetadata()))
                     .get(10, TimeUnit.SECONDS).id());
             b.close();
