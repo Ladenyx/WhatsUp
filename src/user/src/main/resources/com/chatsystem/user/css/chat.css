@@ -759,6 +759,34 @@
     -fx-text-fill: -chat-text;
 }
 
+.chat-typing-row {
+    -fx-spacing: 8;
+}
+
+.chat-message-row.is-incoming.chat-typing-row .label.chat-message-author {
+    -fx-padding: 0 0 0 4;
+}
+
+.chat-typing-avatars {
+    -fx-spacing: -8;
+}
+
+.chat-typing-avatars .label.chat-message-avatar {
+    -fx-border-color: -chat-surface, -chat-rule;
+    -fx-border-insets: 0, 1;
+    -fx-border-radius: 16, 15;
+}
+
+.chat-typing-bubble {
+    -fx-min-height: 34;
+    -fx-padding: 8 14;
+}
+
+.chat-typing-dot {
+    -fx-fill: -chat-muted;
+    -fx-opacity: 0.45;
+}
+
 .chat-bubble-outgoing {
     -fx-background-color: -chat-brand;
     -fx-border-color: transparent;

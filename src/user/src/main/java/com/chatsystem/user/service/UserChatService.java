@@ -226,6 +226,12 @@ public final class UserChatService implements AutoCloseable {
         });
     }
 
+    public void sendTyping(UUID conversationId, boolean typing) {
+        if (closed || !session.isAuthenticated() || conversationId == null) return;
+        socket.sendCommand(SocketEventType.TYPING_UPDATE, new SocketTypingUpdatePayload(conversationId, typing))
+                .exceptionally(ignored -> null);
+    }
+
     public CompletableFuture<MessageDto> send(SendMessageRequest request) {
         var future = new CompletableFuture<MessageDto>();
         var entry = new PendingSend(request,future);

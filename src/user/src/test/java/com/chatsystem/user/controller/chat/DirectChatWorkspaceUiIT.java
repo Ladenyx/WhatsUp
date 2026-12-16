@@ -412,6 +412,90 @@ class DirectChatWorkspaceUiIT {
         });
     }
 
+    private void pushTyping(UUID conversation, UUID sender, String name, boolean typing) throws Exception {
+        var now = Instant.now();
+        var payload = new SocketTypingChangedPayload(conversation, sender, name, typing, now.plusSeconds(5));
+        SocketFrameCodec.writeFrame(socketOutput, MAPPER.writeValueAsString(SocketEvent.ephemeral(
+                SocketEventType.TYPING_CHANGED, UUID.randomUUID(), null, now, payload)));
+    }
+
+    @Test
+    void directTypingAddsOnlyOneRowAndClearsOnIncomingMessage() throws Exception {
+        var original = fx(() -> root.lookup("#message-" + MESSAGE));
+        pushTyping(CONVERSATION, MEMBER, "Minh Anh", true);
+        awaitFx(() -> root.lookup(".chat-typing-row") != null);
+        fx(() -> {
+            var row = root.lookup(".chat-typing-row");
+            assertSame(original, root.lookup("#message-" + MESSAGE));
+            assertSame(row, ((VBox) root.lookup("#messageRows")).getChildren().getLast());
+            assertEquals(1, row.lookupAll(".chat-message-avatar").size());
+            assertEquals(3, row.lookupAll(".chat-typing-dot").size());
+            assertFalse(row.lookup(".chat-message-author").isVisible());
+            return null;
+        });
+        pushRealtimeMessage(CONVERSATION, MEMBER);
+        awaitFx(() -> root.lookup(".chat-typing-row") == null);
+    }
+
+    @Test
+    void typingTemporarilyReplacesEmptyHistoryUntilExpiry() throws Exception {
+        latestMessages = List.of();
+        fx(() -> { ((Button) root.lookup("#loadLatestMessages")).fire(); return null; });
+        awaitFx(() -> root.lookup("#message-" + MESSAGE) == null);
+        var now = Instant.now();
+        var payload = new SocketTypingChangedPayload(CONVERSATION, MEMBER, "Minh Anh", true, now.plusSeconds(1));
+        SocketFrameCodec.writeFrame(socketOutput, MAPPER.writeValueAsString(SocketEvent.ephemeral(
+                SocketEventType.TYPING_CHANGED, UUID.randomUUID(), null, now, payload)));
+        awaitFx(() -> {
+            var row = root.lookup(".chat-typing-row");
+            if (row == null) return false;
+            for (var node = row; node != null; node = node.getParent()) {
+                if (!node.isVisible()) return false;
+            }
+            return true;
+        });
+        awaitFx(() -> root.lookup(".chat-typing-row") == null);
+    }
+
+    @Test
+    void groupTypingSharesOneBubbleAndUpdatesNamesInPlace() throws Exception {
+        openGroup(true);
+        pushTyping(GROUP, MEMBER, "Minh Anh", true);
+        awaitFx(() -> root.lookup(".chat-typing-row .chat-message-author") instanceof Label label
+                && label.getText().equals("Minh Anh"));
+        var row = fx(() -> root.lookup(".chat-typing-row"));
+        pushTyping(GROUP, CANDIDATE, "Tuấn Kiệt", true);
+        pushTyping(GROUP, UUID.randomUUID(), "Bảo", true);
+        awaitFx(() -> ((Label) row.lookup(".chat-message-author")).getText().equals("Minh Anh, Tuấn Kiệt +1"));
+        fx(() -> {
+            assertSame(row, root.lookup(".chat-typing-row"));
+            assertEquals(3, row.lookupAll(".chat-message-avatar").size());
+            assertEquals(1, row.lookupAll(".chat-typing-bubble").size());
+            root.applyCss();
+            root.layout();
+            var avatars = (javafx.scene.layout.HBox) row.lookup(".chat-typing-avatars");
+            assertTrue(avatars.getSpacing() < 0);
+            assertTrue(avatars.getWidth() > 0);
+            return null;
+        });
+        pushTyping(GROUP, MEMBER, "Minh Anh", false);
+        awaitFx(() -> ((Label) row.lookup(".chat-message-author")).getText().equals("Tuấn Kiệt, Bảo"));
+    }
+
+    @Test
+    void draftStartsTypingOnceAndStopsWhenCleared() throws Exception {
+        socket.setSoTimeout(5000);
+        var input = new DataInputStream(socket.getInputStream());
+        // The fixture has already entered an unsent draft.
+        fx(() -> { draft().appendText("!"); draft().clear(); return null; });
+        for (boolean typing : List.of(true, false)) {
+            var frame = MAPPER.readTree(SocketFrameCodec.readFrame(input));
+            assertEquals("typing.update", frame.path("type").asString());
+            assertEquals(new SocketTypingUpdatePayload(CONVERSATION, typing),
+                    MAPPER.treeToValue(frame.path("payload"), SocketTypingUpdatePayload.class));
+        }
+    }
+
     @Test
     void oldGroupMessagesUseFormerMemberLabelAfterRemoval() throws Exception {
         openGroup(true);
@@ -441,6 +525,9 @@ class DirectChatWorkspaceUiIT {
 
         fx(() -> { draft().setText("New group message"); ((Button) root.lookup("#sendMessage")).fire(); return null; });
         var command = MAPPER.readTree(SocketFrameCodec.readFrame(input));
+        while ("typing.update".equals(command.path("type").asString())) {
+            command = MAPPER.readTree(SocketFrameCodec.readFrame(input));
+        }
         assertEquals(SocketEventType.MESSAGE_SEND.wireName(), command.path("type").asString());
         var sent = MAPPER.treeToValue(command.path("payload"), SendMessageRequest.class);
         var stored = new MessageDto(sent.messageId(), GROUP, USER, Instant.now(), "New group message",
@@ -946,5 +1033,42 @@ class DirectChatWorkspaceUiIT {
             Thread.sleep(25);
         }
         fail("Expected UI state did not arrive");
+    }
+}
+
+/** Runs headless, independently of the JavaFX fixture above. */
+class TypingTrackerTest {
+    private final DirectChatWorkspace.TypingTracker tracker = new DirectChatWorkspace.TypingTracker();
+    private final UUID chat = UUID.randomUUID();
+    private final UUID self = UUID.randomUUID();
+    private final UUID first = UUID.randomUUID();
+    private final UUID second = UUID.randomUUID();
+    private final Instant now = Instant.parse("2026-12-16T10:00:00Z");
+
+    @Test void refreshPreservesOrderAndExpiryRemovesOnlyStaleTypists() {
+        tracker.update(new SocketTypingChangedPayload(chat, self, "Tôi", true, now.plusSeconds(5)), self);
+        tracker.update(new SocketTypingChangedPayload(chat, first, "Minh Anh", true, now.plusSeconds(5)), self);
+        tracker.update(new SocketTypingChangedPayload(chat, second, "Tuấn Kiệt", true, now.plusSeconds(6)), self);
+        tracker.update(new SocketTypingChangedPayload(chat, first, "Minh Anh", true, now.plusSeconds(8)), self);
+        assertEquals(now.plusSeconds(6), tracker.expire(now.plusSeconds(5)).orElseThrow());
+        assertEquals(List.of("Minh Anh", "Tuấn Kiệt"), tracker.names(chat));
+        assertEquals(now.plusSeconds(8), tracker.expire(now.plusSeconds(6)).orElseThrow());
+        assertEquals(List.of("Minh Anh"), tracker.names(chat));
+        assertTrue(tracker.expire(now.plusSeconds(8)).isEmpty());
+        assertTrue(tracker.names(chat).isEmpty());
+    }
+
+    @Test void messageAndStopOnlyClearMatchingSenderAndConversation() {
+        var other = UUID.randomUUID();
+        tracker.update(new SocketTypingChangedPayload(chat, first, "Minh Anh", true, now.plusSeconds(5)), self);
+        tracker.update(new SocketTypingChangedPayload(other, first, "Minh Anh", true, now.plusSeconds(5)), self);
+        tracker.update(new SocketTypingChangedPayload(chat, second, "Tuấn Kiệt", true, now.plusSeconds(5)), self);
+        assertTrue(tracker.messageCreated(chat, first));
+        assertEquals(List.of("Tuấn Kiệt"), tracker.names(chat));
+        tracker.update(new SocketTypingChangedPayload(chat, second, "Tuấn Kiệt", false, null), self);
+        assertTrue(tracker.names(chat).isEmpty());
+        assertEquals(List.of("Minh Anh"), tracker.names(other));
+        tracker.clear(other);
+        assertTrue(tracker.expire(now).isEmpty());
     }
 }
