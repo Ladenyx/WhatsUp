@@ -495,11 +495,7 @@ public final class DirectChatWorkspace {
         UUID conversation = summary.id();
         navigator.showDrawer(UserViews.CONVERSATION_INFO, new UserViewInputs.Conversation(summary,
                 () -> { if (active && conversation.equals(selected)) confirmClear(); },
-                () -> {
-                    if (!active || !conversation.equals(selected)) return;
-                    viewingSearchResults = true;
-                    updateActions();
-                },
+                () -> {},
                 () -> {
                     if (!active || !conversation.equals(selected)) return;
                     navigator.closeDrawer();
@@ -932,10 +928,14 @@ public final class DirectChatWorkspace {
     private void openConversationResult(ConversationSummaryDto summary) {
         if (!active) return;
         searchDebounce.stop();
+        if (!summary.encrypted() && groupFilter.isSelected()) {
+            allFilter.setSelected(true);
+        }
         conversationFilter.clear();
         if (!summary.id().equals(selected)) {
             select(summary.id());
         }
+        renderConversations();
     }
 
     private void openGlobalHit(MessageSearchHitDto hit) {

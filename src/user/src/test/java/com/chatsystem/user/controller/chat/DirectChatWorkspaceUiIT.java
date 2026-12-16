@@ -367,8 +367,12 @@ class DirectChatWorkspaceUiIT {
             assertEquals("Tìm trong đoạn chat", ((Label) navigator.getRoot().lookup("#drawerHeading")).getText());
             assertTrue(navigator.getRoot().lookup("#drawerBack").isVisible());
             assertCurrentChatUnchanged();
+            ((Button) navigator.getRoot().lookup("#drawerClose")).fire();
             return null;
         });
+        awaitFx(() -> navigator.getRoot().lookup("#drawer") == null || !navigator.getRoot().lookup("#drawer").isVisible());
+        assertRealtimeMessageAppears();
+        fx(() -> { assertFalse(root.lookup("#newMessagesAlert").isVisible()); return null; });
     }
 
     @Test

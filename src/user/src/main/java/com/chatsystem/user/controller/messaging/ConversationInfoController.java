@@ -125,6 +125,7 @@ public final class ConversationInfoController implements ViewController {
     private int liveCurrentIndex = -1;
     private boolean liveSearchBusy;
     private String liveSearchError;
+    private String liveSearchIncomplete = "";
     private UiTaskScope liveTasks;
     private final Label liveFeedback = new Label();
     private boolean preserveLiveFeedback;
@@ -1007,6 +1008,7 @@ public final class ConversationInfoController implements ViewController {
         liveCurrentIndex = -1;
         liveSearchBusy = false;
         liveSearchError = null;
+        liveSearchIncomplete = "";
         liveSearchHits.clear();
         liveSearchCards.clear();
     }
@@ -1026,6 +1028,7 @@ public final class ConversationInfoController implements ViewController {
             liveCurrentIndex = -1;
             liveSearchNextCursor = null;
             liveSearchHasMore = false;
+            liveSearchIncomplete = "";
             long generation = ++liveSearchGeneration;
             liveSearchOperation = liveService.searchMessages(liveConversation.id(), group, query,
                     progress -> Platform.runLater(() -> {
@@ -1065,6 +1068,8 @@ public final class ConversationInfoController implements ViewController {
         });
         liveSearchNextCursor = result.page().nextCursor();
         liveSearchHasMore = result.page().hasMore();
+        liveSearchIncomplete = (result.unavailableGroups() == 0 && result.unreadableMessages() == 0)
+                ? "" : " · Chưa đủ khóa hoặc chưa giải mã hết";
         renderLiveSearchState(result);
     }
 
@@ -1130,13 +1135,11 @@ public final class ConversationInfoController implements ViewController {
             more.setOnAction(event -> loadLiveSearch(liveSearchNextCursor));
             localResults.getChildren().add(more);
         }
-        String incomplete = result == null || (result.unavailableGroups() == 0 && result.unreadableMessages() == 0)
-                ? "" : " · Chưa đủ khóa hoặc chưa giải mã hết";
         if (liveCurrentIndex >= 0 && liveCurrentIndex < liveSearchHits.size()) {
-            resultCount.setText("Kết quả " + (liveCurrentIndex + 1) + " / " + liveSearchHits.size() + incomplete);
+            resultCount.setText("Kết quả " + (liveCurrentIndex + 1) + " / " + liveSearchHits.size() + liveSearchIncomplete);
         } else {
             resultCount.setText(liveSearchHits.size() + " kết quả"
-                    + (liveSearchHasMore ? "+" : "") + incomplete);
+                    + (liveSearchHasMore ? "+" : "") + liveSearchIncomplete);
         }
         previousResult.setDisable(liveCurrentIndex <= 0);
         nextResult.setDisable(liveSearchHits.isEmpty() || liveCurrentIndex >= liveSearchHits.size() - 1);
@@ -1150,7 +1153,7 @@ public final class ConversationInfoController implements ViewController {
         for (int i = 0; i < liveSearchCards.size(); i++) {
             liveSearchCards.get(i).setCurrent(i == index);
         }
-        resultCount.setText("Kết quả " + (index + 1) + " / " + liveSearchHits.size());
+        resultCount.setText("Kết quả " + (index + 1) + " / " + liveSearchHits.size() + liveSearchIncomplete);
         previousResult.setDisable(index == 0);
         nextResult.setDisable(index == liveSearchHits.size() - 1);
         if (liveRevealMessage != null) {
