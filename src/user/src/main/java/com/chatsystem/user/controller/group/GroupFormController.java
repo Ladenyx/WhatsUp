@@ -325,7 +325,7 @@ public final class GroupFormController implements DialogViewController {
         nameSection.setVisible(mode == Mode.CREATE || mode == Mode.RENAME);
         picker.setVisible(mode == Mode.CREATE || mode == Mode.ADD);
         searchSection.setVisible(mode == Mode.CREATE || mode == Mode.ADD);
-        description.setText(mode == Mode.RENAME ? "Tên mới sẽ hiển thị với mọi thành viên." : "Chọn bạn bè đủ điều kiện tham gia nhóm.");
+        description.setText(mode == Mode.RENAME ? "Tên mới sẽ hiển thị với mọi thành viên" : "Chọn bạn bè đủ điều kiện tham gia nhóm");
         description.setVisible(true);
         footnote.setText("Tin nhóm dùng AES-GCM. Người chưa có khóa sẽ chờ thành viên online cấp khóa.");
         footnote.setVisible(true);
@@ -337,7 +337,7 @@ public final class GroupFormController implements DialogViewController {
         liveLoading = true;
         setLiveError("");
         updateFormState();
-        var loading = new Label("Đang tải thành viên...");
+        var loading = new Label("Đang tải danh sách thành viên");
         loading.getStyleClass().add("chat-caption");
         loading.setPadding(new Insets(8, 4, 8, 4));
         candidates.getChildren().setAll(loading);
@@ -385,7 +385,7 @@ public final class GroupFormController implements DialogViewController {
                 .map(this::liveCandidate)
                 .forEach(candidates.getChildren()::add);
         if (candidates.getChildren().isEmpty()) {
-            var empty = new Label("Không có bạn bè phù hợp để thêm.");
+            var empty = new Label("Không có bạn bè phù hợp để thêm");
             empty.getStyleClass().add("chat-caption");
             empty.setWrapText(true);
             empty.setPadding(new Insets(8, 4, 8, 4));

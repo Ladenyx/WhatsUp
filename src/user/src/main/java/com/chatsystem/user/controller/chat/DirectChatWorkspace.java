@@ -13,6 +13,7 @@ import com.chatsystem.common.dto.messaging.*;
 import com.chatsystem.common.dto.ai.*;
 import com.chatsystem.common.domain.AiAssistMode;
 import javafx.scene.layout.Region;
+import javafx.stage.Modality;
 import javafx.stage.PopupWindow.AnchorLocation;
 import atlantafx.base.controls.Popover;
 import com.chatsystem.common.socket.*;
@@ -200,7 +201,9 @@ public final class DirectChatWorkspace {
     }
 
     private static Button iconButton(String id, String icon, String tooltip) {
-        var button = new Button(null, new FontIcon(icon));
+        var glyph = new FontIcon(icon);
+        glyph.setIconSize(16);
+        var button = new Button(null, glyph);
         button.setId(id);
         button.getStyleClass().add("chat-icon-btn");
         button.setAccessibleText(tooltip);
@@ -212,11 +215,16 @@ public final class DirectChatWorkspace {
         peerDialog = new Dialog<>();
         peerDialog.setTitle("Cuộc trò chuyện mới");
         peerDialog.initOwner(workspace.getScene().getWindow());
+        peerDialog.initModality(Modality.WINDOW_MODAL);
         var dialogHeading = new Label("Bắt đầu trò chuyện");
         dialogHeading.getStyleClass().add("chat-heading");
         var field = new TextField();
         field.setId("directPeerUsername");
-        field.setPromptText("Tên đăng nhập");
+        field.setPromptText("Ví dụ: user02");
+        field.setAccessibleText("Tên đăng nhập");
+        var usernameLabel = new Label("Tên đăng nhập");
+        usernameLabel.getStyleClass().add("chat-result-title");
+        usernameLabel.setLabelFor(field);
         var errorLabel = new Label();
         errorLabel.setId("directPeerError");
         errorLabel.setWrapText(true);
@@ -224,7 +232,8 @@ public final class DirectChatWorkspace {
         errorLabel.visibleProperty().bind(errorLabel.textProperty().isNotEmpty());
         errorLabel.managedProperty().bind(errorLabel.visibleProperty());
         field.textProperty().addListener((obs, old, value) -> errorLabel.setText(""));
-        var body = new VBox(12, dialogHeading, field, errorLabel);
+        var fieldGroup = new VBox(8, usernameLabel, field);
+        var body = new VBox(16, dialogHeading, fieldGroup, errorLabel);
         body.setPadding(new Insets(20, 24, 16, 24));
         body.setPrefWidth(360);
         var pane = peerDialog.getDialogPane();
@@ -264,7 +273,7 @@ public final class DirectChatWorkspace {
         boolean online = summary.peerPresence() == com.chatsystem.common.domain.PresenceStatus.ONLINE;
         avatar.show(summary.title(), encrypted, online);
         status.setText(encrypted ? summary.memberCount() + " thành viên · Mã hóa đầu cuối" : online ? "Đang hoạt động" : "Ngoại tuyến");
-        status.setGraphic(new FontIcon(encrypted ? "fth-lock" : "fth-circle"));
+        status.setGraphic(ConversationAvatar.statusGraphic(encrypted, online));
     }
 
 
@@ -376,7 +385,7 @@ public final class DirectChatWorkspace {
         notice.getChildren().setAll(feedback, paging, olderStatus);
         var historyStack = (StackPane) historyPane.getParent();
         var latestIcon = new FontIcon("fth-arrow-down");
-        latestIcon.setIconSize(15);
+        latestIcon.setIconSize(16);
         latest.setGraphic(latestIcon);
         latest.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
         latest.setAccessibleText("Cuộn xuống tin nhắn gần nhất");
@@ -739,13 +748,13 @@ public final class DirectChatWorkspace {
         updateActions();
         if (trimmed.length() > 200) {
             resetGlobalSearch();
-            searchStatus.setText("Nhập từ khóa từ 1 đến 200 ký tự.");
+            searchStatus.setText("Nhập từ khóa từ 1 đến 200 ký tự");
             renderGlobalSearch();
             return;
         }
         resetGlobalSearch();
         searchBusy = true;
-        searchStatus.setText("Đang tìm...");
+        searchStatus.setText("Đang tìm kiếm");
         renderGlobalSearch();
         searchDebounce.playFromStart();
     }
@@ -769,7 +778,7 @@ public final class DirectChatWorkspace {
         updateActions();
         if (trimmed.length() > 200) {
             resetGlobalSearch();
-            searchStatus.setText("Nhập từ khóa từ 1 đến 200 ký tự.");
+            searchStatus.setText("Nhập từ khóa từ 1 đến 200 ký tự");
             renderGlobalSearch();
             return;
         }
@@ -837,7 +846,8 @@ public final class DirectChatWorkspace {
         moreResults.setDisable(!result.page().hasMore());
         String incomplete = result.unavailableGroups() == 0 && result.unreadableMessages() == 0 ? ""
                 : " · Chưa đủ khóa/nội dung hợp lệ: " + result.unavailableGroups() + " nhóm, " + result.unreadableMessages() + " tin chưa đọc được";
-        searchStatus.setText(searchHits.size() + " kết quả đã tải · Đã kiểm tra " + result.scannedMessages() + " tin nhóm" + incomplete);
+        String scanned = result.scannedMessages() == 0 ? "" : " · Đã kiểm tra " + result.scannedMessages() + " tin nhóm";
+        searchStatus.setText(searchHits.size() + " kết quả" + (result.page().hasMore() ? "+" : "") + scanned + incomplete);
         renderGlobalSearch();
     }
 
@@ -880,6 +890,7 @@ public final class DirectChatWorkspace {
             errLabel.setWrapText(true);
             errLabel.getStyleClass().add("chat-caption");
             var retry = new Button("Thử lại");
+            retry.setAccessibleText("Thử tìm kiếm lại");
             retry.getStyleClass().add("chat-outline");
             retry.setOnAction(event -> loadSearch(searchHits.isEmpty() ? null : nextSearchCursor));
             var feedbackBox = new VBox(8, errLabel, retry);
@@ -896,7 +907,7 @@ public final class DirectChatWorkspace {
                     && (lastSearchResult.unavailableGroups() > 0 || lastSearchResult.unreadableMessages() > 0);
             var empty = new Label(incomplete
                     ? "Kết quả chưa đầy đủ. Một số tin nhóm chưa có khóa hoặc chưa thể giải mã."
-                    : "Không có tin phù hợp với từ khóa.");
+                    : "Không có tin phù hợp với từ khóa");
             empty.setId("globalSearchEmpty");
             empty.setWrapText(true);
             empty.getStyleClass().add("chat-caption");
@@ -965,7 +976,7 @@ public final class DirectChatWorkspace {
     private void confirmDelete(List<UUID> ids) {
         UUID conversation = selected;
         if (conversation == null || mutating || ids.isEmpty()) return;
-        if (!confirm("Xóa " + ids.size() + " tin phía mình?", "Người khác vẫn giữ những tin này.")) return;
+        if (!confirm("Xóa " + ids.size() + " tin phía mình?", "Người khác vẫn giữ những tin này")) return;
         mutating = true;
         updateActions();
         tasks.track(service.deleteForSelf(conversation, ids)).whenComplete((result, error) -> Platform.runLater(() -> {
@@ -1032,14 +1043,17 @@ public final class DirectChatWorkspace {
         var cancelButton = (Button) pane.lookupButton(ButtonType.CANCEL);
         cancelButton.setText("Hủy");
         cancelButton.getStyleClass().add("chat-outline");
+        cancelButton.setDefaultButton(true);
         ButtonBar.setButtonUniformSize(cancelButton, false);
 
         var confirmButton = (Button) pane.lookupButton(ButtonType.OK);
         confirmButton.setText("Xóa");
         confirmButton.getStyleClass().add("chat-danger-solid");
+        confirmButton.setDefaultButton(false);
         ButtonBar.setButtonUniformSize(confirmButton, false);
 
         if (chat.getScene() != null) alert.initOwner(chat.getScene().getWindow());
+        alert.setOnShown(event -> Platform.runLater(cancelButton::requestFocus));
         return alert.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
     }
 

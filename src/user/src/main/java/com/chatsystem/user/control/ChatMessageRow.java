@@ -186,6 +186,7 @@ public final class ChatMessageRow extends HBox {
             return;
         }
         Button retry = new Button("Gửi lại");
+        retry.setAccessibleText("Gửi lại tin nhắn");
         retry.getStyleClass().addAll("chat-outline", "chat-retry-btn");
         retry.setOnAction(event -> onRetry.run());
         metaRow.getChildren().add(retry);

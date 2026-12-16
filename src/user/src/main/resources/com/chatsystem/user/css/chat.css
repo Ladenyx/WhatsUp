@@ -979,11 +979,11 @@
 }
 
 .dialog-pane.chat-message-dialog > .button-bar > .container {
-    -fx-padding: 12 20 18 20;
+    -fx-padding: 12 20 20 20;
 }
 
 .dialog-pane.chat-message-dialog .chat-message-dialog-header {
-    -fx-padding: 14 16 14 20;
+    -fx-padding: 16 16 16 20;
     -fx-border-color: transparent transparent -chat-rule transparent;
     -fx-border-width: 0 0 1 0;
 }
@@ -1128,6 +1128,10 @@
     -fx-background-color: -chat-hover;
 }
 
+.chat-outline:pressed {
+    -fx-background-color: -chat-selected-row;
+}
+
 .chat-outline:hover .ikonli-font-icon {
     -fx-icon-color: -chat-text;
 }
@@ -1189,9 +1193,9 @@
     -fx-background-radius: 18;
     -fx-border-radius: 18;
     -fx-background-color: -chat-surface;
-    -fx-border-color: -chat-rule;
+    -fx-border-color: -chat-control-border;
     -fx-border-width: 1;
-    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.12), 10, 0, 0, 3);
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.08), 8, 0, 0, 2);
 }
 
 .button.chat-latest-btn .ikonli-font-icon {
@@ -1202,15 +1206,33 @@
     -fx-background-color: -chat-hover;
 }
 
+.button.chat-latest-btn:pressed {
+    -fx-background-color: -chat-surface-subtle;
+}
+
 .button.chat-latest-btn:focused {
     -fx-border-color: -chat-focus;
 }
 
+.cs-root:dark .button.chat-latest-btn {
+    -fx-background-color: -chat-surface-subtle;
+    -fx-border-color: -chat-control-border;
+    -fx-effect: none;
+}
+
+.cs-root:dark .button.chat-latest-btn:hover {
+    -fx-background-color: -chat-hover;
+}
+
+.cs-root:dark .button.chat-latest-btn:pressed {
+    -fx-background-color: -chat-surface;
+}
+
 .button.chat-retry-btn {
     -fx-padding: 2 8;
-    -fx-min-height: 22;
-    -fx-font-size: 11px;
-    -fx-font-weight: 600;
+    -fx-min-height: 24;
+    -fx-font-size: 12px;
+    -fx-font-weight: 500;
     -fx-background-radius: 6;
     -fx-border-radius: 6;
 }
@@ -1339,7 +1361,7 @@
 .label.chat-result-date,
 #localResultCount {
     -fx-font-family: "Monospaced";
-    -fx-font-size: 11px;
+    -fx-font-size: 12px;
     -fx-text-fill: -chat-muted;
 }
 
@@ -1441,7 +1463,10 @@
 
 .chat-search-feedback {
     -fx-background-color: -chat-surface;
+    -fx-background-radius: 10;
     -fx-border-color: -chat-rule;
+    -fx-border-radius: 10;
+    -fx-border-width: 1;
     -fx-padding: 12;
 }
 

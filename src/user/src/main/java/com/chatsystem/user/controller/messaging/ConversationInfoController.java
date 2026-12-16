@@ -58,6 +58,7 @@ import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -163,6 +164,13 @@ public final class ConversationInfoController implements ViewController {
             if (liveConversation != null) {
                 liveSearchDebounce.stop();
                 startLiveSearch(conversationSearchField.getText());
+            }
+        });
+        conversationSearchField.setOnKeyPressed(event -> {
+            if (liveConversation != null && event.getCode() == KeyCode.ESCAPE
+                    && !conversationSearchField.getText().isEmpty()) {
+                conversationSearchField.clear();
+                event.consume();
             }
         });
         liveSearchDebounce.setOnFinished(event -> {
@@ -278,13 +286,11 @@ public final class ConversationInfoController implements ViewController {
         name.setTextAlignment(TextAlignment.CENTER);
         var avatar = new ConversationAvatar(); avatar.getStyleClass().add("chat-info-avatar");
         avatar.show(group.name(), true, false);
-        var lockIcon = new FontIcon("fth-lock");
-        lockIcon.setIconSize(12);
-        lockIcon.getStyleClass().add("chat-status-icon");
-        var status = new Label(group.members().size() + " thành viên · Mã hóa đầu cuối", lockIcon);
+        var status = new Label(group.members().size() + " thành viên · Mã hóa đầu cuối",
+                ConversationAvatar.statusGraphic(true, false));
         status.getStyleClass().add("chat-header-status");
         status.setGraphicTextGap(6);
-        Label notice = new Label("Thành viên bị xóa sẽ không nhận tin nhắn mới.");
+        Label notice = new Label("Thành viên bị xóa sẽ không nhận tin nhắn mới");
         notice.setWrapText(true);
         notice.getStyleClass().add("chat-caption");
         notice.setTextAlignment(TextAlignment.CENTER);
@@ -387,9 +393,9 @@ public final class ConversationInfoController implements ViewController {
         var avatar = new ConversationAvatar();
         avatar.getStyleClass().add("chat-info-avatar");
         avatar.show(summary.title(), false, online);
-        var status = new Label(online ? "Đang hoạt động" : "Ngoại tuyến");
+        var status = new Label(online ? "Đang hoạt động" : "Ngoại tuyến",
+                ConversationAvatar.statusGraphic(false, online));
         status.getStyleClass().add("chat-header-status");
-        status.setGraphic(new FontIcon("fth-circle"));
         status.setGraphicTextGap(6);
         var identity = conversationIdentity(avatar, summary.title(), status, this::showLiveSearch);
         UUID peerUserId = summary.peerUserId();
@@ -950,12 +956,12 @@ public final class ConversationInfoController implements ViewController {
         }
         if (trimmed.length() > 200) {
             resetLiveSearch();
-            resultCount.setText("Nhập từ khóa từ 1 đến 200 ký tự.");
+            resultCount.setText("Nhập từ khóa từ 1 đến 200 ký tự");
             return;
         }
         liveSearchError = null;
         liveSearchBusy = true;
-        resultCount.setText("Đang tìm...");
+        resultCount.setText("Đang tìm kiếm");
         previousResult.setDisable(true);
         nextResult.setDisable(true);
         localResults.getChildren().setAll(new SearchResultsSkeleton(2));
@@ -975,7 +981,7 @@ public final class ConversationInfoController implements ViewController {
         }
         if (trimmed.length() > 200) {
             resetLiveSearch();
-            resultCount.setText("Nhập từ khóa từ 1 đến 200 ký tự.");
+            resultCount.setText("Nhập từ khóa từ 1 đến 200 ký tự");
             return;
         }
         resetLiveSearch();
@@ -1073,6 +1079,7 @@ public final class ConversationInfoController implements ViewController {
             message.setWrapText(true);
             message.getStyleClass().add("chat-caption");
             var retry = new Button("Thử lại");
+            retry.setAccessibleText("Thử tìm kiếm lại");
             retry.getStyleClass().add("chat-outline");
             retry.setOnAction(event -> loadLiveSearch(liveSearchHits.isEmpty() ? null : liveSearchNextCursor));
             var feedback = new VBox(8, message, retry);
@@ -1087,7 +1094,7 @@ public final class ConversationInfoController implements ViewController {
             return;
         }
         if (liveSearchBusy && liveSearchHits.isEmpty()) {
-            resultCount.setText("Đang tìm...");
+            resultCount.setText("Đang tìm kiếm");
             previousResult.setDisable(true);
             nextResult.setDisable(true);
             localResults.getChildren().add(new SearchResultsSkeleton(2));
