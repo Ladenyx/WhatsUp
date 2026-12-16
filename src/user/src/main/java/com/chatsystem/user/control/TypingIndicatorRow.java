@@ -16,7 +16,7 @@ import javafx.util.Duration;
 public final class TypingIndicatorRow extends HBox {
     private final HBox avatars = new HBox();
     private final Label author = new Label();
-    private final Timeline pulse = new Timeline();
+    private final Timeline pulse;
     private List<String> names = List.of();
 
     public TypingIndicatorRow() {
@@ -30,10 +30,19 @@ public final class TypingIndicatorRow extends HBox {
         bubble.getStyleClass().addAll("chat-bubble", "chat-bubble-incoming", "chat-typing-bubble");
         bubble.setAlignment(Pos.CENTER);
         bubble.setMaxWidth(USE_PREF_SIZE);
+        pulse = addTypingDots(bubble, 3);
+        var content = new VBox(4, author, bubble);
+        content.setMinWidth(0);
+        setAlignment(Pos.BOTTOM_LEFT);
+        getChildren().addAll(avatars, content);
+    }
+
+    static Timeline addTypingDots(HBox container, double radius) {
+        var pulse = new Timeline();
         for (int i = 0; i < 3; i++) {
-            var dot = new Circle(3);
+            var dot = new Circle(radius);
             dot.getStyleClass().add("chat-typing-dot");
-            bubble.getChildren().add(dot);
+            container.getChildren().add(dot);
             int delay = i * 180;
             pulse.getKeyFrames().addAll(
                     new KeyFrame(Duration.millis(delay), new KeyValue(dot.opacityProperty(), 0.45)),
@@ -42,10 +51,7 @@ public final class TypingIndicatorRow extends HBox {
         }
         pulse.getKeyFrames().add(new KeyFrame(Duration.millis(1080)));
         pulse.setCycleCount(Timeline.INDEFINITE);
-        var content = new VBox(4, author, bubble);
-        content.setMinWidth(0);
-        setAlignment(Pos.BOTTOM_LEFT);
-        getChildren().addAll(avatars, content);
+        return pulse;
     }
 
     public void showTypists(List<String> people, boolean group) {

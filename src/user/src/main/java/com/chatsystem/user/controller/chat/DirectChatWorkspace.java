@@ -91,6 +91,7 @@ public final class DirectChatWorkspace {
     private final PauseTransition typingExpiry = new PauseTransition();
     private final TypingTracker typing = new TypingTracker();
     private final TypingIndicatorRow typingRow = new TypingIndicatorRow();
+    private Set<UUID> sidebarTyping = Set.of();
     private UUID typingConversation;
     private long lastTypingNanos;
     private boolean historyReady;
@@ -305,8 +306,8 @@ public final class DirectChatWorkspace {
 
     public void leave() {
         resetTyping();
-        typingExpiry.stop();
         typing.clear();
+        refreshTyping();
         active = false;
         updatesDuringLoad.clear();
         newMessagesPending = false;
@@ -334,7 +335,7 @@ public final class DirectChatWorkspace {
     }
 
     private void buildSidebar() {
-        conversations.setCellFactory(list -> ConversationCell.live());
+        conversations.setCellFactory(list -> ConversationCell.live(this::isConversationTyping));
         conversations.getSelectionModel().selectedItemProperty().addListener((obs, old, row) -> {
             if (!updatingConversations && row != null && !row.id().equals(selected)) select(row.id());
         });
@@ -1230,6 +1231,10 @@ public final class DirectChatWorkspace {
         rows.getChildren().remove(typingRow);
     }
 
+    private boolean isConversationTyping(UUID id) {
+        return sidebarTyping.contains(id);
+    }
+
     private void refreshTyping() {
         Instant now = Instant.now();
         typingExpiry.stop();
@@ -1238,6 +1243,11 @@ public final class DirectChatWorkspace {
             typingExpiry.setDuration(Duration.millis(Math.max(1, delay)));
             typingExpiry.playFromStart();
         });
+        var ids = typing.conversationIds();
+        if (!ids.equals(sidebarTyping)) {
+            sidebarTyping = ids;
+            conversations.refresh();
+        }
         if (active && selected != null && historyReady) updateTypingRow(true);
     }
 
@@ -1280,6 +1290,12 @@ public final class DirectChatWorkspace {
         Optional<Instant> expire(Instant now) {
             people.values().removeIf(event -> !event.expiresAt().isAfter(now));
             return people.values().stream().map(SocketTypingChangedPayload::expiresAt).min(Instant::compareTo);
+        }
+
+        Set<UUID> conversationIds() {
+            Set<UUID> ids = new HashSet<>();
+            people.keySet().forEach(key -> ids.add(key.conversation()));
+            return ids;
         }
 
         List<String> names(UUID conversation) {
@@ -1611,6 +1627,7 @@ public final class DirectChatWorkspace {
                 UUID removed = selected;
                 resetTyping();
                 typing.clear(removed);
+                refreshTyping();
                 service.forgetGroup(selected);
                 if (searchedText != null) {
                     searchHits.values().removeIf(hit -> hit.conversationId().equals(removed));
@@ -1653,6 +1670,7 @@ public final class DirectChatWorkspace {
             navigator.closePopover();
             resetTyping();
             typing.clear(selected);
+            refreshTyping();
             permissionDenied = true;
             newMessagesPending = false;
             messages.clear(); rows.getChildren().clear(); selectedMessageIds.clear();

@@ -782,6 +782,15 @@
     -fx-padding: 8 14;
 }
 
+.chat-sidebar-typing-pill {
+    -fx-background-color: -chat-surface;
+    -fx-background-radius: 10;
+    -fx-border-color: -chat-rule;
+    -fx-border-radius: 10;
+    -fx-padding: 3 6;
+    -fx-effect: dropshadow(gaussian, -chat-rule, 4, 0, 0, 1);
+}
+
 .chat-typing-dot {
     -fx-fill: -chat-muted;
     -fx-opacity: 0.45;

@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -37,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.BorderPane;
@@ -162,7 +164,7 @@ class DirectChatWorkspaceUiIT {
                 var groupSummary = new ConversationSummaryDto(GROUP, ConversationType.GROUP, "Test group",
                         null, null, true, 0, 2, null, now, now, null);
                 var other = new ConversationSummaryDto(OTHER_CONVERSATION, ConversationType.DIRECT, "Other peer",
-                        UUID.randomUUID(), PresenceStatus.OFFLINE, false, 0, 2, "Other conversation message",
+                        UUID.randomUUID(), PresenceStatus.OFFLINE, false, 2, 2, "Other conversation message",
                         now.minusSeconds(60), now.minusSeconds(60), null);
                 response = new CursorPage<>(group != null ? List.of(summary, groupSummary)
                         : includeOtherConversation ? List.of(summary, other) : List.of(summary), null, false);
@@ -417,6 +419,51 @@ class DirectChatWorkspaceUiIT {
         var payload = new SocketTypingChangedPayload(conversation, sender, name, typing, now.plusSeconds(5));
         SocketFrameCodec.writeFrame(socketOutput, MAPPER.writeValueAsString(SocketEvent.ephemeral(
                 SocketEventType.TYPING_CHANGED, UUID.randomUUID(), null, now, payload)));
+    }
+
+    @Test
+    void sidebarTypingWorksWithoutSelectionAndClearsOnLeave() throws Exception {
+        fx(() -> { controller.leave(); controller.enter(); return null; });
+        awaitFx(() -> conversations().getSelectionModel().isEmpty() && !conversations().getItems().isEmpty());
+        pushTyping(CONVERSATION, MEMBER, "Minh Anh", true);
+        awaitFx(() -> conversations().lookupAll(".chat-sidebar-typing-pill").stream().anyMatch(Node::isVisible));
+        fx(() -> {
+            assertTrue(conversations().getSelectionModel().isEmpty());
+            assertNull(root.lookup(".chat-typing-row"));
+            controller.leave();
+            return null;
+        });
+        awaitFx(() -> conversations().lookupAll(".chat-sidebar-typing-pill").stream().noneMatch(Node::isManaged));
+    }
+
+    @Test
+    void sidebarTypingKeepsOtherConversationPreviewTimeAndUnreadBadge() throws Exception {
+        includeOtherConversation = true;
+        fx(() -> { ((Button) root.lookup("#refreshConversations")).fire(); return null; });
+        awaitFx(() -> conversations().getItems().size() == 2);
+        pushTyping(OTHER_CONVERSATION, MEMBER, "Minh Anh", true);
+        awaitFx(() -> conversations().lookupAll(".chat-sidebar-typing-pill").stream().anyMatch(Node::isVisible));
+        fx(() -> {
+            var cell = conversations().lookupAll(".conversation-cell").stream()
+                    .filter(node -> node instanceof ListCell<?> item && item.getItem() instanceof ConversationSummaryDto chat
+                            && chat.id().equals(OTHER_CONVERSATION)).findFirst().orElseThrow();
+            var pill = cell.lookup(".chat-sidebar-typing-pill");
+            assertTrue(pill.isVisible() && pill.isManaged());
+            assertEquals(3, pill.lookupAll(".chat-typing-dot").size());
+            assertEquals("Other conversation message", ((Label) cell.lookup(".chat-caption")).getText());
+            assertEquals("2", ((Label) cell.lookup(".chat-unread")).getText());
+            for (var selector : List.of(".chat-time", ".chat-unread")) {
+                var metadata = cell.lookup(selector);
+                assertTrue(metadata.isVisible());
+                assertTrue(pill.localToScene(pill.getLayoutBounds()).getMaxX()
+                        < metadata.localToScene(metadata.getLayoutBounds()).getMinX());
+            }
+            assertNull(root.lookup(".chat-typing-row"));
+            assertEquals(CONVERSATION, conversations().getSelectionModel().getSelectedItem().id());
+            return null;
+        });
+        pushTyping(OTHER_CONVERSATION, MEMBER, "Minh Anh", false);
+        awaitFx(() -> conversations().lookupAll(".chat-sidebar-typing-pill").stream().noneMatch(Node::isManaged));
     }
 
     @Test
@@ -1063,12 +1110,16 @@ class TypingTrackerTest {
         tracker.update(new SocketTypingChangedPayload(chat, first, "Minh Anh", true, now.plusSeconds(5)), self);
         tracker.update(new SocketTypingChangedPayload(other, first, "Minh Anh", true, now.plusSeconds(5)), self);
         tracker.update(new SocketTypingChangedPayload(chat, second, "Tuấn Kiệt", true, now.plusSeconds(5)), self);
+        assertEquals(Set.of(chat, other), tracker.conversationIds());
         assertTrue(tracker.messageCreated(chat, first));
+        assertEquals(Set.of(chat, other), tracker.conversationIds());
         assertEquals(List.of("Tuấn Kiệt"), tracker.names(chat));
         tracker.update(new SocketTypingChangedPayload(chat, second, "Tuấn Kiệt", false, null), self);
         assertTrue(tracker.names(chat).isEmpty());
         assertEquals(List.of("Minh Anh"), tracker.names(other));
+        assertEquals(Set.of(other), tracker.conversationIds());
         tracker.clear(other);
+        assertTrue(tracker.conversationIds().isEmpty());
         assertTrue(tracker.expire(now).isEmpty());
     }
 }
