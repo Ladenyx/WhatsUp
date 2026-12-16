@@ -20,6 +20,7 @@ import javafx.scene.control.ListCell;
 import javafx.scene.control.OverrunStyle;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
 /** Reusable Conversation item with Avatar, Presence and Badge states. */
@@ -75,17 +76,17 @@ public final class ConversationCell<T> extends ListCell<T> {
         preview.getStyleClass().add("chat-caption");
         preview.setTextOverrun(OverrunStyle.ELLIPSIS);
         preview.setMinWidth(0);
-        preview.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(preview, Priority.ALWAYS);
+        preview.visibleProperty().bind(typingPill.visibleProperty().not());
         typingPill.getStyleClass().add("chat-sidebar-typing-pill");
         typingPill.setAlignment(Pos.CENTER);
-        typingPill.setMinWidth(USE_PREF_SIZE);
+        typingPill.setMaxSize(USE_PREF_SIZE, USE_PREF_SIZE);
         typingPill.setMouseTransparent(true);
         typingPill.setVisible(false);
         typingPill.managedProperty().bind(typingPill.visibleProperty());
         sceneProperty().addListener(obs -> updatePulse());
         visibleProperty().addListener(obs -> updatePulse());
-        var previewLine = new HBox(6, preview, typingPill);
+        var previewLine = new StackPane(preview, typingPill);
+        previewLine.getStyleClass().add("chat-preview-line");
         previewLine.setAlignment(Pos.CENTER_LEFT);
         VBox text = new VBox(2, name, previewLine);
         text.setMinWidth(0);

@@ -436,21 +436,35 @@ class DirectChatWorkspaceUiIT {
         awaitFx(() -> conversations().lookupAll(".chat-sidebar-typing-pill").stream().noneMatch(Node::isManaged));
     }
 
+    private Node otherCell() {
+        return conversations().lookupAll(".conversation-cell").stream()
+                .filter(node -> node instanceof ListCell<?> item && item.getItem() instanceof ConversationSummaryDto chat
+                        && chat.id().equals(OTHER_CONVERSATION)).findFirst().orElseThrow();
+    }
+
     @Test
-    void sidebarTypingKeepsOtherConversationPreviewTimeAndUnreadBadge() throws Exception {
+    void sidebarTypingReplacesPreviewThenRestoresItWithoutMovingMetadata() throws Exception {
         includeOtherConversation = true;
         fx(() -> { ((Button) root.lookup("#refreshConversations")).fire(); return null; });
         awaitFx(() -> conversations().getItems().size() == 2);
+        var original = fx(() -> {
+            root.applyCss();
+            root.layout();
+            var preview = otherCell().lookup(".chat-caption");
+            assertTrue(preview.isVisible());
+            return preview.localToScene(preview.getLayoutBounds());
+        });
         pushTyping(OTHER_CONVERSATION, MEMBER, "Minh Anh", true);
         awaitFx(() -> conversations().lookupAll(".chat-sidebar-typing-pill").stream().anyMatch(Node::isVisible));
         fx(() -> {
-            var cell = conversations().lookupAll(".conversation-cell").stream()
-                    .filter(node -> node instanceof ListCell<?> item && item.getItem() instanceof ConversationSummaryDto chat
-                            && chat.id().equals(OTHER_CONVERSATION)).findFirst().orElseThrow();
+            var cell = otherCell();
             var pill = cell.lookup(".chat-sidebar-typing-pill");
             assertTrue(pill.isVisible() && pill.isManaged());
             assertEquals(3, pill.lookupAll(".chat-typing-dot").size());
-            assertEquals("Other conversation message", ((Label) cell.lookup(".chat-caption")).getText());
+            assertFalse(cell.lookup(".chat-caption").isVisible());
+            var bounds = pill.localToScene(pill.getLayoutBounds());
+            assertEquals(original.getMinX(), bounds.getMinX(), 1);
+            assertEquals(original.getCenterY(), bounds.getCenterY(), 1);
             assertEquals("2", ((Label) cell.lookup(".chat-unread")).getText());
             for (var selector : List.of(".chat-time", ".chat-unread")) {
                 var metadata = cell.lookup(selector);
@@ -463,7 +477,14 @@ class DirectChatWorkspaceUiIT {
             return null;
         });
         pushTyping(OTHER_CONVERSATION, MEMBER, "Minh Anh", false);
-        awaitFx(() -> conversations().lookupAll(".chat-sidebar-typing-pill").stream().noneMatch(Node::isManaged));
+        awaitFx(() -> !otherCell().lookup(".chat-sidebar-typing-pill").isManaged());
+        fx(() -> {
+            var preview = (Label) otherCell().lookup(".chat-caption");
+            assertTrue(preview.isVisible());
+            assertEquals("Other conversation message", preview.getText());
+            assertEquals(original, preview.localToScene(preview.getLayoutBounds()));
+            return null;
+        });
     }
 
     @Test

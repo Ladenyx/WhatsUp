@@ -782,7 +782,13 @@
     -fx-padding: 8 14;
 }
 
+.chat-preview-line {
+    -fx-min-height: 18;
+}
+
 .chat-sidebar-typing-pill {
+    -fx-pref-width: 38;
+    -fx-pref-height: 18;
     -fx-background-color: -chat-surface;
     -fx-background-radius: 10;
     -fx-border-color: -chat-rule;
