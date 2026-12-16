@@ -31,6 +31,7 @@ public enum SocketEventType {
     // Server -> Client sequenced User Client domain events (seq != null)
     MESSAGE_ACK("message.ack", Direction.SERVER_TO_CLIENT, true),
     MESSAGE_CREATED("message.created", Direction.SERVER_TO_CLIENT, true),
+    MESSAGE_REACTED("message.reacted", Direction.SERVER_TO_CLIENT, true),
     MESSAGE_RECALLED("message.recalled", Direction.SERVER_TO_CLIENT, true),
     MESSAGE_DELETED_FOR_SELF("message.deleted_for_self", Direction.SERVER_TO_CLIENT, true),
     CONVERSATION_CLEARED("conversation.cleared", Direction.SERVER_TO_CLIENT, true),

@@ -2,6 +2,7 @@ package com.chatsystem.common.dto.messaging;
 
 import com.chatsystem.common.domain.MessageDeliveryState;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -19,8 +20,27 @@ public record MessageDto(
         String contentCipher,
         Map<String, Object> cryptoMetadata,
         Instant recalledAt,
-        MessageDeliveryState state
+        MessageDeliveryState state,
+        List<MessageReactionDto> reactions
 ) {
+    public MessageDto(UUID id, UUID conversationId, UUID senderUserId, Instant createdAt, String contentPlain,
+                      String contentCipher, Map<String, Object> cryptoMetadata, Instant recalledAt,
+                      MessageDeliveryState state) {
+        this(id, conversationId, senderUserId, createdAt, contentPlain, contentCipher, cryptoMetadata,
+                recalledAt, state, List.of());
+    }
+
+    public MessageDto advanceReceipt(MessageDeliveryState next) {
+        if (!state.canAdvanceReceiptTo(next)) return this;
+        return new MessageDto(id, conversationId, senderUserId, createdAt, contentPlain, contentCipher,
+                cryptoMetadata, recalledAt, next, reactions);
+    }
+
+    public MessageDto withReactions(List<MessageReactionDto> updated) {
+        return new MessageDto(id, conversationId, senderUserId, createdAt, contentPlain, contentCipher,
+                cryptoMetadata, recalledAt, state, updated);
+    }
+
     public MessageDto {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(conversationId, "conversationId");
@@ -29,6 +49,7 @@ public record MessageDto(
         cryptoMetadata = cryptoMetadata == null ? null : Map.copyOf(cryptoMetadata);
 
         boolean recalled = state == MessageDeliveryState.RECALLED || recalledAt != null;
+        reactions = recalled || reactions == null ? List.of() : List.copyOf(reactions);
         if (recalled) {
             if (state != MessageDeliveryState.RECALLED || recalledAt == null) {
                 throw new IllegalArgumentException("Recalled messages require both state=RECALLED and recalledAt");
