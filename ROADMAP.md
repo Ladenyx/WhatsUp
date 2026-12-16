@@ -153,7 +153,7 @@ X-02–X-04: Spring Boot server foundation, external configuration loading (`X-0
 | U-23 | Remove members (group admins only) | ✅ | ⬜ |
 | U-24 | Group chat | ✅ | ⬜ |
 | **Security, moderation and AI** | | | |
-| U-25 | Encrypted group chat | ✅ | ⬜ |
+| U-25 | Encrypted group chat — [device trust, backup and recovery](docs/testing/e2ee-recovery-manual-test.md) | ✅ | 🚧 |
 | U-26 | Report a user for spam | ✅ | ✅ |
 | U-27 | LLM assistant: refine a draft and suggest a reply | ✅ | ⬜ |
 
