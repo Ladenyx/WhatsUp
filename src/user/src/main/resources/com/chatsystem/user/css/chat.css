@@ -782,6 +782,85 @@
     -fx-padding: 0 4 0 44;
 }
 
+.chat-message-row.is-incoming .chat-reaction-bar {
+    -fx-padding: 0 0 0 40;
+}
+
+.chat-reaction-bar .button.chat-reaction-chip {
+    -fx-padding: 2 8;
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+    -fx-background-color: -chat-surface;
+    -fx-border-color: -chat-control-border;
+    -fx-font-size: 12px;
+    -fx-cursor: hand;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.08), 6, 0, 0, 1);
+}
+
+.chat-reaction-bar .button.chat-reaction-chip .label.chat-reaction-count {
+    -fx-text-fill: -chat-secondary;
+    -fx-font-size: 12px;
+    -fx-font-weight: 600;
+}
+
+.chat-reaction-bar .button.chat-reaction-chip.is-reacted {
+    -fx-background-color: -chat-brand-subtle;
+    -fx-border-color: -chat-brand;
+}
+
+.chat-reaction-bar .button.chat-reaction-chip.is-reacted .label.chat-reaction-count {
+    -fx-text-fill: -chat-brand-text;
+}
+
+.label.chat-reaction-emoji,
+.chat-reaction-picker .button.chat-reaction-option .label.chat-reaction-emoji {
+    -fx-font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+
+.chat-reaction-picker .button.chat-reaction-option .label.chat-reaction-emoji {
+    -fx-font-size: 18px;
+}
+
+.chat-reaction-heart-shape {
+    -fx-background-color: #ef4444;
+    -fx-scale-shape: true;
+}
+
+.chat-reaction-picker {
+    -fx-background-color: -chat-surface;
+    -fx-background-radius: 22;
+    -fx-border-color: -chat-rule;
+    -fx-border-width: 1;
+    -fx-border-radius: 22;
+    -fx-padding: 4 6;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.14), 14, 0, 0, 4);
+}
+
+.chat-reaction-picker .button.chat-reaction-option {
+    -fx-min-width: 34;
+    -fx-pref-width: 34;
+    -fx-max-width: 34;
+    -fx-min-height: 34;
+    -fx-pref-height: 34;
+    -fx-max-height: 34;
+    -fx-padding: 0;
+    -fx-background-insets: 0;
+    -fx-background-radius: 17;
+    -fx-border-width: 0;
+    -fx-border-color: transparent;
+    -fx-background-color: transparent;
+    -fx-cursor: hand;
+}
+
+.chat-reaction-picker .button.chat-reaction-option.is-reacted {
+    -fx-background-color: -chat-brand-subtle;
+}
+
+.chat-reaction-picker .button.chat-reaction-option:hover,
+.chat-reaction-bar .button.chat-reaction-chip:hover {
+    -fx-background-color: -chat-hover;
+}
+
 .label.chat-message-meta.chat-receipt-read {
     -fx-text-fill: -chat-brand-text;
     -fx-font-weight: 600;

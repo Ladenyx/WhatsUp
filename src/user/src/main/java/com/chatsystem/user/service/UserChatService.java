@@ -141,6 +141,21 @@ public final class UserChatService implements AutoCloseable {
                 + "/messages?limit=50&after=" + encode(cursor), MessageWindowResponse.class).thenCompose(this::decode);
     }
 
+    public CompletableFuture<Void> markDelivered(UUID conversationId, List<UUID> messageIds) {
+        return socket.sendCommand(SocketEventType.RECEIPT_DELIVERED,
+                Map.of("conversationId", conversationId, "messageIds", messageIds));
+    }
+
+    public CompletableFuture<Void> markRead(UUID conversationId, UUID upToMessageId) {
+        return socket.sendCommand(SocketEventType.RECEIPT_READ,
+                Map.of("conversationId", conversationId, "upToMessageId", upToMessageId));
+    }
+
+    public CompletableFuture<MessageReactionEventDto> toggleReaction(UUID conversationId, UUID messageId, String emoji) {
+        return rest.postAsync("/api/v1/conversations/" + conversationId + "/messages/" + messageId + "/reaction",
+                new ToggleReactionRequest(emoji), MessageReactionEventDto.class);
+    }
+
     public CompletableFuture<JsonNode> deleteForSelf(UUID conversation, List<UUID> messageIds) {
         return rest.postAsync("/api/v1/conversations/" + conversation + "/messages/delete-for-self",
                 new DeleteMessagesForSelfRequest(messageIds), JsonNode.class).thenApply(result -> {
@@ -243,6 +258,11 @@ public final class UserChatService implements AutoCloseable {
             failPending(new IllegalStateException("Phiên đăng nhập đã bị thu hồi."));
         }
         var type = event.eventType();
+        if (type == SocketEventType.MESSAGE_CREATED) {
+            var message = mapper.treeToValue(event.payload(), MessageDto.class);
+            session.sessionInfo().filter(info -> !info.user().id().equals(message.senderUserId()))
+                    .ifPresent(info -> markDelivered(message.conversationId(), List.of(message.id())));
+        }
         if (type == SocketEventType.SYSTEM_CONNECTED && encryption != null && session.isAuthenticated()) refreshGroupKeys(null);
         if (encryption != null && type == SocketEventType.MESSAGE_DELETED_FOR_SELF) {
             var ids = new ArrayList<UUID>();

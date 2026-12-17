@@ -147,6 +147,9 @@ class DirectChatWorkspaceUiIT {
                     response = new MessageWindowResponse(List.of(new MessageDto(OTHER_MESSAGE, OTHER_CONVERSATION,
                             USER, now, "Other conversation message", null, null, null, MessageDeliveryState.STORED)),
                             null, false, null, false, null);
+                } else if (group != null && exchange.getRequestURI().getPath().contains(CONVERSATION.toString())) {
+                    // Refreshing the sidebar also reloads the direct chat before switching to the group.
+                    response = new MessageWindowResponse(List.of(message), null, false, null, false, null);
                 } else if (query.contains("aroundMessageId=")) {
                     response = new MessageWindowResponse(anchorMessages, "older-page", true,
                             anchorHasMoreNewer ? "newer-page" : null, anchorHasMoreNewer, MESSAGE);
@@ -429,9 +432,16 @@ class DirectChatWorkspaceUiIT {
         openGroup(true);
         int detailsBefore = groupDetailRequests.get();
         int historyBefore = historyRequests.get();
-        fx(() -> { draft().setText("New group message"); ((Button) root.lookup("#sendMessage")).fire(); return null; });
         socket.setSoTimeout(5000);
-        var command = MAPPER.readTree(SocketFrameCodec.readFrame(new DataInputStream(socket.getInputStream())));
+        var input = new DataInputStream(socket.getInputStream());
+        var receipt = MAPPER.readTree(SocketFrameCodec.readFrame(input));
+        assertEquals(SocketEventType.RECEIPT_READ.wireName(), receipt.path("type").asString());
+        assertEquals(GROUP.toString(), receipt.path("payload").path("conversationId").asString());
+        assertEquals(MESSAGE.toString(), receipt.path("payload").path("upToMessageId").asString());
+
+        fx(() -> { draft().setText("New group message"); ((Button) root.lookup("#sendMessage")).fire(); return null; });
+        var command = MAPPER.readTree(SocketFrameCodec.readFrame(input));
+        assertEquals(SocketEventType.MESSAGE_SEND.wireName(), command.path("type").asString());
         var sent = MAPPER.treeToValue(command.path("payload"), SendMessageRequest.class);
         var stored = new MessageDto(sent.messageId(), GROUP, USER, Instant.now(), "New group message",
                 null, null, null, MessageDeliveryState.STORED);
