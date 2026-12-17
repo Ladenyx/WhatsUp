@@ -24,6 +24,7 @@ import com.chatsystem.user.UserApplication;
 import com.chatsystem.user.control.ConversationAvatar;
 import com.chatsystem.user.control.ConversationCell;
 import com.chatsystem.user.control.ChatMessageRow;
+import com.chatsystem.user.control.TypingIndicatorRow;
 import com.chatsystem.user.control.SearchResultCard;
 import org.kordamp.ikonli.javafx.FontIcon;
 import com.chatsystem.user.UserViews;
@@ -49,6 +50,7 @@ import tools.jackson.databind.json.JsonMapper;
 public final class DirectChatWorkspace {
     private static final Comparator<MessageDto> MESSAGE_ORDER = Comparator.comparing(MessageDto::createdAt)
             .thenComparing(message -> message.id().toString());
+    private static final long TYPING_REFRESH_NANOS = java.time.Duration.ofSeconds(3).toNanos();
     private final BorderPane workspace;
     private final VBox emptyWorkspace;
     private final VBox historyArea;
@@ -85,6 +87,14 @@ public final class DirectChatWorkspace {
     private final VBox rows;
     private final ScrollPane scroll;
     private final TextArea draft;
+    private final PauseTransition typingIdle = new PauseTransition(Duration.seconds(3.5));
+    private final PauseTransition typingExpiry = new PauseTransition();
+    private final TypingTracker typing = new TypingTracker();
+    private final TypingIndicatorRow typingRow = new TypingIndicatorRow();
+    private Set<UUID> sidebarTyping = Set.of();
+    private UUID typingConversation;
+    private long lastTypingNanos;
+    private boolean historyReady;
     private final TextField conversationFilter;
     private final Label title;
     private final Label feedback = new Label();
@@ -295,6 +305,9 @@ public final class DirectChatWorkspace {
     }
 
     public void leave() {
+        resetTyping();
+        typing.clear();
+        refreshTyping();
         active = false;
         updatesDuringLoad.clear();
         newMessagesPending = false;
@@ -322,7 +335,7 @@ public final class DirectChatWorkspace {
     }
 
     private void buildSidebar() {
-        conversations.setCellFactory(list -> ConversationCell.live());
+        conversations.setCellFactory(list -> ConversationCell.live(this::isConversationTyping));
         conversations.getSelectionModel().selectedItemProperty().addListener((obs, old, row) -> {
             if (!updatingConversations && row != null && !row.id().equals(selected)) select(row.id());
         });
@@ -413,10 +426,26 @@ public final class DirectChatWorkspace {
         historyPane.setOnRetry(() -> loadLatest());
         historyPane.apply(ViewLoadState.empty());
         draft.setDisable(true);
+        typingIdle.setOnFinished(event -> stopTyping());
+        typingExpiry.setOnFinished(event -> refreshTyping());
+        draft.disabledProperty().addListener((obs, old, disabled) -> {
+            if (disabled) stopTyping();
+        });
         draft.textProperty().addListener((obs, old, value) -> {
             navigator.closePopover();
             closeReactionPicker();
             updateActions();
+            if (!active || selected == null || draft.isDisabled() || value.isBlank()) {
+                stopTyping();
+                return;
+            }
+            long now = System.nanoTime();
+            if (typingConversation == null || now - lastTypingNanos >= TYPING_REFRESH_NANOS) {
+                typingConversation = selected;
+                lastTypingNanos = now;
+                service.sendTyping(selected, true);
+            }
+            typingIdle.playFromStart();
         });
         draft.setOnKeyPressed(event -> {
             if (event.getCode() == KeyCode.ENTER && !event.isShiftDown()) { event.consume(); sendDraft(); }
@@ -627,6 +656,7 @@ public final class DirectChatWorkspace {
     }
 
     private void select(UUID conversation) {
+        resetTyping();
         selected = conversation;
         lastReadRequest = null;
         newMessagesPending = false;
@@ -705,7 +735,13 @@ public final class DirectChatWorkspace {
 
     private void onHistory(ViewLoadState<MessageWindowResponse> state) {
         if (!active) return;
-        if (historyLoad != HistoryLoad.OLDER && historyLoad != HistoryLoad.NEWER) historyPane.apply(state);
+        if (historyLoad != HistoryLoad.OLDER && historyLoad != HistoryLoad.NEWER) {
+            if (!state.hasData()) {
+                historyReady = false;
+                hideTypingRow();
+            }
+            historyPane.apply(state);
+        }
         if (state.failure() != null) {
             historyBusy = false;
             if (historyLoad == HistoryLoad.OLDER) olderStatus.showError(state.failure().message(), () -> loadPage(HistoryLoad.OLDER));
@@ -1118,6 +1154,7 @@ public final class DirectChatWorkspace {
     }
 
     private void sendDraft() {
+        stopTyping();
         if (selected == null || (selectedGroup && !service.groupReady(selected)) || draft.getText().isBlank()) return;
         var request = new SendMessageRequest(UUID.randomUUID(), selected, draft.getText(), null, null);
         draft.clear();
@@ -1157,13 +1194,114 @@ public final class DirectChatWorkspace {
         rows.getChildren().clear();
         messages.values().stream().sorted(MESSAGE_ORDER)
                 .forEach(message -> rows.getChildren().add(messageRow(message, user)));
-        historyPane.apply(messages.isEmpty() ? ViewLoadState.empty() : ViewLoadState.content(messages));
-        if (bottom) Platform.runLater(() -> {
-            if (!active || viewingSearchResults) return;
+        historyReady = true;
+        updateTypingRow(false);
+        applyHistoryContent();
+        if (bottom) scrollToBottom();
+    }
+
+    private void applyHistoryContent() {
+        historyPane.apply(rows.getChildren().isEmpty() ? ViewLoadState.empty() : ViewLoadState.content(messages));
+    }
+
+    private void scrollToBottom() {
+        UUID conversation = selected;
+        Platform.runLater(() -> {
+            if (!active || viewingSearchResults || !Objects.equals(conversation, selected)) return;
             workspace.applyCss();
             workspace.layout();
             scroll.setVvalue(scroll.getVmax());
         });
+    }
+
+    private void stopTyping() {
+        typingIdle.stop();
+        if (typingConversation != null) service.sendTyping(typingConversation, false);
+        typingConversation = null;
+    }
+
+    private void resetTyping() {
+        stopTyping();
+        historyReady = false;
+        hideTypingRow();
+    }
+
+    private void hideTypingRow() {
+        typingRow.stop();
+        rows.getChildren().remove(typingRow);
+    }
+
+    private boolean isConversationTyping(UUID id) {
+        return sidebarTyping.contains(id);
+    }
+
+    private void refreshTyping() {
+        Instant now = Instant.now();
+        typingExpiry.stop();
+        typing.expire(now).ifPresent(next -> {
+            long delay = java.time.Duration.between(now, next).toMillis();
+            typingExpiry.setDuration(Duration.millis(Math.max(1, delay)));
+            typingExpiry.playFromStart();
+        });
+        var ids = typing.conversationIds();
+        if (!ids.equals(sidebarTyping)) {
+            sidebarTyping = ids;
+            conversations.refresh();
+        }
+        if (active && selected != null && historyReady) updateTypingRow(true);
+    }
+
+    private void updateTypingRow(boolean liveUpdate) {
+        List<String> names = permissionDenied ? List.of() : typing.names(selected);
+        boolean attached = typingRow.getParent() == rows;
+        if (names.isEmpty()) {
+            if (!attached) return;
+            hideTypingRow();
+        } else {
+            typingRow.showTypists(names, selectedGroup);
+            if (attached) return;
+            boolean follow = liveUpdate && !viewingSearchResults && !isHistoryScrolledUp();
+            rows.getChildren().add(typingRow);
+            typingRow.start();
+            if (follow) scrollToBottom();
+        }
+        if (liveUpdate && messages.isEmpty()) applyHistoryContent();
+    }
+
+    /** The FX thread owns the tracker. Refreshes keep the original order of typists. */
+    static final class TypingTracker {
+        private record Key(UUID conversation, UUID user) {}
+        private final Map<Key, SocketTypingChangedPayload> people = new LinkedHashMap<>();
+
+        void update(SocketTypingChangedPayload event, UUID self) {
+            if (event.userId().equals(self)) return;
+            var key = new Key(event.conversationId(), event.userId());
+            if (event.typing()) people.put(key, event);
+            else people.remove(key);
+        }
+
+        boolean messageCreated(UUID conversation, UUID sender) {
+            return people.remove(new Key(conversation, sender)) != null;
+        }
+
+        void clear(UUID conversation) { people.keySet().removeIf(key -> key.conversation().equals(conversation)); }
+        void clear() { people.clear(); }
+
+        Optional<Instant> expire(Instant now) {
+            people.values().removeIf(event -> !event.expiresAt().isAfter(now));
+            return people.values().stream().map(SocketTypingChangedPayload::expiresAt).min(Instant::compareTo);
+        }
+
+        Set<UUID> conversationIds() {
+            Set<UUID> ids = new HashSet<>();
+            people.keySet().forEach(key -> ids.add(key.conversation()));
+            return ids;
+        }
+
+        List<String> names(UUID conversation) {
+            return people.values().stream().filter(p -> p.conversationId().equals(conversation))
+                    .map(SocketTypingChangedPayload::fullName).toList();
+        }
     }
 
     private String senderName(UUID sender, UUID user) {
@@ -1377,6 +1515,28 @@ public final class DirectChatWorkspace {
 
     private void onEvent(SocketEvent<JsonNode> event) {
         if (!active) return;
+        if (event.eventType() == SocketEventType.TYPING_CHANGED) {
+            final SocketTypingChangedPayload payload;
+            try {
+                payload = mapper.treeToValue(event.payload(), SocketTypingChangedPayload.class);
+            } catch (tools.jackson.core.JacksonException | IllegalArgumentException ignored) {
+                return;
+            }
+            service.session().sessionInfo().ifPresent(info -> typing.update(payload, info.user().id()));
+            refreshTyping();
+            return;
+        }
+        if (event.eventType() == SocketEventType.BLOCK_UPDATED) {
+            // The recipient's block notification deliberately does not identify the blocker.
+            String peer = event.payload().path("userId").asText("");
+            for (var summary : summaries.values()) {
+                if (summary.type() != ConversationType.DIRECT) continue;
+                if (!peer.isEmpty() && !peer.equals(Objects.toString(summary.peerUserId()))) continue;
+                if (summary.id().equals(selected)) stopTyping();
+                typing.clear(summary.id());
+            }
+            refreshTyping();
+        }
         if (event.eventType() == SocketEventType.SESSION_REVOKED || event.eventType() == SocketEventType.SYSTEM_CLOSE) {
             if (service.session().isAuthenticated() && event.eventType() != SocketEventType.SESSION_REVOKED) return;
             UserApplication.closeChatSession(); navigator.reset(UserViews.SIGN_IN); return;
@@ -1388,6 +1548,11 @@ public final class DirectChatWorkspace {
         if (event.eventType() == SocketEventType.GROUP_CREATED || event.eventType() == SocketEventType.GROUP_RENAMED
                 || event.eventType() == SocketEventType.GROUP_MEMBERS_CHANGED || event.eventType() == SocketEventType.GROUP_ROLE_UPDATED) {
             UUID id = UUID.fromString(event.payload().get("conversationId").asString());
+            if (event.eventType() == SocketEventType.GROUP_MEMBERS_CHANGED) {
+                if (id.equals(selected)) stopTyping();
+                typing.clear(id);
+                refreshTyping();
+            }
             listLoader.reset();
             summaries.remove(id);
             renderConversations();
@@ -1419,13 +1584,17 @@ public final class DirectChatWorkspace {
         if (event.eventType() == SocketEventType.MESSAGE_CREATED) {
             UUID conversation = UUID.fromString(event.payload().get("conversationId").asString());
             UUID self = service.session().sessionInfo().orElseThrow().user().id();
-            boolean incoming = !self.toString().equals(event.payload().path("senderUserId").asText());
+            var sender = event.payload().path("senderUserId");
+            if (sender.isString() && typing.messageCreated(conversation, UUID.fromString(sender.asString()))) refreshTyping();
+            boolean incoming = !self.toString().equals(sender.asText());
             boolean keepPosition = viewingSearchResults || highlightedMessage != null || newerHistoryCursor != null
                     || newMessagesPending || isHistoryScrolledUp();
             if (incoming && (!conversation.equals(selected) || keepPosition)) {
                 var summary = summaries.get(conversation);
                 if (summary != null) setUnread(conversation, summary.unreadCount() + 1);
             }
+            // Reload visible data from DB: delayed push events must never reintroduce self-deleted content.
+            // Keep the displayed search/history window until the user chooses Latest.
             if (conversation.equals(selected)) {
                 if (keepPosition && incoming) {
                     newMessagesPending = true;
@@ -1461,6 +1630,9 @@ public final class DirectChatWorkspace {
             groupStatus.setText(state.failure().message());
             if (state.failure().isPermissionDenied() || state.failure().httpStatus() == 404) {
                 UUID removed = selected;
+                resetTyping();
+                typing.clear(removed);
+                refreshTyping();
                 service.forgetGroup(selected);
                 if (searchedText != null) {
                     searchHits.values().removeIf(hit -> hit.conversationId().equals(removed));
@@ -1501,6 +1673,9 @@ public final class DirectChatWorkspace {
             UserApplication.closeChatSession(); navigator.reset(UserViews.SIGN_IN);
         } else if (failure.isPermissionDenied()) {
             navigator.closePopover();
+            resetTyping();
+            typing.clear(selected);
+            refreshTyping();
             permissionDenied = true;
             newMessagesPending = false;
             messages.clear(); rows.getChildren().clear(); selectedMessageIds.clear();

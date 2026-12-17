@@ -68,7 +68,7 @@ Toàn bộ bản tin đặt tên trường theo `camelCase`. Mô hình Java nằ
 
 - `type` *(string, bắt buộc)*: tên sự kiện trong `SocketEventType`.
 - `eventId` *(UUID, bắt buộc)*: định danh duy nhất của sự kiện để Client chống xử lý trùng.
-- `seq` *(long, nullable)*: số thứ tự tăng nghiêm ngặt trên luồng đồng bộ của từng `userId` đối với các sự kiện bền vững cần đồng bộ bù; bằng `null` với các khung điều khiển tạm thời (`system.connected`, `system.pong`, `system.error`, `system.close`, `presence.changed`, `presence.snapshot`).
+- `seq` *(long, nullable)*: số thứ tự tăng nghiêm ngặt trên luồng đồng bộ của từng `userId` đối với các sự kiện bền vững cần đồng bộ bù; bằng `null` với các sự kiện tạm thời như `system.connected`, `system.pong`, `system.error`, `system.close`, `presence.changed`, `presence.snapshot`, `typing.changed`.
 - `requestId` *(UUID, nullable)*: sao chép từ `SocketCommand.requestId` khi đây là phản hồi trực tiếp cho một lệnh của Client (`system.connected`, `message.ack`, `system.ack`, `system.error`); bằng `null` với sự kiện push.
 - `timestamp` *(Instant UTC, bắt buộc)*: thời điểm Server phát sự kiện.
 - `payload` *(object, bắt buộc)*: dữ liệu sự kiện (với `system.error`, `payload` tuân theo cấu trúc `ApiError`; với `system.close`, `payload` là `{ "code": 4004, "reason": "..." }`).
@@ -95,6 +95,43 @@ Toàn bộ bản tin đặt tên trường theo `camelCase`. Mô hình Java nằ
    - Khi số kết nối giảm từ `1 → 0`, Server chờ cửa sổ trễ **10 giây** (grace period) trước khi phát `presence.changed (OFFLINE)` để tránh nhấp nháy khi rớt mạng ngắn.
    - **Phạm vi người nhận `presence.changed`:** chỉ phát cho những tài khoản đang `ONLINE` có quan hệ **bạn bè** hoặc cùng hội thoại 1-1 hoạt động và **không có quan hệ chặn hai chiều** ([DEC-03](../../decisions/blocking-and-friendship.md)). Không phát broadcast toàn hệ thống.
    - Ngay sau `system.connected` trên `USER_CLIENT`, Server gửi `presence.snapshot` chứa danh sách `onlineUserIds` trong phạm vi bạn bè/liên hệ hiện tại của người dùng.
+
+### E-02 — Chỉ báo nhập tin
+
+Client → Server (`typing.update`): chỉ gửi trạng thái, không gửi nội dung nháp. Client báo `true` khi bắt đầu nhập và làm mới khoảng 3 giây một lần nếu tiếp tục gõ. Khi gửi tin, xóa trắng, chuyển hội thoại, rời màn hình hoặc ngừng gõ 3,5 giây, Client báo `false`.
+
+```json
+{
+  "type": "typing.update",
+  "requestId": "df95015a-38fa-4657-a954-e561938d2c2f",
+  "timestamp": "2026-12-16T10:00:00Z",
+  "payload": {
+    "conversationId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    "typing": true
+  }
+}
+```
+
+Server → Client (`typing.changed`): Server lấy danh tính từ phiên đã xác thực. Hội thoại 1-1 chỉ chuyển cho đối phương nếu không bị chặn hai chiều. Nhóm chỉ chuyển giữa các thành viên hiện tại, không gửi lại cho người gõ. Nếu hội thoại đã đóng, người gửi không còn quyền hoặc hai bên chặn nhau trong chat riêng, Server bỏ qua, không trả `system.error`.
+
+```json
+{
+  "type": "typing.changed",
+  "eventId": "0c7a9f63-23c1-4f79-aef3-55783ab30635",
+  "seq": null,
+  "requestId": null,
+  "timestamp": "2026-12-16T10:00:00Z",
+  "payload": {
+    "conversationId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    "userId": "11111111-2222-4333-8444-555555555555",
+    "fullName": "Minh Anh",
+    "typing": true,
+    "expiresAt": "2026-12-16T10:00:05Z"
+  }
+}
+```
+
+Hai khung đều tạm thời (`sequenced = false`), không ACK, không lưu DB, không ghi `UserEventLog` và không phát lại khi reconnect. Server đặt `expiresAt` bằng giờ hiện tại cộng 5 giây khi bắt đầu hoặc làm mới, bằng giờ hiện tại khi dừng. Client xóa chỉ báo theo cặp `(conversationId, userId)` khi hết hạn, nhận `typing: false` hoặc nhận `message.created` từ người đó. Khi quyền chặn hoặc thành viên thay đổi, Client xóa trạng thái cũ của hội thoại liên quan.
 
 ---
 
@@ -165,6 +202,7 @@ sequenceDiagram
 | `system.ping` | `USER_CLIENT`, `ADMIN_APP` | `{}` | `system.pong` |
 | `sync.resume` | `USER_CLIENT` | `{ lastAckedSeq, limit }` | `sync.batch` |
 | `message.send` | `USER_CLIENT` | `{ messageId, conversationId, contentPlain?, contentCipher?, cryptoMetadata? }` | `message.ack` hoặc `system.error` |
+| `typing.update` | `USER_CLIENT` | `{ conversationId, typing }` | Không (E-02) |
 | `receipt.delivered` | `USER_CLIENT` | `{ conversationId, messageIds }` | `system.ack` |
 | `receipt.read` | `USER_CLIENT` | `{ conversationId, upToMessageId }` | `system.ack` |
 
@@ -183,6 +221,7 @@ sequenceDiagram
 | `sync.batch` | Không | Kết nối yêu cầu `sync.resume` |
 | `presence.snapshot` | Không | Phiên `USER_CLIENT` mới kết nối (chỉ bạn bè/liên hệ không chặn) |
 | `presence.changed` | Không | Bạn bè / đối phương chat 1-1 đang online và không có quan hệ chặn hai chiều |
+| `typing.changed` | Không | Đối phương chat 1-1 không bị chặn hoặc các thành viên khác còn trong nhóm (E-02) |
 | `message.ack` | Có | Kết nối gửi `message.send` (khớp `requestId`) |
 | `message.created` | Có | Thành viên còn quyền đọc của hội thoại (với 1-1: cả hai phía nếu chưa chặn tại thời điểm chấp nhận tin; với nhóm: chỉ thành viên `left_at IS NULL`) và các thiết bị khác của người gửi |
 | `message.reacted` | Có | Thành viên đang hoạt động, bao gồm người vừa đổi cảm xúc |
