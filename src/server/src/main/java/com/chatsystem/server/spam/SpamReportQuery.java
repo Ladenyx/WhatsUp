@@ -6,7 +6,7 @@ import com.chatsystem.server.api.ApiException;
 import java.time.*;
 import java.util.Locale;
 
-public record SpamReportQuery(LocalDate fromDate, LocalDate toDate, String username,
+public record SpamReportQuery(LocalDate fromDate, LocalDate toDate, String username, String email,
                               SpamReviewStatus status, String sortBy, String sortDir, int page, int size) {
     private static final ZoneId ZONE=ZoneId.of("Asia/Ho_Chi_Minh");
     public SpamReportQuery {
@@ -18,6 +18,7 @@ public record SpamReportQuery(LocalDate fromDate, LocalDate toDate, String usern
             throw new ApiException(ErrorCode.INVALID_DATE_RANGE,"Ngày ngoài phạm vi hợp lệ.");
         }
         username=username==null?null:username.strip().toLowerCase(Locale.ROOT).replaceFirst("^@", "");
+        email = email == null || email.isBlank() ? null : email.strip().toLowerCase(Locale.ROOT);
         sortBy=sortBy==null?"receivedAt":sortBy;
         sortDir=sortDir==null?"DESC":sortDir;
         if ((!sortBy.equals("receivedAt") && !sortBy.equals("username"))

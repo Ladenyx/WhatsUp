@@ -1984,11 +1984,15 @@ paths:
       tags: [Spam]
       summary: Tra cứu hồ sơ spam còn hạn (A-10)
       operationId: listAdminSpamReports
-      description: ADMIN_APP + ADMIN. Chỉ metadata, không bằng chứng; loại hồ sơ hết 4320 giờ. Username là tài khoản bị báo cáo. Ngày theo Asia/Ho_Chi_Minh, đến trước 00h ngày kế tiếp.
+      description: ADMIN_APP + ADMIN. Chỉ metadata, không bằng chứng; loại hồ sơ hết 4320 giờ. Username và email thuộc tài khoản bị báo cáo. Ngày theo Asia/Ho_Chi_Minh, đến trước 00h ngày kế tiếp.
       parameters:
         - {name: fromDate, in: query, schema: {type: string, format: date}}
         - {name: toDate, in: query, schema: {type: string, format: date}}
         - {name: username, in: query, schema: {type: string}}
+        - name: email
+          in: query
+          description: Tìm theo một phần email, không phân biệt hoa thường. Bỏ qua nếu để trống.
+          schema: {type: string}
         - {name: status, in: query, schema: {$ref: '#/components/schemas/SpamReviewStatus'}}
         - {name: sortBy, in: query, schema: {type: string, enum: [receivedAt, username], default: receivedAt}}
         - {name: sortDir, in: query, schema: {type: string, enum: [ASC, DESC], default: DESC}}

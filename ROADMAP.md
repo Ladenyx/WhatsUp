@@ -2,7 +2,7 @@
 
 Progress tracker for the Java Real-Time Chat System. The project overview and setup instructions are in [README.md](README.md).
 
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-17
 
 ## Contents
 
@@ -136,7 +136,7 @@ X-02–X-04: Spring Boot server foundation, external configuration loading (`X-0
 | U-08 | Friend requests: list with name filter, accept or decline | ✅ | ✅ |
 | U-09 | Unfriend | ✅ | ✅ |
 | U-10 | Block a user (unfriends; no new requests allowed) | ✅ | ✅ |
-| U-11 | Online friends list with name filter, chat and create group | ✅ | ✅ |
+| U-11 | Online friends list with name filter, chat, group creation and blocking | ✅ | ✅ |
 | **Messaging** | | | |
 | U-12 | Real-time chat with an online friend | ✅ | ✅ |
 | U-13 | Offline delivery: messages stored for a friend who is away | ✅ | ✅ |
@@ -175,7 +175,7 @@ X-02–X-04: Spring Boot server foundation, external configuration loading (`X-0
 | A-08 | Group list: sort by name, creation time; filter by name | ✅ | ✅ |
 | A-09 | Members and admins of a group | ✅ | ✅ |
 | **Spam resolution** | | | |
-| A-10 | Spam reports: sort and filter by time, username | ✅ | ✅ |
+| A-10 | Spam reports: sort and filter by time and username; filter by reported user's email and review status | ✅ | ✅ |
 | A-11 | Lock a user's account from a spam report | ✅ | ✅ |
 | **Analytics and data visualization** | | | |
 | A-12 | New registrations in a date range: sort by name, creation time; filter by name | ✅ | ✅ |

@@ -47,7 +47,7 @@ App A đăng nhập tài khoản trung tâm; App B đăng nhập tài khoản c�
 3. **U-09:** Chọn Hủy kết bạn rồi Huỷ: không thay đổi. Xác nhận lại: hai bên không còn là bạn.
 4. **U-07:** A tìm `@username` của B và Kết bạn. Chọn **Xoá** để thu hồi: lời mời mất ở B. A có thể gửi lại.
 5. **U-08:** B thử Từ chối một lời mời, rồi Đồng ý lời mời mới. Chỉ đồng ý mới tạo tình bạn hai chiều.
-6. **U-10:** A chặn B: tình bạn mất, B có trong Đã chặn của A và không tìm thấy A. Bỏ chặn không tự kết bạn lại.
+6. **U-10/U-11:** Trong tab Online, A thấy **Nhắn tin**, **Tạo nhóm** và **Chặn** cạnh B. Chọn **Chặn** rồi hủy: B vẫn là bạn. Chặn lại và xác nhận: B biến mất khỏi Online, có trong Đã chặn của A và không tìm thấy A. Bỏ chặn không tự kết bạn lại.
 7. **Thao tác đồng thời:** A xoá lời mời lúc B đồng ý. Chỉ một kết quả được ghi; không mất tình bạn nếu đồng ý đã thắng.
 8. **Lỗi mạng:** Đổi từ khóa nhanh, chuyển tab lúc đang tải, dừng/mở lại backend. Không hiện kết quả cũ sai bộ lọc, không báo rỗng giả hoặc tự lặp thao tác ghi.
 9. **Điều hướng:** Thử Nhắn tin và Tạo nhóm. Phần này chỉ kiểm tra mở đúng màn; nghiệp vụ chat/nhóm thuộc phần khác.

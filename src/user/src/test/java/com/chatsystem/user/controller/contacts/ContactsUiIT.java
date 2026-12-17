@@ -209,6 +209,23 @@ class ContactsUiIT {
     }
 
     @Test
+    void onlineFriendCanBeBlockedWithoutLeavingTheTab() throws Exception {
+        withContacts(1024, 640, Mode.LIGHT, (stage, root) -> {
+            select(root, "Online");
+            assertNotNull(root.lookup("#contact-chat-usr-04"));
+            assertNotNull(root.lookup("#contact-group-usr-04"));
+            fire(root, "contact-block-usr-04");
+            fire(dialog(stage, "contactsConfirmation"), "cancel-contact-action");
+            assertNotNull(root.lookup("#contact-usr-04"));
+            fire(root, "contact-block-usr-04");
+            fire(dialog(stage, "contactsConfirmation"), "confirm-contact-action");
+            assertNull(root.lookup("#contact-usr-04"));
+            select(root, "Blocked");
+            assertNotNull(root.lookup("#contact-usr-04"));
+        });
+    }
+
+    @Test
     void cancelLeavesAFriendAndUnblockingDoesNotRestoreFriendship() throws Exception {
         withContacts(1024, 640, Mode.DARK, (stage, root) -> {
             fire(root, "contact-unfriend-usr-02");

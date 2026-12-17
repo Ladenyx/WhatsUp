@@ -116,6 +116,10 @@ public class SpamRepository {
         if(query.username()!=null && !query.username().isBlank()) {
             filter.append(" AND strpos(lower(target.username),?)>0");params.add(query.username());
         }
+        if (query.email() != null) {
+            filter.append(" AND strpos(lower(target.email),?)>0");
+            params.add(query.email());
+        }
         if(query.status()!=null) {filter.append(" AND r.review_status=?");params.add(query.status().name());}
         Long total=jdbc.queryForObject("SELECT COUNT(*) "+SUMMARY_FROM+filter,Long.class,params.toArray());
         String sort=query.sortBy().equals("username")?"lower(target.username)":"r.received_at";

@@ -12,7 +12,7 @@
 
 ## Mô tả tổng quan (Summary / Description)
 
-- **Brief Description**: Admin tra cứu các báo cáo spam trong hệ thống thông qua tiêu chí lọc theo khoảng thời gian, tên đăng nhập của tài khoản bị báo cáo và tiêu chí sắp xếp để xác định báo cáo cần kiểm duyệt.
+- **Brief Description**: Admin lọc báo cáo spam theo khoảng thời gian, trạng thái xử lý, tên đăng nhập và email của tài khoản bị báo cáo để xác định báo cáo cần kiểm duyệt.
 - **Goal**: Tìm được đúng báo cáo spam cần xem xét bằng chứng mà chưa làm thay đổi trạng thái báo cáo hay tài khoản liên quan.
 - **Trigger**: Admin mở chức năng Kiểm duyệt báo cáo spam hoặc điều hướng sang từ chỉ số báo cáo spam trên trang Tổng quan.
 
@@ -27,7 +27,7 @@
 
 1. **Admin** mở chức năng tra cứu báo cáo spam.
 2. **Hệ thống** kiểm tra hiệu lực phiên, quyền Admin hệ thống và trả về danh sách các hồ sơ báo cáo gốc còn lưu, chưa quá hạn 180 ngày từ tiếp nhận, theo thứ tự mặc định.
-3. **Admin** nhập điều kiện lọc (khoảng thời gian gửi báo cáo và/hoặc `username` của người bị báo cáo) và chọn tiêu chí sắp xếp (theo thời gian hoặc theo `username`).
+3. **Admin** chọn một hoặc nhiều bộ lọc (khoảng thời gian gửi, trạng thái xử lý, `username`, `email`) và sắp xếp theo thời gian hoặc `username`.
 4. **Hệ thống** kiểm tra tính hợp lệ của khoảng thời gian, truy vấn và trả về danh sách báo cáo thỏa mãn tổ hợp lọc và sắp xếp đã chọn.
 5. **Admin** chọn một báo cáo cụ thể trong danh sách kết quả để kiểm tra chi tiết.
 6. **Hệ thống** chuyển ngữ cảnh định danh báo cáo sang [UC-ADM-SPAM-02](UC-ADM-SPAM-02-view-spam-report.md) để tải chi tiết và bằng chứng.
@@ -72,7 +72,7 @@
 ## Business Rules & Non-Functional Requirements
 
 - **Business Rules (BR)**:
-  - **BR-01**: Tiêu chí lọc và sắp xếp theo `username` áp dụng trên `username` của **tài khoản bị báo cáo**, không phải người gửi báo cáo.
+  - **BR-01**: Lọc theo `username`, `email` và sắp xếp theo `username` áp dụng cho **tài khoản bị báo cáo**, không phải người gửi báo cáo. Email khớp một phần, không phân biệt hoa thường.
   - **BR-02**: Khoảng thời gian lọc được tính theo múi giờ `Asia/Ho_Chi_Minh` (ngày kết thúc tính đến trước `00:00` của ngày kế tiếp theo [Thống kê và thời gian](../../../../decisions/statistics-and-time.md)).
   - **BR-03**: Nghiệp vụ tra cứu danh sách chỉ đọc dữ liệu; không tự động khóa tài khoản bị báo cáo và không tự đánh dấu báo cáo đã xử lý.
   - **BR-04**: Danh sách này chỉ gồm hồ sơ gốc còn trong thời hạn lưu theo [DEC-10](../../../../decisions/spam-moderation-and-retention.md#lưu-nội-dung-180-ngày-và-metadata-ẩn-danh), kể cả khi tác vụ dọn vật lý chưa chạy. Archive ẩn danh chỉ là nguồn metadata/thống kê riêng, không JOIN theo `username`, không dùng mã hồ sơ cũ để tra cứu và không trộn vào danh sách kiểm duyệt như hồ sơ gốc.

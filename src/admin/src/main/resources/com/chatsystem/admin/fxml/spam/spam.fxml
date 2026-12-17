@@ -52,9 +52,15 @@
                wrapText="true" styleClass="caption,admin-error-text"/>
 
         <VBox spacing="8">
-            <Label text="Username tài khoản bị báo cáo"/>
-            <TextField fx:id="reportedUserFilter" id="reportedUserFilter" promptText="Nhập username bị báo cáo"
-                       accessibleText="Username của tài khoản bị báo cáo" minWidth="0" styleClass="admin-search-input"/>
+            <Label text="Tài khoản bị báo cáo"/>
+            <HBox spacing="8">
+                <TextField fx:id="reportedUserFilter" id="reportedUserFilter" promptText="Tên đăng nhập"
+                           accessibleText="Tên đăng nhập của tài khoản bị báo cáo" minWidth="0"
+                           HBox.hgrow="ALWAYS" styleClass="admin-search-input"/>
+                <TextField fx:id="emailFilter" id="emailFilter" promptText="Email"
+                           accessibleText="Email của tài khoản bị báo cáo" minWidth="0"
+                           HBox.hgrow="ALWAYS" styleClass="admin-search-input"/>
+            </HBox>
         </VBox>
         <VBox spacing="8">
             <Label text="Sắp xếp theo"/>
