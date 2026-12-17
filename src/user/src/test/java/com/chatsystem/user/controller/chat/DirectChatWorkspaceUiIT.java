@@ -586,16 +586,13 @@ class DirectChatWorkspaceUiIT {
         int historyBefore = historyRequests.get();
         socket.setSoTimeout(5000);
         var input = new DataInputStream(socket.getInputStream());
-        var receipt = MAPPER.readTree(SocketFrameCodec.readFrame(input));
+        var receipt = nextNonTypingFrame(input);
         assertEquals(SocketEventType.RECEIPT_READ.wireName(), receipt.path("type").asString());
         assertEquals(GROUP.toString(), receipt.path("payload").path("conversationId").asString());
         assertEquals(MESSAGE.toString(), receipt.path("payload").path("upToMessageId").asString());
 
         fx(() -> { draft().setText("New group message"); ((Button) root.lookup("#sendMessage")).fire(); return null; });
-        var command = MAPPER.readTree(SocketFrameCodec.readFrame(input));
-        while ("typing.update".equals(command.path("type").asString())) {
-            command = MAPPER.readTree(SocketFrameCodec.readFrame(input));
-        }
+        var command = nextNonTypingFrame(input);
         assertEquals(SocketEventType.MESSAGE_SEND.wireName(), command.path("type").asString());
         var sent = MAPPER.treeToValue(command.path("payload"), SendMessageRequest.class);
         var stored = new MessageDto(sent.messageId(), GROUP, USER, Instant.now(), "New group message",
@@ -1086,6 +1083,14 @@ class DirectChatWorkspaceUiIT {
 
     private TextArea draft() {
         return (TextArea) root.lookup("#draftField");
+    }
+
+    private static tools.jackson.databind.JsonNode nextNonTypingFrame(DataInputStream input) throws Exception {
+        var frame = MAPPER.readTree(SocketFrameCodec.readFrame(input));
+        while ("typing.update".equals(frame.path("type").asString())) {
+            frame = MAPPER.readTree(SocketFrameCodec.readFrame(input));
+        }
+        return frame;
     }
 
     private static <T> T fx(Callable<T> action) throws Exception {
