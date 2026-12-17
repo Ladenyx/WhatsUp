@@ -501,7 +501,8 @@ public final class ContactsController implements ViewController {
                     confirmationAction(user, "block", ContactAction.BLOCK, ActionTone.DANGER_QUIET));
             case ONLINE -> List.of(
                     chat(user),
-                    group(user));
+                    group(user),
+                    confirmationAction(user, "block", ContactAction.BLOCK, ActionTone.DANGER_QUIET));
             case REQUESTS -> List.of(
                     button(user, "accept", "Đồng ý", ActionTone.PRIMARY,
                             () -> resolveRequest(user, true)),

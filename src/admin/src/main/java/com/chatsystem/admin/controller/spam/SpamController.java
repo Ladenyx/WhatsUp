@@ -85,6 +85,7 @@ public final class SpamController implements ViewController {
     @FXML private DatePicker endDateFilter;
     @FXML private Label spamDateError;
     @FXML private TextField reportedUserFilter;
+    @FXML private TextField emailFilter;
     @FXML private ToggleGroup statusFilters;
     @FXML private ToggleButton allReports;
     @FXML private ToggleButton pendingReports;
@@ -162,6 +163,7 @@ public final class SpamController implements ViewController {
         reviewedReports.setUserData(MockSpamReport.Status.REVIEWED);
 
         reportedUserFilter.textProperty().addListener((obs, oldVal, newVal) -> applyFilter());
+        emailFilter.textProperty().addListener((obs, oldVal, newVal) -> applyFilter());
         sortOrder.valueProperty().addListener((obs, oldVal, newVal) -> applyFilter());
         statusFilters.selectedToggleProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal == null) {
@@ -362,16 +364,21 @@ public final class SpamController implements ViewController {
         String query = reportedUserFilter.getText() == null ? ""
                 : reportedUserFilter.getText().strip().toLowerCase(Locale.ROOT);
         String usernameQuery = query.startsWith("@") ? query.substring(1) : query;
+        String emailQuery = emailFilter.getText() == null ? ""
+                : emailFilter.getText().strip().toLowerCase(Locale.ROOT);
         var selectedToggle = statusFilters.getSelectedToggle();
         MockSpamReport.Status targetStatus = selectedToggle == null ? null
                 : (MockSpamReport.Status) selectedToggle.getUserData();
         var selection = reportsTable.getSelectionModel();
         MockSpamReport selected = selection.getSelectedItem();
 
-        filteredReports.setPredicate(report ->
-                (targetStatus == null || preview.status(report) == targetStatus)
-                && preview.user(report.reportedUserId()).username().toLowerCase(Locale.ROOT).contains(usernameQuery)
-                && appliedDates.includes(report.createdAt().atZone(MockData.DISPLAY_ZONE).toLocalDate()));
+        filteredReports.setPredicate(report -> {
+            MockUser target = preview.user(report.reportedUserId());
+            return (targetStatus == null || preview.status(report) == targetStatus)
+                    && target.username().toLowerCase(Locale.ROOT).contains(usernameQuery)
+                    && target.email().toLowerCase(Locale.ROOT).contains(emailQuery)
+                    && appliedDates.includes(report.createdAt().atZone(MockData.DISPLAY_ZONE).toLocalDate());
+        });
 
         Comparator<MockSpamReport> byUsername = Comparator.comparing(
                 report -> preview.user(report.reportedUserId()).username(), VIETNAMESE_COLLATOR);
@@ -398,6 +405,7 @@ public final class SpamController implements ViewController {
     @FXML
     private void clearFilters() {
         reportedUserFilter.clear();
+        emailFilter.clear();
         startDateFilter.setValue(null);
         endDateFilter.setValue(null);
         startDateFilter.getEditor().clear();
@@ -682,10 +690,11 @@ public final class SpamController implements ViewController {
         String by=sort>=2?"username":"receivedAt";
         String dir=sort==1 || sort==2?"ASC":"DESC";
         String user=reportedUserFilter.getText();
+        String email=emailFilter.getText();
         var toggle=statusFilters.getSelectedToggle();
         String status=toggle==null || toggle.getUserData()==null?null:toggle.getUserData().toString();
         var from=appliedDates.start();var to=appliedDates.end();
-        loadPages(from,to,user,status,by,dir,0,new ArrayList<>(),generation).whenComplete((items,error)->Platform.runLater(()->{
+        loadPages(from,to,user,email,status,by,dir,0,new ArrayList<>(),generation).whenComplete((items,error)->Platform.runLater(()->{
             if(!currentSession() || generation!=listGeneration) return;
             if(error!=null) {liveFailure(error,false);return;}
             preview.clear();
@@ -696,13 +705,13 @@ public final class SpamController implements ViewController {
                     .ifPresent(r->reportsTable.getSelectionModel().select(r));
         }));
     }
-    private CompletableFuture<List<AdminSpamReportListItemDto>> loadPages(LocalDate from,LocalDate to,String username,
+    private CompletableFuture<List<AdminSpamReportListItemDto>> loadPages(LocalDate from,LocalDate to,String username,String email,
             String status,String by,String dir,int page,List<AdminSpamReportListItemDto> rows,long generation) {
-        return live.list(from,to,username,status,by,dir,page).thenCompose(result->{
+        return live.list(from,to,username,email,status,by,dir,page).thenCompose(result->{
             if(generation!=listGeneration || !currentSession()) return CompletableFuture.completedFuture(List.of());
             rows.addAll(result.items());
             if(page+1>=result.totalPages()) return CompletableFuture.completedFuture(List.copyOf(rows));
-            return loadPages(from,to,username,status,by,dir,page+1,rows,generation);
+            return loadPages(from,to,username,email,status,by,dir,page+1,rows,generation);
         });
     }
     private void loadLiveDetail(MockSpamReport report) {

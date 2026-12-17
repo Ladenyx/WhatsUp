@@ -16,10 +16,11 @@ public class SpamModerationController {
     public OffsetPage<AdminSpamReportListItemDto> list(
             @RequestAttribute("com.chatsystem.server.auth.AuthenticatedSession.CURRENT") AuthenticatedSession session,
             @RequestParam(required=false) LocalDate fromDate,@RequestParam(required=false) LocalDate toDate,
-            @RequestParam(required=false) String username,@RequestParam(required=false) SpamReviewStatus status,
+            @RequestParam(required=false) String username,@RequestParam(required=false) String email,
+            @RequestParam(required=false) SpamReviewStatus status,
             @RequestParam(defaultValue="receivedAt") String sortBy,@RequestParam(defaultValue="DESC") String sortDir,
             @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="50") int size) {
-        return service.list(session,new SpamReportQuery(fromDate,toDate,username,status,sortBy,sortDir,page,size));
+        return service.list(session,new SpamReportQuery(fromDate,toDate,username,email,status,sortBy,sortDir,page,size));
     }
     @GetMapping("/api/v1/admin/spam-reports/{reportId}")
     public AdminSpamReportDetailDto detail(

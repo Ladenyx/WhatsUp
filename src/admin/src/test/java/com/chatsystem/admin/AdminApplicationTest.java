@@ -952,6 +952,7 @@ class AdminApplicationTest {
                 @SuppressWarnings("unchecked")
                 var directory = (TableView<MockSpamReport>) root.lookup("#reportsTable");
                 var search = (TextField) root.lookup("#reportedUserFilter");
+                var email = (TextField) root.lookup("#emailFilter");
                 var start = (DatePicker) root.lookup("#startDateFilter");
                 var end = (DatePicker) root.lookup("#endDateFilter");
                 var error = (Label) root.lookup("#spamDateError");
@@ -965,7 +966,18 @@ class AdminApplicationTest {
                         .filter(report -> data.user(report.reportedUserId()).username().contains(account.username()))
                         .toList();
                 assertEquals(byUsername, directory.getItems());
+                email.setText("@missing.test");
+                assertTrue(directory.getItems().isEmpty(), "Username and email filters must both match");
                 search.clear();
+                email.setText(" " + account.username().toUpperCase(Locale.ROOT) + "@EXAMPLE. ");
+                var byEmail = data.spamReports().stream()
+                        .filter(report -> data.user(report.reportedUserId()).email().contains(account.username() + "@example."))
+                        .toList();
+                assertFalse(byEmail.isEmpty());
+                assertEquals(byEmail, directory.getItems());
+                ((Hyperlink) root.lookup("#clearSpamFilters")).fire();
+                assertEquals("", email.getText());
+                assertEquals(data.spamReports(), directory.getItems());
 
                 var date = data.spamReports().getFirst().createdAt().atZone(MockData.DISPLAY_ZONE).toLocalDate();
                 var formatter = DateTimeFormatter.ofPattern("dd/MM/uuuu", Locale.ROOT);

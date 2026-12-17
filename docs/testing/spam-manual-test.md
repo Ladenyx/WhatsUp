@@ -130,6 +130,8 @@ Xác nhận/hủy báo cáo không tự khóa tài khoản, xóa tin hay thay t�
 
 1. Đăng nhập `spamadmin`, mở **Báo cáo spam**.
 2. Lọc `spamsender`: có hồ sơ demo và báo cáo vừa gửi. Lọc `spamreporter`: không được hiểu đây là bộ lọc người gửi báo cáo.
+   Kết hợp username `spamsender` với một phần email của tài khoản này, thử đổi chữ hoa/thường: vẫn có báo cáo vừa gửi.
+   Nhập email của người gửi báo cáo thay thế: không có kết quả. Bấm **Xóa** để đặt lại cả hai ô.
 3. Chọn khoảng ngày chứa thời điểm gửi theo giờ Việt Nam. Ngày kết thúc bao gồm hết ngày đó.
    Đảo Từ ngày/Đến ngày: hiện lỗi, không gửi truy vấn với khoảng sai.
 4. Thử **Tất cả**, **Chờ xử lý**, **Đã xử lý** và bốn cách sắp xếp.

@@ -16,15 +16,16 @@ public final class HttpAdminSpamService {
     private static final String PATH="/api/v1/admin/spam-reports";
     private final RestApiClient api;
     public HttpAdminSpamService(RestApiClient api) { this.api=api; }
-    public CompletableFuture<OffsetPage<AdminSpamReportListItemDto>> list(LocalDate from,LocalDate to,String username,
+    public CompletableFuture<OffsetPage<AdminSpamReportListItemDto>> list(LocalDate from,LocalDate to,String username,String email,
             String status,String sortBy,String sortDir,int page) {
-        return api.getAsync(listPath(from,to,username,status,sortBy,sortDir,page),new TypeReference<>(){});
+        return api.getAsync(listPath(from,to,username,email,status,sortBy,sortDir,page),new TypeReference<>(){});
     }
-    static String listPath(LocalDate from,LocalDate to,String username,String status,String sortBy,String sortDir,int page) {
+    static String listPath(LocalDate from,LocalDate to,String username,String email,String status,String sortBy,String sortDir,int page) {
         String path=PATH+"?page="+page+"&size=100&sortBy="+sortBy+"&sortDir="+sortDir;
         if(from!=null) path+="&fromDate="+from;
         if(to!=null) path+="&toDate="+to;
         if(username!=null && !username.isBlank()) path+="&username="+URLEncoder.encode(username,StandardCharsets.UTF_8);
+        if(email!=null && !email.isBlank()) path+="&email="+URLEncoder.encode(email.strip(),StandardCharsets.UTF_8);
         if(status!=null && !status.isBlank()) path+="&status="+status;
         return path;
     }
