@@ -1516,7 +1516,12 @@ public final class DirectChatWorkspace {
     private void onEvent(SocketEvent<JsonNode> event) {
         if (!active) return;
         if (event.eventType() == SocketEventType.TYPING_CHANGED) {
-            var payload = mapper.treeToValue(event.payload(), SocketTypingChangedPayload.class);
+            final SocketTypingChangedPayload payload;
+            try {
+                payload = mapper.treeToValue(event.payload(), SocketTypingChangedPayload.class);
+            } catch (tools.jackson.core.JacksonException | IllegalArgumentException ignored) {
+                return;
+            }
             service.session().sessionInfo().ifPresent(info -> typing.update(payload, info.user().id()));
             refreshTyping();
             return;
