@@ -19,7 +19,7 @@ public record ChatServerProperties(SocketProperties socket, SmtpProperties smtp,
                         500
                 );
         smtp = smtp != null ? smtp : new SmtpProperties("smtp.gmail.com", 587, "", "");
-        llm = llm != null ? llm : new LlmProperties("https://api.meta.ai/v1", "muse-spark-1.3-contributor", "", 15);
+        llm = llm != null ? llm : new LlmProperties(null, null, "", 15);
     }
 
     public record SocketProperties(
@@ -60,7 +60,7 @@ public record ChatServerProperties(SocketProperties socket, SmtpProperties smtp,
     public record LlmProperties(String baseUrl, String model, String apiKey, int timeoutSec) {
         public LlmProperties {
             baseUrl = (baseUrl == null || baseUrl.isBlank()) ? "https://api.meta.ai/v1" : baseUrl;
-            model = (model == null || model.isBlank()) ? "muse-spark-1.3-contributor" : model;
+            model = (model == null || model.isBlank()) ? "muse-spark-1.3" : model;
             apiKey = apiKey == null ? "" : apiKey;
             timeoutSec = timeoutSec > 0 ? timeoutSec : 15;
         }
