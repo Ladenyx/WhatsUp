@@ -74,7 +74,7 @@ class AiAssistServiceTest {
     private AiAssistService service(String key, int timeout) {
         var llm = new ChatServerProperties.LlmProperties(
                 "http://127.0.0.1:" + provider.getAddress().getPort() + "/v1",
-                "muse-spark-1.3-contributor", key, timeout);
+                null, key, timeout);
         return new AiAssistService(new ChatServerProperties(null, null, llm), repository);
     }
 
@@ -89,7 +89,7 @@ class AiAssistServiceTest {
         var result = service.assist(user, request(mode));
         assertEquals(mode, result.mode());
         assertEquals(List.of("Một", "Hai", "Ba"), result.suggestions());
-        assertEquals("muse-spark-1.3-contributor", received.path("model").asString());
+        assertEquals("muse-spark-1.3", received.path("model").asString());
         assertEquals("json_schema", received.path("response_format").path("type").asString());
         assertEquals("minimal", received.path("reasoning_effort").asString());
         assertTrue(received.path("messages").toString().contains("Chào bạn"));
